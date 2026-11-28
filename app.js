@@ -1244,6 +1244,19 @@ function msDirectHtml(m) {
   return `<div style="margin-top:12px"><b>MeteoSchweiz direkt (Test)</b> <span class="fine">Läuft parallel, der Score rechnet weiter mit Open-Meteo. Fehler gegen die Messung, zuerst MeteoSchweiz direkt, dann Open-Meteo (kleiner ist besser). ${state}.</span>
     ${m.n ? `<ul class="fine" style="margin:4px 0 0;padding-left:18px">${row(3)}${row(24)}</ul><p class="fine" style="margin:4px 0 0"><b>${verdict}</b>${m.ratio != null ? ` · Fehler im Verhältnis ${f(Math.round(m.ratio * 100))} %` : ''}${days ? `<br>${days}` : ''}</p>` : '<p class="fine" style="margin:4px 0 0">Noch keine Messungen zum Vergleichen.</p>'}</div>`;
 }
+/** Morgen-Abgleich (eine gegen drei Stationen) und Startplatz-Lernen aus der Analyse: Prüfung an den Stationen. */
+function nowcastHtml(nc, sl) {
+  if (!nc && !sl) return '';
+  const f = x => (x == null ? '–' : String(x).replace('.', ','));
+  const vt = (v, m) => ({ sammelt: `sammelt noch (${m.days} von mindestens ${m.minDays} Tagen)`, besser: 'neu trifft besser', gleich: 'beide gleich gut', schlechter: 'bisher trifft besser' }[v] || '');
+  const a = nc?.all;
+  const ncTxt = nc?.n ? `<p class="fine" style="margin:4px 0 0">Fehler 1 bis 3 h voraus (${nc.n} Vergleiche): ohne Abgleich Wind ${f(a.fc.wind)}, Böen ${f(a.fc.gust)}, Richtung ${f(a.fc.dir)}° · bisher ${f(a.old.wind)}, ${f(a.old.gust)}, ${f(a.old.dir)}° · neu ${f(a.neu.wind)}, ${f(a.neu.gust)}, ${f(a.neu.dir)}°<br><b>${vt(nc.verdict, nc)}</b>${nc.on ? ' · neu zählt im Score' : ''}</p>` : '<p class="fine" style="margin:4px 0 0">Noch keine Messungen zum Vergleichen.</p>';
+  const c = sl?.check;
+  const slTxt = c?.n ? `<p class="fine" style="margin:4px 0 0">Geprüft an Stationen (${c.n} Stunden): Wind ${f(c.wind.mae0)} → ${f(c.wind.mae)} km/h, Richtung ${f(c.dir.mae0)}° → ${f(c.dir.mae)}° · <b>${vt(c.verdict, c)}</b>${sl.on ? ' · zählt im Score' : ''}</p>` : '<p class="fine" style="margin:4px 0 0">Prüfung an Stationen: sammelt noch.</p>';
+  const top = (sl?.top || []).map(x => `${esc(x.name)}${x.wind != null ? ` ${x.wind > 0 ? '+' : ''}${f(x.wind)} km/h` : ''}${x.dir != null ? ` ${x.dir > 0 ? '+' : ''}${Math.round(x.dir)}°` : ''}`).join(' · ');
+  return `<div style="margin-top:12px"><b>Morgen-Abgleich (Test)</b> <span class="fine">Jede Station wird aus den anderen vorhergesagt: bisher mit der einen nächsten Station, neu mit bis zu drei samt Windrichtung. Kleiner ist besser.</span>${ncTxt}</div>
+    <div style="margin-top:12px"><b>Jeder Startplatz lernt selber (Test)</b> <span class="fine">Analyse von MeteoSchweiz auf Starthöhe gegen die Prognose, je Tageszeit und Windrichtung. ${sl ? `${sl.sites} Startplätze mit Daten, ${sl.active} mit bestätigter Korrektur.` : ''}</span>${slTxt}${top ? `<p class="fine" style="margin:4px 0 0">${top}</p>` : ''}</div>`;
+}
 function siteFbHtml(f) {
   if (!f) return '';
   return `<div style="margin-top:12px"><b>Aus Rückmeldungen gelernt</b> <span class="fine">Urteile nach Flügen, Flüge ohne Urteil (halb) und «nicht gestartet» je Startplatz, jüngere zählen mehr. «Zu streng» gilt nur für die eigene und erfahrenere Stufen.</span>
@@ -1305,7 +1318,7 @@ function techHtml() {
   const d = ST.data;
   if (!d) return '<p class="fine" style="margin:0">Wird geladen …</p>';
   const o = d.openMeteo;
-  if (!o) return `${learnedHtml(d.learned, d.learnGuard)}${pressureHtml(d.pressure, d.models, d.backfill)}${msDirectHtml(d.msDirect)}${siteFbHtml(d.siteFeedback)}${thermalHtml(d.thermal)}`;
+  if (!o) return `${learnedHtml(d.learned, d.learnGuard)}${pressureHtml(d.pressure, d.models, d.backfill)}${msDirectHtml(d.msDirect)}${nowcastHtml(d.nowcast, d.siteLearn)}${siteFbHtml(d.siteFeedback)}${thermalHtml(d.thermal)}`;
   const pct = Math.min(100, Math.round(o.calls / o.limitDay * 100)), pl = o.plan, n = x => Math.round(x).toLocaleString('de-CH');
   const hm = ms => new Date(ms).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
   const ev = m => (m >= 120 && m % 60 === 0 ? `${m / 60} Std.` : m >= 90 ? `${Math.round(m / 6) / 10} Std.` : `${m} Min.`);
@@ -1320,6 +1333,7 @@ function techHtml() {
     ${learnedHtml(d.learned, d.learnGuard)}
     ${pressureHtml(d.pressure, d.models, d.backfill)}
     ${msDirectHtml(d.msDirect)}
+    ${nowcastHtml(d.nowcast, d.siteLearn)}
     ${siteFbHtml(d.siteFeedback)}
     ${thermalHtml(d.thermal)}
     ${backtestHtml(d.backtest)}`;

@@ -93,3 +93,14 @@ test('Geländemodell ändert den Score nicht, gibt im Lee nur einen Hinweis', ()
   assert.ok(b.a.reasons.some(r => /Geländemodell/.test(r)), b.a.reasons.join(' | '));
   assert.ok(!a.a.reasons.some(r => /Geländemodell/.test(r)));
 });
+
+test('Startplatz-Lernen und Morgen-Richtung: nur eingeschaltet wirksam', () => {
+  const now = Date.UTC(2026, 5, 19, 18);
+  const sl = { 'niederhorn-1': { n: 60, wind: { mode: 'overall', avg: 5, buckets: {} }, dir: { mode: 'overall', avg: 20, buckets: {} } } };
+  const off = new PlanModel({ now, raw: raw(), sites: SITES, obs: {}, stationMeta: {} });
+  const on = new PlanModel({ now, raw: raw(), sites: SITES, obs: {}, stationMeta: {}, siteLearned: sl });
+  const i = hourOf(off, 11);
+  const a = off.compute('normal').get('niederhorn-1').hours[i].w, b = on.compute('normal').get('niederhorn-1').hours[i].w;
+  assert.equal(b.speed, a.speed + 3);            // 5 km/h × 0,6
+  assert.equal(b.dir, a.dir + 12);               // 20° × 0,6 (Wind ab 8 km/h)
+});

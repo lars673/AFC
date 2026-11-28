@@ -17,7 +17,7 @@ import * as WN from './lib/wn.js';
 import { fetchForecast, fetchPressureLevels, fetchSecondModel } from './lib/openmeteo.js';
 import { loadStationList, fetchObservations, fetchFoehnIndex, PRESSURE_STATIONS } from './lib/stations.js';
 import { regionalFromObs } from './lib/regional.js';
-import { PlanModel, areasOf, isRanked, REF_POINT, FOEHN_POINTS, MOUNTAIN_ALT, LEARN_DAYS, LEARN_MIN_N } from './lib/plan.js';
+import { PlanModel, areasOf, isRanked, REF_POINT, FOEHN_POINTS, MOUNTAIN_ALT, LEARN_DAYS, LEARN_MIN_N, LEARN_WEIGHT } from './lib/plan.js';
 import { fetchWindGrid, windSlice, thermalSlice, WIND_LEVELS } from './lib/windgrid.js';
 import { cloudField, cloudPoints } from './lib/clouds.js';
 import { openMeteoUsage, initOpenMeteoUsage, addOpenMeteoUsage, openMeteoBlocked } from './lib/http.js';
@@ -32,7 +32,7 @@ import { parseLive, makeTracker } from './lib/live.js';
 import { measuredWind } from './lib/windnow.js';
 import { readGrid, elevAt } from './lib/pano.js';
 import { watchCheck, WATCH_FROM, WATCH_TO, WATCH_MAX } from './lib/watch.js';
-import { chooseLearnMode, thermalLearn, stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS } from './lib/learn.js';
+import { chooseLearnMode, thermalLearn, stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS, siteLearn, siteLearnCheck } from './lib/learn.js';
 import { fetchRegionalHistory, eventDays } from './lib/backfill.js';
 import { cleanPost, siteDay, POST_KINDS } from './lib/community.js';
 import { parseOpenAir, clipToBox, bboxOf } from './lib/airspace.js';
@@ -46,6 +46,7 @@ import { testProgress, testBreakdown } from './lib/testphase.js';
 import { cleanUsage, usageSummary, USAGE_KEEP_DAYS } from './lib/usage.js';
 import { fetchMsForecast, patchSeries } from './lib/msfc.js';
 import { buildMsRaw, compareSources as msCompareRows, SOURCE as MSD_SOURCE } from './lib/msmodel.js';
+import { stationChecks, nowcastSummary } from './lib/nowcast.js';
 import { fetchGrid as ichGrid, fetchThermals as ichThermals, compareTops, windCompare, SOURCE as ICH_SOURCE, fetchAnalysis, fetchAnalysisClouds, latestAnalysis, KENDA_SOURCE } from './lib/iconch.js';
 import { fetchSonde, compareProfile, PAYERNE } from './lib/sonde.js';
 import { createSat, SAT_SOURCE } from './lib/sat.js';
@@ -150,6 +151,8 @@ CREATE TABLE IF NOT EXISTS ich_pay (time TEXT PRIMARY KEY, lead REAL, prof TEXT 
 CREATE TABLE IF NOT EXISTS sonde (time TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sonde_cmp (time TEXT PRIMARY KEY, lead REAL, mae REAL, bias REAL, inv_s REAL, inv_m REAL, inv_dz REAL);
 CREATE TABLE IF NOT EXISTS ich_pred (code TEXT, target TEXT, lead REAL, wind REAL, gust REAL, dir REAL, PRIMARY KEY(code, target));
+CREATE TABLE IF NOT EXISTS site_pred (site_id TEXT NOT NULL, target TEXT NOT NULL, lead REAL, wind REAL, gust REAL, dir REAL, PRIMARY KEY(site_id, target));
+CREATE TABLE IF NOT EXISTS nc_cmp (code TEXT NOT NULL, target TEXT NOT NULL, lead INTEGER NOT NULL, made TEXT, fw REAL, fg REAL, fd REAL, ow REAL, og REAL, od REAL, nw REAL, ng REAL, nd REAL, PRIMARY KEY(code, target, lead));
 CREATE TABLE IF NOT EXISTS ms_cmp (code TEXT NOT NULL, target TEXT NOT NULL, lc INTEGER NOT NULL, src TEXT NOT NULL, lead REAL, wind REAL, gust REAL, dir REAL, temp REAL, PRIMARY KEY(code, target, lc, src));
 CREATE TABLE IF NOT EXISTS ogn_spot (date TEXT, hour INTEGER, cell TEXT, lat REAL, lon REAL, climb REAL, top REAL, n INTEGER, PRIMARY KEY(date, hour, cell));`);
 if (!dbAll('PRAGMA table_info(site_fc)').some(c => c.name === 'wstar')) db.exec('ALTER TABLE site_fc ADD COLUMN wstar REAL');
@@ -300,6 +303,7 @@ async function collectObservations() {
       odp=coalesce(excluded.odp, reg_obs.odp), obdp=coalesce(excluded.obdp, reg_obs.obdp), foehn=max(coalesce(reg_obs.foehn,0), coalesce(excluded.foehn,0)), bise=max(coalesce(reg_obs.bise,0), coalesce(excluded.bise,0))`,
     [hour, r.dp?.foehn ?? null, r.dp?.bise ?? null, r.foehnScore ?? null, r.biseScore ?? null]);
   }
+  try { storeNowcastChecks(); } catch (e) { console.warn('Morgen-Abgleich prüfen', errMsg(e)); }
   invalidate();
 }
 
@@ -510,10 +514,11 @@ async function collectKenda(now = Date.now()) {
     const zp = zurichParts(ref);
     if (zp.hour < 7 || zp.hour > 20) { state.kendaAt = ref; return; }
     const grid = await ichLoadGrid();
-    const a = await fetchAnalysis(grid, ICH_SITES.filter(p => grid.byKey[p.key]), { ref });
+    const a = await fetchAnalysis(grid, ichPlaces().filter(p => grid.byKey[p.key]), { ref });
     const up = db.prepare('INSERT OR REPLACE INTO ich_ana(site_id,date,hour,top,base,wstar,wind,dir) VALUES(?,?,?,?,?,?,?,?)');
     for (const [id, x] of Object.entries(a.byKey)) {
       if (id === PAYERNE.key) continue;
+      if (id.startsWith('st:')) { up.run(id, zp.date, zp.hour, null, null, null, x.wl?.wind ?? null, x.wl?.dir ?? null); continue; }
       up.run(id, zp.date, zp.hour, isNum(x.top) ? (isNum(x.base) ? Math.min(x.top, x.base) : x.top) : null, x.base, x.wstar, x.wl?.wind ?? null, x.wl?.dir ?? null);
     }
     // Wolkenschicht der Analyse: Höhe der Satellitenwolken in 3D
@@ -639,6 +644,69 @@ function msDirectStatus() {
   state.msCmp = { on: MSD_ON, source: MSD_SOURCE, ingest: ingest.msdirect, ...cmp };
   state.msCmpAt = Date.now();
   return state.msCmp;
+}
+
+/* ------------------------------------------------------------------ Morgen-Abgleich und Startplatz-Lernen (parallel geprüft) */
+// 1. Morgen-Abgleich (lib/nowcast.js): bisher eine Station, neu bis zu 3 samt Richtung. Nach jeder Messung sagt AFC jede
+//    Station aus den anderen 1 bis 3 Stunden voraus (beide Arten) und vergleicht später mit der Messung.
+// 2. Jeder Startplatz lernt selber (lib/learn.js siteLearn): Analyse KENDA-CH1 auf Starthöhe gegen die Prognose.
+//    Geprüft an den Messstationen (siteLearnCheck). Beides zählt im Score erst nach dem Beleg (AFC_NOWCAST=blend,
+//    AFC_SITELEARN=1).
+const NC_BLEND = process.env.AFC_NOWCAST === 'blend', SITE_LEARN_ON = process.env.AFC_SITELEARN === '1';
+function storeNowcastChecks(now = Date.now()) {
+  if (!state.raw || state.raw.backup) return;
+  const rows = stationChecks({ obs: state.obs, stationMeta: state.stationList, raw: state.raw, now });
+  const up = db.prepare(`INSERT INTO nc_cmp(code,target,lead,made,fw,fg,fd,ow,og,od,nw,ng,nd) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code,target,lead) DO NOTHING`);
+  for (const r of rows) up.run(r.code, new Date(r.target).toISOString(), r.lead, new Date(now).toISOString(), r.fc.w, r.fc.g, r.fc.d, r.old.w, r.old.g, r.old.d, r.neu.w, r.neu.g, r.neu.d);
+}
+function nowcastStatus() {
+  if (state.ncSum && Date.now() - state.ncSumAt < 10 * 60000) return state.ncSum;
+  const since = new Date(Date.now() - 30 * 86400000).toISOString();
+  const rows = dbAll(`SELECT c.code, c.target, c.lead, c.fw, c.fg, c.fd, c.ow AS ow_, c.og AS og_, c.od AS od_, c.nw, c.ng, c.nd, o.wind mw, o.gust mg, o.dir md
+    FROM nc_cmp c JOIN observations o ON o.code=c.code AND o.time=c.target WHERE c.target>=? AND o.wind IS NOT NULL`, [since])
+    .map(r => ({ ...r, ow: r.ow_, og: r.og_, od: r.od_ }));
+  state.ncSum = { on: NC_BLEND, ...nowcastSummary(rows, { dayOf: t => zurichDay(Date.parse(t)) }) };
+  state.ncSumAt = Date.now();
+  return state.ncSum;
+}
+/** Zürcher Datum + Stunde -> ms (UTC). */
+function zurichMs(date, hour) {
+  const [y, m, d] = date.split('-').map(Number), guess = Date.UTC(y, m - 1, d, hour);
+  const off = ((zurichParts(guess).hour - hour) % 24 + 24) % 24;
+  return guess - off * 3600000;
+}
+/** Analyse gegen Prognose: Zeilen für siteLearn (Startplätze) und siteLearnCheck (Stationen, mit Messung). */
+function siteLearnRows(days = 30) {
+  const since = zurichDay(Date.now() - days * 86400000), sinceIso = new Date(Date.now() - (days + 1) * 86400000).toISOString();
+  const ana = dbAll('SELECT site_id, date, hour, wind aw, dir ad FROM ich_ana WHERE date>=? AND wind IS NOT NULL', [since]);
+  const sp = new Map(dbAll('SELECT site_id, target, wind, dir FROM site_pred WHERE target>=?', [sinceIso]).map(r => [r.site_id + '|' + r.target, r]));
+  const fp = new Map(dbAll('SELECT p.code, p.target, p.wind, p.dir, o.wind ow, o.dir od FROM fc_pred p LEFT JOIN observations o ON o.code=p.code AND o.time=p.target WHERE p.target>=?', [sinceIso]).map(r => [r.code + '|' + r.target, r]));
+  const sites = [], stations = [];
+  for (const a of ana) {
+    const ms = zurichMs(a.date, a.hour), iso = new Date(ms).toISOString();
+    if (a.site_id.startsWith('st:')) {
+      const code = a.site_id.slice(3), p = fp.get(code + '|' + iso);
+      if (p && isNum(p.wind)) stations.push({ code, ms, hour: a.hour, pw: p.wind, pd: p.dir, aw: a.aw, ad: a.ad, ow: p.ow, od: p.od });
+    } else {
+      const p = sp.get(a.site_id + '|' + iso);
+      if (p && isNum(p.wind)) sites.push({ code: a.site_id, ms, hour: a.hour, pw: p.wind, pd: p.dir, aw: a.aw, ad: a.ad });
+    }
+  }
+  return { sites, stations };
+}
+function siteLearnStatus() {
+  if (state.siteL && Date.now() - state.siteLAt < 3600000) return state.siteL;
+  let learned = {}, check = null;
+  try {
+    const { sites, stations } = siteLearnRows();
+    learned = siteLearn(sites);
+    check = siteLearnCheck(stations, Date.now(), LEARN_WEIGHT);
+  } catch (e) { console.warn('Startplatz-Lernen', errMsg(e)); }
+  const used = Object.entries(learned).filter(([, l]) => l.n >= 30 && ((l.wind.mode && l.wind.mode !== 'none') || (l.dir.mode && l.dir.mode !== 'none')));
+  state.siteL = { on: SITE_LEARN_ON, learned, check, sites: Object.keys(learned).length, active: used.length,
+    top: used.map(([id, l]) => ({ id, name: SITES.find(s => s.id === id)?.name || id, n: l.n, wind: l.wind.mode !== 'none' ? l.wind.avg : null, dir: l.dir.mode !== 'none' ? l.dir.avg : null })).sort((a, b) => Math.abs(b.wind ?? 0) - Math.abs(a.wind ?? 0)).slice(0, 8) };
+  state.siteLAt = Date.now();
+  return state.siteL;
 }
 
 /* ------------------------------------------------------------------ MyAFC */
@@ -885,6 +953,17 @@ function storePredictions(raw, now = Date.now()) {
       up.run(code, new Date(target).toISOString(), nowIso(), lead, fc.wind_speed_10m?.[i] ?? null, fc.wind_gusts_10m?.[i] ?? null, fc.wind_direction_10m?.[i] ?? null, fc.temperature_2m?.[i] ?? null);
     }
   }
+  // Prognose am Startplatz (Wind, Böen, Richtung), später gegen die Analyse auf Starthöhe (jeder Startplatz lernt selber)
+  const upS = db.prepare(`INSERT INTO site_pred(site_id,target,lead,wind,gust,dir) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(site_id,target) DO UPDATE SET lead=excluded.lead, wind=excluded.wind, gust=excluded.gust, dir=excluded.dir WHERE abs(excluded.lead - 3) < abs(site_pred.lead - 3)`);
+  for (const [id, fc] of Object.entries(raw.sites || {})) {
+    if (!fc?.t) continue;
+    for (let k = 0; k < 6; k++) {
+      const target = h0 + k * 3600000, i = fc.t.indexOf(target), lead = (target - now) / 3600000;
+      if (i < 0 || lead < 1 || !isNum(fc.wind_speed_10m?.[i])) continue;
+      upS.run(id, new Date(target).toISOString(), lead, fc.wind_speed_10m[i], fc.wind_gusts_10m?.[i] ?? null, fc.wind_direction_10m?.[i] ?? null);
+    }
+  }
   // Föhn- und Bisedruck (Prognose) und beide Wettermodelle je Gebiet, für das Lernen (lib/learn.js)
   const at = (sr, k, t) => { const i = sr?.t?.indexOf(t) ?? -1; return i >= 0 && isNum(sr[k]?.[i]) ? sr[k][i] : null; };
   const g = raw.grad || {};
@@ -1012,6 +1091,7 @@ function currentModel() {
       fog: fogNow(),
       feedbackByLevel: siteFeedbackByLevel(feedbackRecords()),
       sites: SITES, fetchedAt: state.raw.fetchedAt,
+      ncBlend: NC_BLEND, siteLearned: SITE_LEARN_ON ? siteLearnStatus().learned : null,
       wn: process.env.AFC_WN === '0' ? null : (lat, lon, dir) => WN.at(ROOT, lat, lon, dir)   // Geländemodell: nur Lee-Hinweis am Startplatz, ändert den Score nicht
     });
     state.model.ver = state.version;
@@ -1911,7 +1991,7 @@ const server = http.createServer(async (req, res) => {
         // Verbrauch und Update-Stand für die Anzeige unter Profil
         // Piloten ohne Admin-Rechte sehen Version und Gelerntes, aber keine Update- und Betriebsdetails des Macs
         if (!isAdmin(req)) return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: false, hosted: HOSTED, learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck() });
-        return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: true, openMeteo: { ...openMeteoUsage(), plan: omPlanStatus() }, update: { ...updater.status(), hosted: HOSTED, canApply: AUTOSTART && canOperate(req) }, backtest: backtestStatus(), learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck(), iconch: iconchStatus(), msDirect: msDirectStatus(), myafc: myafcUsage(), awake: awakeStatus(), problems: healthProblems().map(p => ({ id: p.id, title: p.title, body: p.body })) });
+        return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: true, openMeteo: { ...openMeteoUsage(), plan: omPlanStatus() }, update: { ...updater.status(), hosted: HOSTED, canApply: AUTOSTART && canOperate(req) }, backtest: backtestStatus(), learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck(), iconch: iconchStatus(), msDirect: msDirectStatus(), nowcast: nowcastStatus(), siteLearn: (({ learned, ...x }) => x)(siteLearnStatus()), myafc: myafcUsage(), awake: awakeStatus(), problems: healthProblems().map(p => ({ id: p.id, title: p.title, body: p.body })) });
       }
       if (req.method === 'POST' && p === '/api/backtest') {
         if (!canOperate(req) || req.headers['x-afc-client'] === undefined) return sendJson(req, res, 403, { error: 'nur auf diesem Rechner' });
@@ -2445,6 +2525,8 @@ async function maintenance() {
     dbRun('DELETE FROM observations WHERE time<?', [cut]);
     dbRun('DELETE FROM fc_pred WHERE target<?', [cut]);
     dbRun('DELETE FROM ich_pred WHERE target<?', [cut]);
+    dbRun('DELETE FROM nc_cmp WHERE target<?', [new Date(Date.now() - 60 * 86400000).toISOString()]);
+    dbRun('DELETE FROM site_pred WHERE target<?', [new Date(Date.now() - 60 * 86400000).toISOString()]);
     dbRun('DELETE FROM ms_cmp WHERE target<?', [new Date(Date.now() - 60 * 86400000).toISOString()]);
     dbRun('DELETE FROM model_fc WHERE target<?', [cut]);
     const cut120 = new Date(Date.now() - 120 * 86400000).toISOString();
