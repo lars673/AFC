@@ -45,6 +45,7 @@ import { askMyAfc, myafcError, findSite, toolOverview, toolSite, toolRegion, too
 import { testProgress, testBreakdown } from './lib/testphase.js';
 import { cleanUsage, usageSummary, USAGE_KEEP_DAYS } from './lib/usage.js';
 import { fetchMsForecast, patchSeries } from './lib/msfc.js';
+import { buildMsRaw, compareSources as msCompareRows, SOURCE as MSD_SOURCE } from './lib/msmodel.js';
 import { fetchGrid as ichGrid, fetchThermals as ichThermals, compareTops, windCompare, SOURCE as ICH_SOURCE, fetchAnalysis, fetchAnalysisClouds, latestAnalysis, KENDA_SOURCE } from './lib/iconch.js';
 import { fetchSonde, compareProfile, PAYERNE } from './lib/sonde.js';
 import { createSat, SAT_SOURCE } from './lib/sat.js';
@@ -149,6 +150,7 @@ CREATE TABLE IF NOT EXISTS ich_pay (time TEXT PRIMARY KEY, lead REAL, prof TEXT 
 CREATE TABLE IF NOT EXISTS sonde (time TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sonde_cmp (time TEXT PRIMARY KEY, lead REAL, mae REAL, bias REAL, inv_s REAL, inv_m REAL, inv_dz REAL);
 CREATE TABLE IF NOT EXISTS ich_pred (code TEXT, target TEXT, lead REAL, wind REAL, gust REAL, dir REAL, PRIMARY KEY(code, target));
+CREATE TABLE IF NOT EXISTS ms_cmp (code TEXT NOT NULL, target TEXT NOT NULL, lc INTEGER NOT NULL, src TEXT NOT NULL, lead REAL, wind REAL, gust REAL, dir REAL, temp REAL, PRIMARY KEY(code, target, lc, src));
 CREATE TABLE IF NOT EXISTS ogn_spot (date TEXT, hour INTEGER, cell TEXT, lat REAL, lon REAL, climb REAL, top REAL, n INTEGER, PRIMARY KEY(date, hour, cell));`);
 if (!dbAll('PRAGMA table_info(site_fc)').some(c => c.name === 'wstar')) db.exec('ALTER TABLE site_fc ADD COLUMN wstar REAL');
 // Prognose vom Morgen (Vorlauf mindestens 6 h) neben der jüngsten: zum Vergleich mit der Analyse
@@ -230,6 +232,7 @@ const ingest = {
   foehn: { ok: false, at: null, error: null },
   stations: { ok: false, at: null, error: null, note: null },
   windgrid: { ok: false, at: null, error: null },
+  msdirect: { ok: false, at: null, error: null, ch1: null, ch2: null, secs: null },
   airspace: { ok: false, at: null, error: null, count: 0 },
   msfc: { ok: false, at: null, error: null, run: null, points: 0, active: false },
   obstacles: { ok: false, at: null, error: null, count: 0, dataAt: null },
@@ -571,6 +574,71 @@ function iconchStatus() {
     wind = windCompare(wr);
   } catch { /* noch keine Daten */ }
   return { on: ICH_ON, source: ICH_SOURCE, ingest: ingest.iconch, kenda: ingest.kenda, ognSpots: ogn, wind, sat: satInst ? satInst.status() : null, sonde: { ...ingest.sonde, n: rows.length, mae: avg('mae'), bias: rows.length ? Math.round(rows.reduce((a, r) => a + r.bias, 0) / rows.length * 100) / 100 : null, invN: invRows.length, invDz: invRows.length ? Math.round(invRows.reduce((a, r) => a + Math.abs(r.inv_dz), 0) / invRows.length) : null, last: rows[0] || null }, flights };
+}
+
+/* ------------------------------------------------------------------ MeteoSchweiz direkt, parallel (lib/msmodel.js) */
+// Die ganze Prognose (Startplätze, Gebiete mit Höhenwind, Stationen, Föhndruck) zusätzlich direkt von MeteoSchweiz
+// (ICON-CH1/CH2), im gleichen Aufbau wie von Open-Meteo. Der Score rechnet weiter mit Open-Meteo. AFC hält alle
+// 20 Minuten fest, was beide Quellen für die Stationen 3 und 24 Stunden voraus sagen, und vergleicht später mit der
+// Messung. Umgestellt wird erst nach mindestens 3 Wochen und nur, wenn MeteoSchweiz direkt mindestens gleich gut ist.
+const MSD_ON = process.env.AFC_MSDIRECT ? process.env.AFC_MSDIRECT === '1' : ICH_ON;
+let msdCache = null;
+function msdPoints() {
+  const ok = p => isNum(p.lat) && isNum(p.lon);
+  return {
+    sites: RANKED.map(s => ({ id: s.id, lat: s.lat, lon: s.lon, alt: s.alt })),
+    areas: AREAS.map(a => ({ id: a.id, lat: a.lat, lon: a.lon, alt: state.raw?.areas?.[a.id]?.sea?.elevation ?? null })),
+    ref: { ...REF_POINT, alt: state.raw?.ref?.sea?.elevation ?? null },
+    stations: Object.values(state.stationList || {}).filter(ok).map(m => ({ id: m.code, lat: m.lat, lon: m.lon, alt: isNum(m.alt) ? m.alt : null })),
+    grad: FOEHN_POINTS
+  };
+}
+async function collectMsDirect(now = Date.now()) {
+  try {
+    const { raw, cache } = await buildMsRaw(msdPoints(), { now, cache: msdCache, log: m => console.log('MeteoSchweiz direkt:', m) });
+    msdCache = cache; state.rawMs = raw;
+    ingest.msdirect = { ok: true, at: nowIso(), error: null, ch1: raw.ms.ch1 ? new Date(raw.ms.ch1).toISOString() : null, ch2: raw.ms.ch2 ? new Date(raw.ms.ch2).toISOString() : null, secs: raw.ms.secs };
+  } catch (e) {
+    ingest.msdirect = { ...ingest.msdirect, ok: !!state.rawMs, at: nowIso(), error: errMsg(e) };
+  }
+  storeCompare(now);
+}
+/**
+ * Was beide Quellen jetzt für die Stationen sagen, je 3 und 24 Stunden voraus (es bleibt je Stunde die Prognose,
+ * deren Vorlauf am nächsten bei 3 bzw. 24 h lag). Open-Meteo nur, solange es wirklich von Open-Meteo kommt.
+ */
+const MSD_LEADS = [{ lc: 3, from: 1, to: 6 }, { lc: 24, from: 18, to: 30 }];
+function storeCompare(now = Date.now()) {
+  const up = db.prepare(`INSERT INTO ms_cmp(code,target,lc,src,lead,wind,gust,dir,temp) VALUES(?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(code,target,lc,src) DO UPDATE SET lead=excluded.lead, wind=excluded.wind, gust=excluded.gust, dir=excluded.dir, temp=excluded.temp
+    WHERE abs(excluded.lead - excluded.lc) < abs(ms_cmp.lead - ms_cmp.lc)`);
+  const srcs = [['om', state.raw && !state.raw.backup ? state.raw : null], ['ms', state.rawMs]];
+  const h0 = Math.ceil(now / 3600000) * 3600000;
+  for (const [src, raw] of srcs) {
+    if (!raw?.stations) continue;
+    for (const [code, fc] of Object.entries(raw.stations)) {
+      if (!fc?.t) continue;
+      for (const L of MSD_LEADS) for (let k = L.from - 1; k <= L.to; k++) {
+        const target = h0 + k * 3600000, lead = (target - now) / 3600000, i = fc.t.indexOf(target);
+        if (i < 0 || lead < L.from || lead > L.to) continue;
+        const w = fc.wind_speed_10m?.[i], g = fc.wind_gusts_10m?.[i];
+        if (!isNum(w) && !isNum(g)) continue;
+        up.run(code, new Date(target).toISOString(), L.lc, src, lead, w ?? null, g ?? null, fc.wind_direction_10m?.[i] ?? null, fc.temperature_2m?.[i] ?? null);
+      }
+    }
+  }
+}
+/** Vergleich der letzten 30 Tage (für Admin und den Entscheid). */
+function msDirectStatus() {
+  if (state.msCmp && Date.now() - state.msCmpAt < 10 * 60000) return state.msCmp;
+  const since = new Date(Date.now() - 30 * 86400000).toISOString();
+  const rows = dbAll(`SELECT a.code, a.target, a.lc, a.wind om_w, a.gust om_g, a.dir om_d, a.temp om_t, b.wind ms_w, b.gust ms_g, b.dir ms_d, b.temp ms_t, o.wind ow, o.gust og, o.dir od, o.temp ot
+    FROM ms_cmp a JOIN ms_cmp b ON b.code=a.code AND b.target=a.target AND b.lc=a.lc AND b.src='ms'
+    JOIN observations o ON o.code=a.code AND o.time=a.target WHERE a.src='om' AND a.target>=?`, [since]);
+  const cmp = msCompareRows(rows, { dayOf: t => zurichDay(Date.parse(t)) });
+  state.msCmp = { on: MSD_ON, source: MSD_SOURCE, ingest: ingest.msdirect, ...cmp };
+  state.msCmpAt = Date.now();
+  return state.msCmp;
 }
 
 /* ------------------------------------------------------------------ MyAFC */
@@ -1843,7 +1911,7 @@ const server = http.createServer(async (req, res) => {
         // Verbrauch und Update-Stand für die Anzeige unter Profil
         // Piloten ohne Admin-Rechte sehen Version und Gelerntes, aber keine Update- und Betriebsdetails des Macs
         if (!isAdmin(req)) return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: false, hosted: HOSTED, learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck() });
-        return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: true, openMeteo: { ...openMeteoUsage(), plan: omPlanStatus() }, update: { ...updater.status(), hosted: HOSTED, canApply: AUTOSTART && canOperate(req) }, backtest: backtestStatus(), learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck(), iconch: iconchStatus(), myafc: myafcUsage(), awake: awakeStatus(), problems: healthProblems().map(p => ({ id: p.id, title: p.title, body: p.body })) });
+        return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: true, openMeteo: { ...openMeteoUsage(), plan: omPlanStatus() }, update: { ...updater.status(), hosted: HOSTED, canApply: AUTOSTART && canOperate(req) }, backtest: backtestStatus(), learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck(), iconch: iconchStatus(), msDirect: msDirectStatus(), myafc: myafcUsage(), awake: awakeStatus(), problems: healthProblems().map(p => ({ id: p.id, title: p.title, body: p.body })) });
       }
       if (req.method === 'POST' && p === '/api/backtest') {
         if (!canOperate(req) || req.headers['x-afc-client'] === undefined) return sendJson(req, res, 403, { error: 'nur auf diesem Rechner' });
@@ -2377,6 +2445,7 @@ async function maintenance() {
     dbRun('DELETE FROM observations WHERE time<?', [cut]);
     dbRun('DELETE FROM fc_pred WHERE target<?', [cut]);
     dbRun('DELETE FROM ich_pred WHERE target<?', [cut]);
+    dbRun('DELETE FROM ms_cmp WHERE target<?', [new Date(Date.now() - 60 * 86400000).toISOString()]);
     dbRun('DELETE FROM model_fc WHERE target<?', [cut]);
     const cut120 = new Date(Date.now() - 120 * 86400000).toISOString();
     dbRun('DELETE FROM reg_fc WHERE target<?', [cut120]); dbRun('DELETE FROM reg_obs WHERE time<?', [cut120]);
@@ -2419,6 +2488,7 @@ async function start() {
   timers.push(setInterval(() => planTick(), 5 * 60000));   // Prognose, Windraster, Varianten: nach Tagesplan
   if (OGN_URL() && process.env.AFC_OGN_COLLECT !== '0') timers.push(setInterval(() => tick('ognspot', () => collectOgnSpots()), 60000));
   if (ICH_ON) { setTimeout(() => tick('ich', () => collectIconCh()), 90000).unref(); timers.push(setInterval(() => tick('ich', () => collectIconCh()), 20 * 60000)); timers.push(setInterval(() => tick('sonde', collectSonde), 30 * 60000)); timers.push(setInterval(() => tick('kenda', () => collectKenda()), 15 * 60000)); setTimeout(() => tick('kenda', () => collectKenda()), 150000).unref(); setTimeout(() => tick('sonde', collectSonde), 120000).unref(); }
+  if (MSD_ON) { setTimeout(() => tick('msd', () => collectMsDirect()), 240000).unref(); timers.push(setInterval(() => tick('msd', () => collectMsDirect()), 20 * 60000)); }
   timers.push(setInterval(maintenance, 24 * 3600000));
   timers.push(setInterval(() => tick('air', collectAirspace), 24 * 3600000));
   timers.push(setInterval(() => tick('obst', collectObstacles), 3 * 3600000));   // prüft alle 3 h, lädt höchstens alle 20 h neu

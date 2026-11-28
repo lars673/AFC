@@ -198,6 +198,7 @@ test('Status zeigt Open-Meteo-Verbrauch, Update nur mit Autostart', async () => 
     assert.equal(j.ok, true);
     assert.ok(j.openMeteo.calls > 0 && j.openMeteo.requests > 0, JSON.stringify(j.openMeteo));
     assert.equal(j.openMeteo.limitDay, 10000);
+    assert.equal(j.msDirect.on, false); assert.equal(j.msDirect.n, 0); assert.equal(j.msDirect.verdict, 'sammelt');   // Vergleich läuft, SQL ok
     assert.equal(j.update.enabled, false);
     assert.equal(j.update.canApply, false);
     assert.equal((await fetch(s.base + '/api/update', { method: 'POST', headers: { 'X-AFC-Client': 'x' } })).status, 403);

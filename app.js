@@ -1232,6 +1232,18 @@ function pressureHtml(p, models, bf) {
     <ul class="fine" style="margin:4px 0 0;padding-left:18px">${row('Föhn (Lugano–Kloten)', p.foehn)}${row('Bise (Kloten–Genf)', p.bise)}</ul>${back}
     ${ms.length ? `<p class="fine" style="margin:6px 0 0">ICON gegen ECMWF (Böen, Fehler in km/h): ${ms.map(m => `${esc(m.name)} ${m.maeIcon} / ${m.maeEc}${m.weight ? ` → ECMWF zählt ${Math.round(m.weight * 100)} %` : ''}`).join(' · ')}</p>` : '<p class="fine" style="margin:6px 0 0">Modellvergleich: sammelt noch Daten.</p>'}</div>`;
 }
+/** MeteoSchweiz direkt gegen Open-Meteo, beide gegen die Messung an denselben Stationen und Stunden. */
+function msDirectHtml(m) {
+  if (!m || !m.on) return '';
+  const ig = m.ingest || {}, f = x => (x == null ? '–' : String(x).replace('.', ','));
+  const run = x => (x ? new Date(x).toLocaleString('de-CH', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–');
+  const state = ig.error && !ig.ok ? `Fehler: ${esc(ig.error)}` : ig.ok ? `Läufe ICON-CH1 ${run(ig.ch1)}, ICON-CH2 ${run(ig.ch2)}${ig.secs != null ? `, ${ig.secs} s` : ''}` : 'startet …';
+  const row = lc => { const b = m.byLead?.[lc]; if (!b?.n) return ''; return `<li><b>${lc} h voraus</b> (${b.n} Vergleiche): Wind ${f(b.ms.wind)} / ${f(b.om.wind)} km/h · Böen ${f(b.ms.gust)} / ${f(b.om.gust)} km/h · Temperatur ${f(b.ms.temp)} / ${f(b.om.temp)} °C${b.ms.dir != null ? ` · Richtung ${f(b.ms.dir)}° / ${f(b.om.dir)}°` : ''}</li>`; };
+  const verdict = { sammelt: `sammelt noch (${m.days} von mindestens ${m.minDays} Tagen)`, besser: 'MeteoSchweiz direkt trifft besser', gleich: 'beide gleich gut', schlechter: 'Open-Meteo trifft noch besser' }[m.verdict] || '';
+  const days = (m.daily || []).filter(x => x.n).slice(-7).map(x => `${+x.day.slice(8)}.${+x.day.slice(5, 7)}.: Böen ${f(x.ms.gust)} / ${f(x.om.gust)}`).join(' · ');
+  return `<div style="margin-top:12px"><b>MeteoSchweiz direkt (Test)</b> <span class="fine">Läuft parallel, der Score rechnet weiter mit Open-Meteo. Fehler gegen die Messung, zuerst MeteoSchweiz direkt, dann Open-Meteo (kleiner ist besser). ${state}.</span>
+    ${m.n ? `<ul class="fine" style="margin:4px 0 0;padding-left:18px">${row(3)}${row(24)}</ul><p class="fine" style="margin:4px 0 0"><b>${verdict}</b>${m.ratio != null ? ` · Fehler im Verhältnis ${f(Math.round(m.ratio * 100))} %` : ''}${days ? `<br>${days}` : ''}</p>` : '<p class="fine" style="margin:4px 0 0">Noch keine Messungen zum Vergleichen.</p>'}</div>`;
+}
 function siteFbHtml(f) {
   if (!f) return '';
   return `<div style="margin-top:12px"><b>Aus Rückmeldungen gelernt</b> <span class="fine">Urteile nach Flügen, Flüge ohne Urteil (halb) und «nicht gestartet» je Startplatz, jüngere zählen mehr. «Zu streng» gilt nur für die eigene und erfahrenere Stufen.</span>
@@ -1293,7 +1305,7 @@ function techHtml() {
   const d = ST.data;
   if (!d) return '<p class="fine" style="margin:0">Wird geladen …</p>';
   const o = d.openMeteo;
-  if (!o) return `${learnedHtml(d.learned, d.learnGuard)}${pressureHtml(d.pressure, d.models, d.backfill)}${siteFbHtml(d.siteFeedback)}${thermalHtml(d.thermal)}`;
+  if (!o) return `${learnedHtml(d.learned, d.learnGuard)}${pressureHtml(d.pressure, d.models, d.backfill)}${msDirectHtml(d.msDirect)}${siteFbHtml(d.siteFeedback)}${thermalHtml(d.thermal)}`;
   const pct = Math.min(100, Math.round(o.calls / o.limitDay * 100)), pl = o.plan, n = x => Math.round(x).toLocaleString('de-CH');
   const hm = ms => new Date(ms).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
   const ev = m => (m >= 120 && m % 60 === 0 ? `${m / 60} Std.` : m >= 90 ? `${Math.round(m / 6) / 10} Std.` : `${m} Min.`);
@@ -1307,6 +1319,7 @@ function techHtml() {
     ${myUsageHtml(d.myafc)}
     ${learnedHtml(d.learned, d.learnGuard)}
     ${pressureHtml(d.pressure, d.models, d.backfill)}
+    ${msDirectHtml(d.msDirect)}
     ${siteFbHtml(d.siteFeedback)}
     ${thermalHtml(d.thermal)}
     ${backtestHtml(d.backtest)}`;
