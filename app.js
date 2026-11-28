@@ -2881,7 +2881,7 @@ function applySrc(src) {
   if (!src.kk7) { delete OVERLAYS.kk7thermal; delete OVERLAYS.kk7sky; }
   for (const [k, on] of [['kk7thermal', src.kk7], ['kk7sky', src.kk7], ['radar', src.radar]]) { if (!on) $(`#layerPanel input[value="${k}"]`)?.closest('label')?.remove(); }
 }
-/* ---- Regenradar (RainViewer über den eigenen Mac, /api/radar). Gratis für persönliche Nutzung. */
+/* ---- Regenradar von MeteoSchweiz (1 km, alle 5 Minuten, Open Data) über den eigenen Server, /api/radar. */
 const RAD = { frames: [], at: 0, layer: null, timer: null, near: new Map() };
 async function radarFrames(force) {
   if (!force && RAD.frames.length && Date.now() - RAD.at < 5 * 60000) return RAD.frames;
@@ -2902,7 +2902,7 @@ async function setRadar(on) {
   const draw = async force => {
     try {
       const f = await radarFrames(force), ts = f.at(-1);
-      if (!RAD.layer) RAD.layer = L.tileLayer(radarUrl(ts), { opacity: 0.65, maxNativeZoom: 7, maxZoom: 18, zIndex: 450, attribution: 'Radar <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>' }).addTo(M.map);
+      if (!RAD.layer) RAD.layer = L.tileLayer(radarUrl(ts), { opacity: 0.75, maxNativeZoom: 10, maxZoom: 18, zIndex: 450, attribution: 'Radar: Quelle <a href="https://www.meteoschweiz.admin.ch/" target="_blank" rel="noopener">MeteoSchweiz</a>' }).addTo(M.map);
       else RAD.layer.setUrl(radarUrl(ts));
       chip.textContent = `Regenradar ${timeOf(new Date(ts * 1000).toISOString())} Uhr`; chip.hidden = false;
     } catch (e) { chip.textContent = 'Regenradar: ' + errTxt(e); chip.hidden = false; }
@@ -3058,39 +3058,15 @@ async function setSat(on) {
   await draw(false);
   SAT.timer = setInterval(() => { if (S.tab === 'map') draw(true); }, 10 * 60000);
 }
-/** Regen auf dem Radar in der Nähe eines Ortes: nächster Regen (km, Richtung) jetzt und vor 20 Minuten. */
+/** Regen auf dem Radar in der Nähe eines Ortes: nächster Regen (km, Richtung) jetzt und vor 20 Minuten.
+    Der Server rechnet direkt im 1-km-Raster von MeteoSchweiz (genauer und viel weniger Daten als über Kacheln). */
 async function radarNear(lat, lon, radiusKm = 30) {
   const key = `${lat.toFixed(3)},${lon.toFixed(3)}`, hit = RAD.near.get(key);
   if (hit && Date.now() - hit.at < 5 * 60000) return hit.v;
-  const f = await radarFrames(false), z = 7, n = 2 ** z;
-  const xt = (lon + 180) / 360 * n, phi = lat * Math.PI / 180, yt = (1 - Math.log(Math.tan(phi) + 1 / Math.cos(phi)) / Math.PI) / 2 * n;
-  const mpp = 156543.03 * Math.cos(phi) / n, rPx = Math.ceil(radiusKm * 1000 / mpp);
-  const cx = xt * 256, cy = yt * 256;
-  const tx0 = Math.floor((cx - rPx) / 256), tx1 = Math.floor((cx + rPx) / 256), ty0 = Math.floor((cy - rPx) / 256), ty1 = Math.floor((cy + rPx) / 256);
-  const nearest = async ts => {
-    const cv = document.createElement('canvas'); cv.width = (tx1 - tx0 + 1) * 256; cv.height = (ty1 - ty0 + 1) * 256;
-    const g = cv.getContext('2d', { willReadFrequently: true });
-    for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
-      const r = await fetch(`/api/radar/${ts}/${z}/${tx}/${ty}.png`);
-      if (!r.ok) throw new Error('Radarbild fehlt');
-      const bmp = await createImageBitmap(await r.blob());
-      g.drawImage(bmp, (tx - tx0) * 256, (ty - ty0) * 256);
-    }
-    const px = cx - tx0 * 256, py = cy - ty0 * 256;
-    const x0 = Math.max(0, Math.floor(px - rPx)), y0 = Math.max(0, Math.floor(py - rPx));
-    const data = g.getImageData(x0, y0, Math.min(cv.width - x0, 2 * rPx + 1), Math.min(cv.height - y0, 2 * rPx + 1));
-    let best = null, cells = 0;
-    for (let y = 0; y < data.height; y++) for (let x = 0; x < data.width; x++) {
-      if (data.data[(y * data.width + x) * 4 + 3] < 60) continue;
-      const dx = x0 + x - px, dy = y0 + y - py, d = Math.hypot(dx, dy) * mpp / 1000;
-      if (d > radiusKm) continue;
-      cells++;
-      if (!best || d < best.d) best = { d, deg: (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360 };
-    }
-    return best ? { ...best, cells } : null;
-  };
-  const now = await nearest(f.at(-1)), before = f.length >= 3 ? await nearest(f.at(-3)).catch(() => null) : null;
-  const v = { ts: f.at(-1), radiusKm, now, before };
+  const r = await fetch(`/api/radar/near?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&r=${radiusKm}`, { cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Radar nicht verfügbar');
+  const v = { ts: j.ts, radiusKm: j.radiusKm, now: j.now, before: j.before };
   RAD.near.set(key, { at: Date.now(), v });
   return v;
 }

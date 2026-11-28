@@ -26,7 +26,8 @@ import { createUpdater } from './lib/updater.js';
 import { cleanFlight, cleanGear, cleanSettings, cleanBackup, flightsCsv, siteFeedbackByLevel, cleanPilotSnap, voterLevel } from './lib/logbook.js';
 import { loadVapid, sendPush, cleanSubscription } from './lib/webpush.js';
 import { buildNotices, cleanPrefs, groupNotice } from './lib/notify.js';
-import { radarFrames, tileOk, camUrlOk, makeCache } from './lib/media.js';
+import { camUrlOk, makeCache } from './lib/media.js';
+import { makeRadar, tileOk as radarTileOk, RADAR_SOURCE } from './lib/radar.js';
 import { parseLive, makeTracker } from './lib/live.js';
 import { measuredWind } from './lib/windnow.js';
 import { readGrid, elevAt } from './lib/pano.js';
@@ -91,10 +92,11 @@ catch (e) {
 const backupsDir = path.join(dataDir, 'backups');
 // Im Internet gehostet (Railway o. ä., AFC_HOSTED=1): Updates kommen per GitHub von selbst, nicht über den Knopf.
 const HOSTED = process.env.AFC_HOSTED === '1';
-// Bezahlte Version (App Store): Quellen, die nur nicht-kommerziell erlaubt sind, abschalten (kk7, RainViewer, Webcam-Bilder über den Server).
+// Bezahlte Version (App Store): Quellen, die nur nicht-kommerziell erlaubt sind, abschalten (kk7, Webcam-Bilder über den Server).
+// Das Regenradar kommt seit 12.21 von MeteoSchweiz (Open Data, auch kommerziell erlaubt) und bleibt immer an.
 // Während der Testphase bleibt alles an. Einschalten mit AFC_KOMMERZIELL=1 (siehe /quellen).
 const COMMERCIAL = process.env.AFC_KOMMERZIELL === '1';
-const SRC = Object.freeze({ kk7: !COMMERCIAL, radar: !COMMERCIAL, camImg: !COMMERCIAL, commercial: COMMERCIAL });
+const SRC = Object.freeze({ kk7: !COMMERCIAL, radar: true, camImg: !COMMERCIAL, commercial: COMMERCIAL });
 // Wartet ein Umzug vom Mac? Dann vor dem Öffnen der Datenbank auspacken.
 const umzug = applyPendingImport(dataDir);
 // Open-Meteo-Verbrauch über einen Neustart hinweg mitzählen
@@ -1024,8 +1026,8 @@ setInterval(() => { const n = Date.now(); for (const [k, v] of buckets) if (n - 
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
   "img-src 'self' data: blob: https://wmts.geo.admin.ch https://*.tile.openstreetmap.org" + (SRC.kk7 ? " https://thermal.kk7.ch" : ""),
   "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
 ].join('; ');
@@ -1038,19 +1040,9 @@ const corsHeaders = req => {
 };
 
 /* ------------------------------------------------------------------ Regenradar und Webcam-Bilder */
-const RADAR_URL = () => process.env.AFC_RADAR_URL || 'https://api.rainviewer.com/public/weather-maps.json';
-const radarCache = makeCache(400), camCache = makeCache(60);
-let radarIndex = null, radarIndexAt = 0, radarReq = null;
-async function radarInfo() {
-  if (radarIndex && Date.now() - radarIndexAt < 5 * 60000) return radarIndex;
-  radarReq ??= (async () => {
-    const r = await fetch(RADAR_URL(), { signal: AbortSignal.timeout(10000) });
-    if (!r.ok) throw new Error('Radar ' + r.status);
-    radarIndex = radarFrames(await r.json(), { allowLocal: /^http:\/\/127\.0\.0\.1:/.test(RADAR_URL()) }); radarIndexAt = Date.now();
-    return radarIndex;
-  })().finally(() => { radarReq = null; });
-  return radarReq;
-}
+const camCache = makeCache(60);
+let radarSvc = null;
+const RADAR = () => (radarSvc ??= makeRadar());
 async function fetchImage(url, maxBytes, { cam = false } = {}) {
   const r = await fetch(url, { signal: AbortSignal.timeout(12000), redirect: 'follow', headers: { 'User-Agent': 'AFC (persoenliche Flugwetter-App)' } });
   if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -1080,20 +1072,29 @@ async function mediaRoute(req, res, p, u) {
       return img(200, { type: 'image/png', buf }, 86400);
     }
     if (p === '/api/radar') {
-      const ri = await radarInfo();
-      return sendJson(req, res, 200, { ok: !!ri.frames.length, frames: ri.frames.map(f => f.time), source: 'RainViewer' });
+      // Regenradar MeteoSchweiz: Bildzeiten (Sekunden, alle 10 Minuten, 2 Stunden zurück)
+      const ri = await RADAR().info();
+      return sendJson(req, res, 200, { ok: !!ri.frames.length, frames: ri.frames.map(f => f.time), source: RADAR_SOURCE, maxZoom: 10 });
     }
-    const m = p.match(/^\/api\/radar\/(\d{9,11})\/(\d)\/(\d{1,4})\/(\d{1,4})\.png$/);
+    if (p === '/api/radar/near') {
+      // Regen in der Nähe: direkt aus dem 1-km-Raster (jetzt und vor 20 Minuten)
+      const lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon')), r = Math.min(60, Math.max(5, Number(u.searchParams.get('r')) || 30));
+      if (!(lat > 44 && lat < 49 && lon > 4 && lon < 12)) return sendJson(req, res, 400, { error: 'Ort ausserhalb des Radars' });
+      const { frames } = await RADAR().info();
+      const now = await RADAR().near(lat, lon, r, frames.at(-1).time);
+      const before = frames.length >= 3 ? await RADAR().near(lat, lon, r, frames.at(-3).time).catch(() => null) : null;
+      return sendJson(req, res, 200, { ok: true, ts: frames.at(-1).time, radiusKm: r, now, before, source: RADAR_SOURCE });
+    }
+    const m = p.match(/^\/api\/radar\/(\d{9,11})\/(\d{1,2})\/(\d{1,4})\/(\d{1,4})\.png$/);
     if (m) {
       const [ts, z, x, y] = m.slice(1).map(Number);
-      if (!tileOk(z, x, y)) return sendJson(req, res, 400, { error: 'Kachel ungültig' });
-      const key = `${ts}/${z}/${x}/${y}`, hit = radarCache.get(key);
-      if (hit) return img(200, hit, 600);
-      const ri = await radarInfo(), f = ri.frames.find(q => q.time === ts);
-      if (!f) return sendJson(req, res, 404, { error: 'Radarbild nicht mehr verfügbar' });
-      const o = await fetchImage(`${ri.host}${f.path}/256/${z}/${x}/${y}/2/1_0.png`, 400000);
-      radarCache.set(key, o, 30 * 60000);
-      return img(200, o, 600);
+      if (!radarTileOk(z, x, y)) return sendJson(req, res, 400, { error: 'Kachel ungültig' });
+      try {
+        return img(200, { type: 'image/png', buf: await RADAR().tile(ts, z, x, y) }, 600);
+      } catch (e) {
+        if (e.code === 404) return sendJson(req, res, 404, { error: e.message });
+        throw e;
+      }
     }
     if (p === '/api/camimg') {
       const url = camUrlOk(u.searchParams.get('u'));
@@ -1589,7 +1590,10 @@ const STATIC = new Map([
   // Leaflet liegt im Projekt: Karte lädt vom eigenen Rechner, auch ohne cdnjs (Handy über Tailscale)
   ['/vendor/leaflet/leaflet.js', ['vendor/leaflet/leaflet.js', 'text/javascript; charset=utf-8']],
   ['/vendor/leaflet/leaflet.css', ['vendor/leaflet/leaflet.css', 'text/css; charset=utf-8']],
-  ...['layers', 'layers-2x', 'marker-icon', 'marker-icon-2x', 'marker-shadow'].map(n => [`/vendor/leaflet/images/${n}.png`, [`vendor/leaflet/images/${n}.png`, 'image/png']])
+  ...['layers', 'layers-2x', 'marker-icon', 'marker-icon-2x', 'marker-shadow'].map(n => [`/vendor/leaflet/images/${n}.png`, [`vendor/leaflet/images/${n}.png`, 'image/png']]),
+  // Schrift Barlow (SIL OFL) auf dem eigenen Server statt bei Google Fonts: keine IP-Adressen an Google
+  ['/vendor/fonts/fonts.css', ['vendor/fonts/fonts.css', 'text/css; charset=utf-8']],
+  ...fsc.readdirSync(path.join(ROOT, 'vendor/fonts')).filter(n => /^[a-z0-9-]+\.woff2$/.test(n)).map(n => [`/vendor/fonts/${n}`, [`vendor/fonts/${n}`, 'font/woff2']])
 ]);
 const fileCache = new Map();
 async function serveStatic(req, res, route) {

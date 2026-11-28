@@ -13,7 +13,7 @@ async function boot(scenario, port, extraEnv = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afc-test-'));
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(import.meta.dirname, '..'),
-    env: { ...process.env, PORT: String(port), AFC_DATA_DIR: dir, AFC_OPENMETEO_URL: mock.url, AFC_SMN_URL: mock.url, AFC_STATION_META_URL: mock.url + '/meta_stations.csv', AFC_FETCH_TIMEOUT_MS: '5000', AFC_TRUSTED_PROXY_HOPS: '1', AFC_UPDATE_CHECK: '0', AFC_AIRSPACE_URL: mock.url, AFC_OBSTACLE_URL: mock.url + '/ch.bazl.luftfahrthindernis/luftfahrthindernis/luftfahrthindernis_4326.kmz', AFC_RADAR_URL: mock.url + '/public/weather-maps.json', XPC_SERVICE_NAME: '', AFC_AUTOSTART: '', AFC_BACKUP_DIR: '', ...extraEnv },
+    env: { ...process.env, PORT: String(port), AFC_DATA_DIR: dir, AFC_OPENMETEO_URL: mock.url, AFC_SMN_URL: mock.url, AFC_STATION_META_URL: mock.url + '/meta_stations.csv', AFC_FETCH_TIMEOUT_MS: '5000', AFC_TRUSTED_PROXY_HOPS: '1', AFC_UPDATE_CHECK: '0', AFC_AIRSPACE_URL: mock.url, AFC_OBSTACLE_URL: mock.url + '/ch.bazl.luftfahrthindernis/luftfahrthindernis/luftfahrthindernis_4326.kmz', AFC_RADAR_STAC: mock.url, XPC_SERVICE_NAME: '', AFC_AUTOSTART: '', AFC_BACKUP_DIR: '', ...extraEnv },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   let log = '';
@@ -427,26 +427,51 @@ test('Selbstüberwachung: fehlende Messwerte melden, einmal pro Tag', async () =
   } finally { await s.stop(); rx.close(); }
 });
 
-test('Regenradar über den eigenen Server, Webcam-Adressen geprüft', async () => {
+test('Regenradar von MeteoSchweiz über den eigenen Server, Webcam-Adressen geprüft', async () => {
   const s = await boot('good', 18799);
   try {
     const r = await fetch(s.base + '/api/radar');
     assert.equal(r.status, 200, s.log());
     const j = await r.json();
     assert.equal(j.ok, true);
+    assert.equal(j.source, 'MeteoSchweiz');
     assert.equal(j.frames.length, 3);
+    assert.equal(j.frames[2] - j.frames[1], 600);
     const ts = j.frames.at(-1);
-    const t = await fetch(`${s.base}/api/radar/${ts}/7/66/45.png`);
-    assert.equal(t.status, 200);
+    const t = await fetch(`${s.base}/api/radar/${ts}/9/267/181.png`);
+    assert.equal(t.status, 200, s.log());
     assert.equal(t.headers.get('content-type'), 'image/png');
     const buf = Buffer.from(await t.arrayBuffer());
     assert.equal(buf.subarray(1, 4).toString(), 'PNG');
-    assert.equal((await fetch(`${s.base}/api/radar/${ts}/8/66/45.png`)).status, 400);      // höchstens Zoom 7
+    assert.equal((await fetch(`${s.base}/api/radar/${ts}/13/66/45.png`)).status, 400);     // höchstens Zoom 12
     assert.equal((await fetch(`${s.base}/api/radar/${ts}/7/200/45.png`)).status, 400);     // ausserhalb des Rasters
     assert.equal((await fetch(`${s.base}/api/radar/1000000000/7/66/45.png`)).status, 404); // altes Bild
+    assert.equal((await fetch(`${s.base}/api/radar/${ts}/3/0/0.png`)).status, 200);        // weit weg: leere Kachel
+    // Regen in der Nähe von Interlaken: Zelle rund 25 km nordwestlich, auch vor 20 Minuten
+    const n = await (await fetch(`${s.base}/api/radar/near?lat=46.686&lon=7.863&r=40`)).json();
+    assert.equal(n.ok, true, JSON.stringify(n));
+    assert.ok(n.now && n.now.d > 15 && n.now.d < 30, JSON.stringify(n));
+    assert.ok(n.now.deg > 270 && n.now.deg < 360, JSON.stringify(n));
+    assert.ok(n.before, JSON.stringify(n));
+    assert.equal((await fetch(`${s.base}/api/radar/near?lat=40&lon=7`)).status, 400);
     for (const bad of ['http://example.com/a.jpg', 'https://127.0.0.1/a.jpg', 'https://localhost/a.jpg', 'https://192.168.1.10/cam.jpg', 'https://user:pw@example.com/a.jpg', 'https://example.com:8080/a.jpg']) {
       assert.equal((await fetch(s.base + '/api/camimg?u=' + encodeURIComponent(bad))).status, 400, bad);
     }
+  } finally { await s.stop(); }
+});
+
+test('Schrift vom eigenen Server, keine Verbindung zu Google', async () => {
+  const s = await boot('good', 18843);
+  try {
+    const css = await fetch(s.base + '/vendor/fonts/fonts.css');
+    assert.equal(css.status, 200);
+    const urls = [...(await css.text()).matchAll(/url\((\/vendor\/fonts\/[a-z0-9-]+\.woff2)\)/g)].map(m => m[1]);
+    assert.equal(urls.length, 14);
+    const f = await fetch(s.base + urls[0]);
+    assert.equal(f.status, 200); assert.equal(f.headers.get('content-type'), 'font/woff2');
+    const home = await fetch(s.base + '/');
+    assert.doesNotMatch(await home.text(), /fonts\.googleapis|fonts\.gstatic/);
+    assert.doesNotMatch(home.headers.get('content-security-policy') || '', /google/);
   } finally { await s.stop(); }
 });
 
@@ -491,7 +516,8 @@ test('Bezahlte Version: nicht-kommerzielle Quellen aus, Quellenseite öffentlich
     const st = await (await fetch(s.base + '/api/auth/state')).json();
     assert.equal(st.src.commercial, true);
     assert.equal(st.src.kk7, false);
-    assert.equal((await fetch(s.base + '/api/radar')).status, 410);
+    assert.equal(st.src.radar, true);                                   // Radar MeteoSchweiz: auch kommerziell erlaubt
+    assert.equal((await fetch(s.base + '/api/radar')).status, 200);
     assert.equal((await fetch(s.base + '/api/camimg?u=' + encodeURIComponent('https://example.com/cam.jpg'))).status, 410);
     assert.doesNotMatch((await fetch(s.base + '/')).headers.get('content-security-policy') || '', /kk7/);
   } finally { await s.stop(); }

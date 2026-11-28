@@ -70,20 +70,23 @@ export function makeZip(name, content) {
   return Buffer.concat([lh, nm, comp, cd, nm, end]);
 }
 
-/** 256×256-PNG, durchsichtig, mit einem blauen Fleck (Regen) – ohne Zusatzpakete. */
-function mockRadarPng() {
-  const W = 256, raw = Buffer.alloc((W * 4 + 1) * W);
-  for (let y = 0; y < W; y++) {
-    raw[y * (W * 4 + 1)] = 0;
-    for (let x = 0; x < W; x++) {
-      if (x >= 60 && x < 90 && y >= 60 && y < 90) { const o = y * (W * 4 + 1) + 1 + x * 4; raw[o] = 40; raw[o + 1] = 110; raw[o + 2] = 230; raw[o + 3] = 200; }
-    }
+/** Unechte RZC-Datei von MeteoSchweiz: etwas «HDF5-Kopf» und der zlib-Block mit 640 × 710 Float64-Werten (mm/h).
+    Ausserhalb der Reichweite NaN (linker Rand), eine Regenzelle (5 mm/h) rund 25 km nordwestlich von Interlaken. */
+let rzcBuf = null;
+export function mockRzc() {
+  if (rzcBuf) return rzcBuf;
+  const nx = 710, ny = 640, raw = Buffer.alloc(nx * ny * 8);
+  for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) {
+    const v = c < 20 ? NaN : (r >= 290 && r < 296 && c >= 358 && c < 365 ? 5 : 0);
+    raw.writeDoubleBE(v, (r * nx + c) * 8);
   }
-  const crcT = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; }
-  const crc = b => { let c = 0xffffffff; for (const v of b) c = crcT[(c ^ v) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
-  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(W, 4); ihdr[8] = 8; ihdr[9] = 6;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  return (rzcBuf = Buffer.concat([Buffer.from('\x89HDF\r\n\x1a\n' + 'x'.repeat(300)), zlib.deflateSync(raw, { level: 6 }), Buffer.alloc(64)]));
+}
+/** Dateiname wie bei MeteoSchweiz: rzc + Jahr (2) + Tag im Jahr (3) + Stunde + Minute. */
+export function rzcName(ms) {
+  const d = new Date(ms), doy = Math.floor((ms - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000) + 1;
+  const p = (v, n) => String(v).padStart(n, '0');
+  return `rzc${p(d.getUTCFullYear() % 100, 2)}${p(doy, 3)}${p(d.getUTCHours(), 2)}${p(d.getUTCMinutes(), 2)}vl.001.h5`;
 }
 
 export function startMock(scenario = 'good', port = 0) {
@@ -129,14 +132,17 @@ export function startMock(scenario = 'good', port = 0) {
     const u = new URL(req.url, 'http://x');
     state.hits.push(u.pathname);
     const json = o => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
-    // Regenradar (RainViewer-Format): eine Regenzelle 20 bis 30 Pixel nordwestlich der Kachelmitte
-    if (u.pathname === '/public/weather-maps.json') {
-      const t = Math.floor(Date.now() / 600000) * 600;
-      return json({ version: '2.0', generated: t, host: `http://127.0.0.1:${server.address().port}`, radar: { past: [0, 1, 2].map(k => ({ time: t - (2 - k) * 600, path: `/v2/radar/${t - (2 - k) * 600}` })) } });
+    // Regenradar MeteoSchweiz (STAC): drei Bilder im 10-Minuten-Abstand, das neuste vor 5 bis 10 Minuten
+    if (/^\/api\/stac\/v1\/collections\/ch\.meteoschweiz\.ogd-radar-precip\/items\/\d{8}-ch$/.test(u.pathname)) {
+      const last = Math.floor((Date.now() - 300000) / 300000) * 300000, base = `http://127.0.0.1:${server.address().port}/radar/`;
+      const assets = {};
+      for (let k = 0; k < 3; k++) { const n = rzcName(last - k * 600000); assets[n] = { href: base + n }; }
+      assets['cpc2600000000_00060.001.h5'] = { href: base + 'cpc.h5' };
+      return json({ id: 'x', assets });
     }
-    if (/^\/v2\/radar\/\d+\/256\/\d\/\d+\/\d+\/2\/1_0\.png$/.test(u.pathname)) {
-      res.writeHead(200, { 'Content-Type': 'image/png' });
-      return res.end(mockRadarPng());
+    if (/^\/radar\/rzc\d{9}vl\.001\.h5$/.test(u.pathname)) {
+      res.writeHead(200, { 'Content-Type': 'application/x-hdf5' });
+      return res.end(mockRzc());
     }
     if (u.pathname === '/downloads/switzerland-airspace-metric.txt') {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=latin1' });
