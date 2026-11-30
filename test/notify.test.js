@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildNotices, cleanPrefs, goodDayNotice, foehnNotice } from '../lib/notify.js';
+import { buildNotices, cleanPrefs, goodDayNotice, foehnNotice, askFlownNotice } from '../lib/notify.js';
 
 const site = (id, name, score, extra = {}) => ({ id, name, days: [{ best: null }, { best: score === null ? null : { score, from: 11, to: 15, decision: { label: score >= 85 ? 'Starten' : 'Prüfen' } } }], ...extra });
 const hours = f => Array.from({ length: 12 }, (_, i) => ({ h: 7 + i, foehn: f(7 + i) }));
@@ -61,4 +61,20 @@ test('Gruppe: Mitteilung bei neuen Beiträgen, Antworten nur an Beteiligte, nie 
   assert.equal(groupNotice(reply, 'b', on, new Set(['a', 'c']), 12), null, 'nicht beteiligt');
   assert.equal(groupNotice(reply, 'a', on, new Set(['a', 'c']), 12).title, 'Sara hat geantwortet');
   assert.equal(groupNotice(reply, 'a', cleanPrefs({ replies: false }), new Set(['a', 'c']), 12), null);
+});
+
+test('Abends «Bist du heute geflogen?»: nur ohne Flug heute, nur an fliegbaren Tagen, nicht nach «nicht gestartet»', () => {
+  const today = '2026-11-02';
+  const day = sc => ({ id: 'a', name: 'Amisbühl', days: [{ best: { score: sc, from: 11, to: 15 } }] });
+  const p = sc => ({ dates: [today], sites: [day(sc)], region: { days: [{ hours: hours(() => 'ok') }] } });
+  const n = askFlownNotice(p(72), [], today, cleanPrefs({}), 40);
+  assert.equal(n.key, 'flown:' + today); assert.equal(n.url, '/?quick=1'); assert.match(n.body, /noch 40/);
+  assert.equal(askFlownNotice(p(50), [], today, cleanPrefs({})), null, 'schlechter Tag: nicht fragen');
+  assert.equal(askFlownNotice(p(72), [{ date: today, id: 'x', afcVerdict: 'richtig' }], today, cleanPrefs({})), null, 'Flug schon da');
+  const all = buildNotices({ phase: 'evening', plan: p(72), prefs: cleanPrefs({ good: false, foehn: false }), today });
+  assert.ok(all.some(x => x.key === 'flown:' + today));
+  const no = buildNotices({ phase: 'evening', plan: p(72), prefs: cleanPrefs({ good: false, foehn: false }), today, noflyToday: true });
+  assert.ok(!no.some(x => x.key === 'flown:' + today));
+  const off = buildNotices({ phase: 'evening', plan: p(72), prefs: cleanPrefs({ good: false, foehn: false, review: false }), today });
+  assert.ok(!off.some(x => x.key === 'flown:' + today));
 });

@@ -2333,7 +2333,8 @@ async function pushTick(phase = pushPhase()) {
     const prefs = cleanPrefs(JSON.parse(row.prefs));
     const plan = plans[prefs.level] ||= model.planPayload(prefs.level);
     const lb = lbs[row.uid] ||= logbookData(row.uid);   // Ausrüstung und Flüge des Piloten, dem das Gerät gehört
-    for (const n of buildNotices({ phase, plan, prefs, gear: lb.gear, flights: lb.flights, testLeft })) {
+    const noflyToday = phase === 'evening' && !!dbGet("SELECT 1 x FROM feedback WHERE kind='nofly' AND uid=? AND at>=?", [row.uid, plan?.dates?.[0] || '9999']);
+    for (const n of buildNotices({ phase, plan, prefs, gear: lb.gear, flights: lb.flights, testLeft, noflyToday })) {
       if (dbGet('SELECT 1 x FROM push_sent WHERE endpoint=? AND key=?', [row.endpoint, n.key])) continue;
       const r = await pushTo(row, n);
       if (r.gone) break;

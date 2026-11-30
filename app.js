@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '12.20.9';
+const APP_VER = '12.21';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -361,6 +361,11 @@ function renderBanner() {
     if (!s.foehn?.ok) issues.push('Föhnindex');
     if (s.forecast?.error) issues.push('Teile der Prognose');
     if (issues.length) msg = `Eingeschränkt: ${issues.join(', ')} derzeit nicht verfügbar. Die Bewertung ist vorsichtiger zu lesen.`;
+    // 12.21: Prognose zu alt (Server holt keine neuen Daten): deutlich sagen, statt nur den Punkt oben zu färben
+    const age = S.plan.fetchedAt ? (Date.now() - Date.parse(S.plan.fetchedAt)) / 60000 : 0;
+    const ageH = h => (h < 1440 ? `${Math.max(1, Math.round(h / 60))} ${Math.round(h / 60) === 1 ? 'Stunde' : 'Stunden'}` : `${Math.round(h / 1440)} ${Math.round(h / 1440) === 1 ? 'Tag' : 'Tage'}`);
+    if (age > 180) { msg = `Die Prognose ist ${ageH(age)} alt (Stand ${when}). AFC holt gerade keine neuen Daten. Nicht für den Startentscheid verwenden, Wind und Lage selbst prüfen.`; bad = true; }
+    else if (age > 90) msg = `Die Prognose ist ${ageH(age)} alt (Stand ${when}). Neue Daten kommen meist bald, bis dahin vorsichtig lesen.${issues.length ? ' ' + msg : ''}`;
   }
   b.hidden = !msg; b.textContent = msg; b.classList.toggle('bad', bad);
 }
@@ -671,7 +676,7 @@ function renderDecide() {
     ${surveyCard()}
     ${headlineHtml(h, p.days[S.day]?.conf, p.days[S.day]?.sky)}
     ${myAskHtml()}
-    ${feedbackHtml()}
+    ${feedbackHtml() || flownAskHtml()}
     ${gearAlertHtml(gearAlerts().filter(x => x.level === 'due'))}
     ${favSites.length ? `<div class="sec-row"><h2 class="sec-h">Meine Startplätze</h2><button type="button" class="btn sec brief-btn" data-act="briefall">${PLAY_SVG} Briefing ${esc(dayName(S.day))}</button>${clipBtn}</div><div class="cards"><article class="card"><div class="rows" style="border-top:0">${favSites.map(s => {
       const b = s.days[S.day].best;
@@ -1512,6 +1517,57 @@ function feedbackHtml() {
     <div class="lb-ask-btns">${Object.entries(L.VERDICTS).map(([k, n]) => `<button type="button" class="btn sec" data-act="fb" data-id="${esc(f.id)}" data-v="${k}">${n}</button>`).join('')}</div>
     <button type="button" class="linkbtn fine" data-act="fbskip" data-id="${esc(f.id)}">Diesen Flug nicht bewerten</button></div>`;
 }
+/* «Bist du heute geflogen?»: Kurzbewertung ohne Flugbuch-Eintrag (Thierry, 24.11.: erfahrene Piloten erfassen keine Flüge).
+ * Speichert einen Flug mit quick:true (nur Datum, Startplatz, Urteil). Zählt für Testphase und Lernen wie jede Rückmeldung. */
+function flownAskHtml() {
+  if (!ME.user || !LB.data || !S.plan?.dates.includes(todayKey())) return '';   // abends zeigt Entscheid schon morgen: trotzdem nach heute fragen
+  const h = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Zurich' }));
+  if (h < 15 || store.get('flownAsk') === todayKey() || LB.data.flights.some(f => f.date === todayKey())) return '';
+  return `<div class="lb-ask" role="region" aria-label="Heute geflogen?">
+    <div><b>Bist du heute geflogen?</b> <span class="fine">Zwei Tipps, kein Flugbuch nötig. So wird AFC genauer.</span></div>
+    <div class="lb-ask-btns"><button type="button" class="btn" data-act="quickrate">Ja, kurz bewerten</button><button type="button" class="btn sec" data-act="flownno">Nein</button></div>
+    <button type="button" class="linkbtn fine" data-act="flownskip">Heute nicht mehr fragen</button></div>`;
+}
+function quickRate(siteId) {
+  const L = LG();
+  if (!ME.user || !L) return;
+  const all = (S.plan?.sites || []).filter(x => !x.blocked);
+  const favs = [...S.fav].map(siteById).filter(Boolean);
+  const today = todayKey(), d = S.plan?.dates.indexOf(today) ?? -1;
+  const sc = x => x.days?.[d]?.best?.score ?? -1;
+  // Vorschlag: der gewählte Startplatz, sonst der beste Favorit von heute
+  const pick = siteId || favs.slice().sort((a, b) => sc(b) - sc(a))[0]?.id || '';
+  const opts = [...favs, ...all.filter(x => !S.fav.has(x.id)).sort((a, b) => a.name.localeCompare(b.name))];
+  const dd = dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">Bist du heute geflogen?</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
+    <div class="prof-form">
+      <label class="fld"><span>Wo bist du gestartet?</span><select id="qrSite">${pick ? '' : '<option value="">– bitte wählen –</option>'}${opts.map(x => `<option value="${esc(x.id)}" ${x.id === pick ? 'selected' : ''}>${esc(x.name)}${sc(x) >= 0 ? ' · AFC ' + sc(x) : ''}</option>`).join('')}</select></label>
+      <p style="margin:6px 0 2px"><b>Wie lag AFC heute?</b></p>
+      <div class="qr-btns">${Object.entries(L.VERDICTS).map(([k, n]) => `<button type="button" class="btn${k === 'richtig' ? '' : ' sec'}" data-qr="${k}">${n}</button>`).join('')}</div>
+      <p class="gate-err" id="qrErr" role="alert"></p>
+      <p class="fine" style="margin:4px 0 0"><button type="button" class="linkbtn" data-qr="nofly">Doch nicht gestartet</button> · <button type="button" class="linkbtn" data-qr="full">Ganzen Flug eintragen</button></p>
+    </div></div>`);
+  dd.onclick = async e => {
+    const b = e.target.closest('[data-qr]'); if (!b) return;
+    const v = b.dataset.qr, sid = $('#qrSite')?.value;
+    if (v === 'nofly') { dd.onclick = null; closeDlg(dd); store.set('flownAsk', today); noflyForm(sid || pick); return; }
+    if (v === 'full') { dd.onclick = null; closeDlg(dd); lbLoad().then(() => flightForm()).catch(err => toast(errTxt(err))); return; }
+    if (!sid) { $('#qrErr').textContent = 'Bitte den Startplatz wählen.'; return; }
+    const site = siteById(sid);
+    b.disabled = true;
+    try {
+      await lbLoad();
+      // schon eine Kurzbewertung für diesen Startplatz heute? Dann nur das Urteil ändern
+      const old = LB.data.flights.find(f => f.quick && f.date === today && f.siteId === sid);
+      const item = old ? { ...old, afcVerdict: v } : { id: L.newId(), date: today, start: '', durMin: 0, siteId: sid, siteName: site?.name || '', startAlt: num(site?.alt) ? Math.round(site.alt) : null, afcVerdict: v, quick: true, afcScore: afcScoreAt(sid, today, ''), afcFc: await afcFcAt(sid, today, '') };
+      await lbSave('flight', item, true);
+      dd.onclick = null; closeDlg(dd); store.set('flownAsk', today);
+      const left = ME.test && !ME.test.done ? Math.max(0, (ME.test.left ?? 1) - 1) : 0;
+      toast(`Danke! ${v === 'richtig' ? 'Gut zu wissen.' : 'AFC lernt daraus.'}${left ? ` Noch ${left} bis zum Ende der Testphase.` : ''}`);
+      rerender(); if (v !== 'richtig') loadPlan();
+      rawFetch('/api/me', { cache: 'no-store' }).then(x => x.json()).then(j => { if (j.test) { ME.test = j.test; rerender(); } }).catch(() => {});
+    } catch (err) { b.disabled = false; $('#qrErr').textContent = 'Nicht gespeichert: ' + errTxt(err); }
+  };
+}
 const stars = n => (num(n) ? '★'.repeat(n) + '<span class="lb-off">' + '★'.repeat(5 - n) + '</span>' : '');
 /** Fällige Checks und Packtermine (für Flugbuch und Entscheid). */
 function gearAlerts() {
@@ -1548,7 +1604,7 @@ function renderBook() {
     const m = f.date.slice(0, 7), head = m !== lastMonth ? `<div class="lb-month">${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</div>` : '';
     lastMonth = m;
     const route = [f.siteName || 'Start ?', f.landingName].filter(Boolean).join(' → ');
-    const sub = [f.kind && L.FLIGHT_KINDS[f.kind], gearById[f.gliderId] && L.gearName(gearById[f.gliderId]), num(f.km) ? f.km + ' km' : '', L.altDiff(f) != null ? (L.altDiff(f) >= 0 ? L.altDiff(f) + ' m Höhendiff.' : 'Landung ' + -L.altDiff(f) + ' m höher') : '', f.track ? 'IGC' : '', f.afcVerdict && f.afcVerdict !== 'richtig' ? 'AFC ' + L.VERDICTS[f.afcVerdict].toLowerCase() : ''].filter(Boolean).join(' · ');
+    const sub = [f.kind && L.FLIGHT_KINDS[f.kind], gearById[f.gliderId] && L.gearName(gearById[f.gliderId]), num(f.km) ? f.km + ' km' : '', L.altDiff(f) != null ? (L.altDiff(f) >= 0 ? L.altDiff(f) + ' m Höhendiff.' : 'Landung ' + -L.altDiff(f) + ' m höher') : '', f.quick ? 'Kurzbewertung' : '', f.track ? 'IGC' : '', f.afcVerdict && f.afcVerdict !== 'richtig' ? 'AFC ' + L.VERDICTS[f.afcVerdict].toLowerCase() : ''].filter(Boolean).join(' · ');
     return `${head}<button type="button" class="lb-row" data-act="lbflight" data-id="${esc(f.id)}"><span class="lb-date">${ddmm(f.date)}${f.start ? `<small>${f.start}</small>` : ''}</span><span class="lb-main"><b>${esc(route)}</b><small>${esc(sub)}${f.rating ? ' ' + stars(f.rating) : ''}</small></span><span class="lb-dur">${f.durMin ? L.fmtDur(f.durMin) : '–'}</span></button>`;
   }).join('');
   const gear = d.gear.slice().sort((a, b) => a.retired - b.retired || Object.keys(L.GEAR_TYPES).indexOf(a.type) - Object.keys(L.GEAR_TYPES).indexOf(b.type));
@@ -1727,6 +1783,7 @@ function applyDeepLink(url) {
   let q;
   try { q = new URL(url, location.href).searchParams; } catch { return; }
   const tab = q.get('tab'), site = q.get('site'), flight = q.get('flight');
+  if (q.get('quick')) { const go = (n = 0) => (S.plan && LB.data ? quickRate() : n < 30 && setTimeout(() => go(n + 1), 400)); go(); }
   if (tab && $('#v-' + tab)) setTab(tab);
   if (flight) lbLoad().then(d => { if (d.flights.some(x => x.id === flight)) flightForm(flight); }).catch(() => {});
   if (site) {
@@ -4814,6 +4871,9 @@ document.addEventListener('click', async e => {
     case 'pushon': pushEnable(); break;
     case 'pushoff': pushDisable(); break;
     case 'pushtest': pushTest(); break;
+    case 'quickrate': quickRate(id); break;
+    case 'flownno': store.set('flownAsk', todayKey()); noflyForm([...S.fav][0]); rerender(); break;
+    case 'flownskip': store.set('flownAsk', todayKey()); rerender(); break;
     case 'fbskip': store.set('fbSkip', [...store.get('fbSkip', []), id].slice(-50)); rerender(); break;
     case 'lbcsv': lbExport('csv'); break;
     case 'lbjson': lbExport('json'); break;
@@ -7313,7 +7373,7 @@ function dayAskHtml() {
   if (h < 9) return '';
   return `<div class="panel day-ask"><h3>Warst du heute am Startplatz?</h3>
     <p class="fine" style="margin:0 0 8px">Jeder Tag hilft, auch einer ohne Start.</p>
-    <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" data-act="lbflight">Geflogen: Flug eintragen</button><button class="btn sec" type="button" data-act="nofly">Nicht gestartet</button></div></div>`;
+    <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" data-act="quickrate">Geflogen: kurz bewerten</button><button class="btn sec" type="button" data-act="nofly">Nicht gestartet</button><button class="btn sec" type="button" data-act="lbflight">Ganzen Flug eintragen</button></div></div>`;
 }
 
 /* ---- Admin: Testphase im Überblick */
@@ -7596,7 +7656,7 @@ async function introFlight() {
   pushInit().then(() => { renderPush(); pushSync(); });
   loadWatch().then(() => { if (S.tab === 'decide') renderDecide(); });
   if (store.get('sort') === 'near') locateNear();
-  if (/[?&](tab|site)=/.test(location.search)) { applyDeepLink(location.href); history.replaceState(null, '', '/'); }
+  if (/[?&](tab|site|quick)=/.test(location.search)) { applyDeepLink(location.href); history.replaceState(null, '', '/'); }
   welcomeToast();
   // Alter Betrieb ohne Konten: einmal auf die Testphase hinweisen
   if (ME.state && !ME.state.auth && !store.get('setupAsked') && store.get('intro')) setTimeout(async () => {

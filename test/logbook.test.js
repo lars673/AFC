@@ -212,3 +212,10 @@ test('Prognose gegen eigenen Flug: höchste Thermik gegen Obergrenze zur selben 
   assert.equal(lo.fcTop, 1950); assert.equal(lo.verdict, 'tiefer'); assert.equal(lo.climb, 'schwächer');
   assert.equal(flightVsForecast(f, []).fcTop, null);
 });
+
+test('Kurzbewertung: quick bleibt nur bei true, Urteil zählt für die Rückmeldung', () => {
+  const q = cleanFlight({ date: '2026-11-30', siteId: 'niesen-1', siteName: 'Niesen', afcVerdict: 'streng', quick: true });
+  assert.equal(q.quick, true); assert.equal(q.durMin, 0); assert.equal(q.afcVerdict, 'streng');
+  assert.equal('quick' in cleanFlight({ date: '2026-11-30', quick: 'ja' }), false);
+  assert.equal('quick' in cleanFlight({ date: '2026-11-30' }), false);
+});

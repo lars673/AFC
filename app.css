@@ -1656,3 +1656,7 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 .fcvs-höher { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .fcvs-tiefer { background: color-mix(in srgb, var(--wait) 25%, transparent); }
 .fcvs-src { opacity: .75; margin-top: 2px; }
+/* 12.21: «Bist du heute geflogen?» */
+.lb-ask-btns:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, 1fr); }
+.qr-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 4px; }
+.qr-btns .btn { width: 100%; justify-content: center; padding-left: 6px; padding-right: 6px; min-height: 48px; }
