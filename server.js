@@ -1325,6 +1325,12 @@ function loginBlocked(email) {
 // Gruppenlink (kind 'group'): ein Link für mehrere Personen, zählt mit (uses von max_uses)
 if (!dbAll('PRAGMA table_info(invites)').some(c => c.name === 'max_uses')) db.exec('ALTER TABLE invites ADD COLUMN max_uses INTEGER; ALTER TABLE invites ADD COLUMN uses INTEGER NOT NULL DEFAULT 0;');
 if (!dbAll('PRAGMA table_info(users)').some(c => c.name === 'invited_via')) db.exec('ALTER TABLE users ADD COLUMN invited_via TEXT;');
+// Zustimmung zu Nutzungsbedingungen und Datenschutz: {v, at} – welche Fassung, wann (Beweis bei Streit)
+if (!dbAll('PRAGMA table_info(users)').some(c => c.name === 'terms')) db.exec('ALTER TABLE users ADD COLUMN terms TEXT;');
+const TERMS_VER = '2027-01';   // bei jeder wesentlichen Änderung von /nutzung oder /privacy erhöhen
+const TERMS_PROMPT = process.env.AFC_TERMS_PROMPT === '1';   // bestehende Konten müssen neue Fassung annehmen (erst nach Anwaltsprüfung einschalten)
+const termsOf = u => { try { return JSON.parse(u?.terms || 'null'); } catch { return null; } };
+const acceptTerms = uid => dbRun('UPDATE users SET terms=? WHERE id=?', [JSON.stringify({ v: TERMS_VER, at: nowIso() }), uid]);
 const REF_MAX = 5, REF_DAYS = 30;   // persönlicher Einladungslink jedes Piloten: 5 Kollegen, 30 Tage, dann neu
 const GROUP_MAX = 50;
 const inviteRow = code => {
@@ -1403,7 +1409,8 @@ const sharedCams = () => { try { const o = JSON.parse(kvGet('cams') || '{}'); re
 function meResponse(u) {
   // Abschluss-Umfrage: sobald der Admin sie freischaltet, bis der Pilot sie beantwortet hat
   const survey = !!kvGet('survey') && !dbGet("SELECT 1 x FROM feedback WHERE uid=? AND kind='survey'", [u.id]);
-  return { ok: true, auth: true, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC };
+  const tm = termsOf(u);
+  return { ok: true, auth: true, terms: { v: TERMS_VER, ok: tm?.v === TERMS_VER, due: TERMS_PROMPT && tm?.v !== TERMS_VER }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC };
 }
 function deleteUserData(uid) {
   db.exec('BEGIN');
@@ -1483,6 +1490,7 @@ async function accountRoute(req, res, p, u) {
     if (inv.kind === 'group' || inv.kind === 'ref') dbRun('UPDATE invites SET uses=uses+1, used_at=? WHERE code=?', [nowIso(), inv.code]);
     else dbRun('UPDATE invites SET used_by=?, used_at=? WHERE code=?', [user.id, nowIso(), inv.code]);
     dbRun('UPDATE users SET invited_via=? WHERE id=?', [inv.code, user.id]);
+    if (b.terms === true || b.terms === 'on') acceptTerms(user.id);
     if (b.prefs) dbRun('UPDATE users SET prefs=? WHERE id=?', [JSON.stringify(cleanUserPrefs(b.prefs)), user.id]);
     setSession(req, res, user.id);
     return sendJson(req, res, 200, meResponse(dbGet('SELECT * FROM users WHERE id=?', [user.id])));
@@ -1525,6 +1533,12 @@ async function accountRoute(req, res, p, u) {
   // ab hier nur angemeldet
   if (!me) return sendJson(req, res, 401, { error: 'Bitte anmelden', login: true });
   if (p === '/api/me' && req.method === 'GET') return sendJson(req, res, 200, meResponse(me));
+  if (p === '/api/me/terms' && req.method === 'POST') {
+    const b = await body();
+    if (b.v !== TERMS_VER) return sendJson(req, res, 409, { error: 'Die Bedingungen wurden inzwischen geändert. Bitte lade die Seite neu.' });
+    acceptTerms(me.id);
+    return sendJson(req, res, 200, meResponse(dbGet('SELECT * FROM users WHERE id=?', [me.id])));
+  }
   if (p === '/api/me' && req.method === 'PUT') {
     const b = await body(32 * 1024);
     if (b.name !== undefined) { const n = cleanName(b.name); if (!n) return sendJson(req, res, 400, { error: 'Bitte deinen Namen eingeben' }); dbRun('UPDATE users SET name=? WHERE id=?', [n, me.id]); }
@@ -1724,7 +1738,7 @@ const STATIC = new Map([
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8', true]], ['/sw_7.2.js', ['sw.js', 'text/javascript; charset=utf-8', true]],
   ['/manifest.json', ['manifest.json', 'application/manifest+json; charset=utf-8']],
   ['/seite.css', ['seite.css', 'text/css; charset=utf-8']],
-  ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
+  ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/nutzung', ['nutzung.html', 'text/html; charset=utf-8']], ['/impressum', ['impressum.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
   ['/pilot.js', ['lib/pilot.js', 'text/javascript; charset=utf-8']],
   ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']],
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']],

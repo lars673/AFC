@@ -77,8 +77,15 @@ test('Konten: erstes Konto übernimmt die Daten, Einladung, Anmeldung, getrennte
     assert.equal(st.json.invite.ok, true);
     assert.equal((await call('POST', '/api/auth/register', { invite: 'falsch12345', name: 'Beat', email: 'beat@test.ch', password: 'Grindelwald-1' })).status, 400);
     assert.equal((await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Beat', email: 'lars@test.ch', password: 'Grindelwald-1' })).status, 409);
-    const be = await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Beat', email: 'beat@test.ch', password: 'Grindelwald-1' });
+    const be = await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Beat', email: 'beat@test.ch', password: 'Grindelwald-1', terms: 'on' });
     assert.equal(be.status, 200); assert.equal(be.json.user.role, 'pilot');
+    // Zustimmung zu Nutzungsbedingungen und Datenschutz wird mit Fassung gespeichert
+    assert.equal(be.json.terms.ok, true, 'Beat hat bei der Registrierung zugestimmt');
+    assert.equal(be.json.terms.due, false, 'ohne AFC_TERMS_PROMPT wird niemand gefragt');
+    assert.equal((await call('GET', '/api/me', null, A)).json.terms.ok, false, 'Lars hat noch nicht zugestimmt');
+    assert.equal((await call('POST', '/api/me/terms', { v: 'alt' }, A)).status, 409, 'nur die aktuelle Fassung');
+    assert.equal((await call('POST', '/api/me/terms', { v: be.json.terms.v }, A)).json.terms.ok, true);
+    for (const pg of ['/nutzung', '/impressum', '/privacy']) assert.equal((await fetch(base + pg)).status, 200, pg);
     const B = be.cookie;
     assert.equal((await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Eva', email: 'eva@test.ch', password: 'Grindelwald-1' })).status, 400, 'Einladung nur einmal');
     // persönlicher Link: Beat lädt Kollegen ein, gezählt wird, wer wen gebracht hat

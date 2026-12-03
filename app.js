@@ -1388,7 +1388,7 @@ function renderProfile() {
       ${log.length ? `<div class="tw"><table class="plain"><thead><tr><th>Datum</th><th>Startplatz</th><th>Flug</th><th>Score</th><th></th></tr></thead><tbody>${log.slice().reverse().map((r, i) => `<tr><td>${new Date(r.launchTime).toLocaleDateString('de-CH')}</td><td>${esc(r.name)}</td><td>${r.launched ? '★'.repeat(r.quality) : 'nicht geflogen'}</td><td>${num(r.afcScore) ? r.afcScore : '–'}${flightMatch(r) && flightMatch(r) !== 'passt' ? ` <span class="fine" title="${flightMatch(r)}">(${flightMatch(r)})</span>` : ''}</td><td><button type="button" class="star" data-act="logdel" data-i="${log.length - 1 - i}" aria-label="Eintrag entfernen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="fine" style="margin:0">Noch keine Einträge. Nach einem Flug über die Startplatz-Ansicht melden.</p>'}
       <p class="fine">Gemeldete Flüge werden anonym gespeichert (ohne Namen, mit zufälliger Gerätekennung).</p></div>
     <div class="panel"><h3>Datenschutz</h3>
-      <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="button" data-act="export">Meine Daten exportieren</button><button class="btn sec" type="button" data-act="wipe">Meine Daten löschen</button><a class="btn sec" href="/privacy">Datenschutzerklärung</a></div></div>
+      <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="button" data-act="export">Meine Daten exportieren</button><button class="btn sec" type="button" data-act="wipe">Meine Daten löschen</button><a class="btn sec" href="/privacy">Datenschutzerklärung</a><a class="btn sec" href="/nutzung">Nutzungsbedingungen</a><a class="btn sec" href="/impressum">Impressum</a></div></div>
     </details>
     <p class="fine">AFC ${esc(S.plan?.version || APP_VER)} · ${S.plan?.siteCount ?? ''} Startplätze (DHV-Geländedatenbank) · Prognose: MeteoSchweiz, DWD, ECMWF über Open-Meteo · Messwerte: MeteoSchweiz · Karte: swisstopo. Keine Gewähr. Der Startentscheid liegt immer bei der Pilotin oder beim Piloten. <a href="/genau" target="_blank" rel="noopener">So genau war AFC</a> · <a href="/quellen" target="_blank" rel="noopener">Alle Datenquellen</a></p>`;
   el.querySelector('.prof-tech')?.addEventListener('toggle', e => { S.techOpen = e.target.open; });
@@ -5053,8 +5053,17 @@ function renderMe() {
 }
 function setMe(j) {
   ME.user = j.user; ME.profile = j.profile || {}; ME.prefs = j.prefs || {}; ME.stats = j.stats || null; ME.survey = !!j.survey; ME.test = j.test || null; applySrc(j.src);
+  if (j.terms?.due) setTimeout(() => termsPrompt(j.terms.v), 1200);
   store.set('me', { user: ME.user, profile: ME.profile, stats: ME.stats });
   renderMe();
+}
+// neue Fassung von Nutzungsbedingungen/Datenschutz: einmal annehmen (Server schaltet das mit AFC_TERMS_PROMPT ein)
+let termsAsked = false;
+async function termsPrompt(v) {
+  if (termsAsked) return; termsAsked = true;
+  const yes = await ask({ title: 'Neue Nutzungsbedingungen', text: 'AFC wird bald öffentlich. Dafür gibt es jetzt Nutzungsbedingungen und eine überarbeitete Datenschutzerklärung. Kurz gesagt: AFC ist eine Entscheidungshilfe, jeden Start verantwortest du selbst, und deine Daten werden nie verkauft. Bitte lies beide Texte und bestätige sie.', ok: 'Akzeptieren', cancel: 'Zuerst lesen' });
+  if (!yes) { window.open('/nutzung', '_blank', 'noopener'); return; }
+  try { setMe(await jsonPost('/api/me/terms', { v })); toast('Danke, gespeichert'); } catch (e) { toast(errTxt(e)); }
 }
 const prefsLocal = () => ({ fav: [...S.fav], level: S.level, levelManual: !!store.get('levelManual'), pilot: store.get('pilot', null) });
 let prefT = null;
@@ -5107,7 +5116,7 @@ function gateHtml(mode, o) {
     login: ['Anmelden', 'Willkommen zurück. Melde dich mit deiner E-Mail und deinem Passwort an.', `${email}${pw('password', 'current-password')}`, 'Anmelden',
       '<p class="fine">Passwort vergessen? Schreib Lars kurz, er schickt dir einen Link für ein neues Passwort.</p>'],
     register: ['Willkommen bei AFC', `${esc(o?.name || 'Lars')} hat dich zur Testphase eingeladen. Erstelle dein Konto, das dauert eine Minute.`, `${name}${email}${pw('password', 'new-password', 'Passwort (mindestens 8 Zeichen)')}
-      <label class="chk gate-chk"><input type="checkbox" name="privacy" required><span>Ich habe die <a href="/privacy" target="_blank" rel="noopener">Datenschutzerklärung</a> gelesen. Meine Daten bleiben auf dem Mac von Lars.</span></label>`, 'Konto erstellen',
+      <label class="chk gate-chk"><input type="checkbox" name="terms" required><span>Ich akzeptiere die <a href="/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen</a> und die <a href="/privacy" target="_blank" rel="noopener">Datenschutzerklärung</a>. Mir ist klar: AFC ist eine Entscheidungshilfe, jeden Start verantworte ich selbst.</span></label>`, 'Konto erstellen',
       '<p class="fine">Schon ein Konto? <button type="button" class="linkbtn" data-act="gate" data-v="login">Hier anmelden</button></p>'],
     reset: ['Neues Passwort', `${o.name ? esc(o.name) + ', w' : 'W'}ähle ein neues Passwort. Danach bist du gleich angemeldet.`, pw('password', 'new-password', 'Neues Passwort (mindestens 8 Zeichen)'), 'Passwort speichern', ''],
     setup: ['Dein Konto einrichten', 'Du wirst Admin von AFC. Dein Flugbuch, deine Favoriten und deine Einstellungen gehören danach zu diesem Konto. Erst danach kannst du Freunde einladen.', `${name}${email}${pw('password', 'new-password', 'Passwort (mindestens 8 Zeichen)')}`, 'Konto erstellen',
@@ -5121,7 +5130,7 @@ function gateHtml(mode, o) {
       <p class="gate-err" role="alert"></p>
       <button class="btn gate-go" type="submit">${T[3]}</button></form>
     ${T[4]}
-    <p class="fine gate-links"><a href="/genau">So genau war AFC</a> · <a href="/privacy">Datenschutz</a> · <a href="/quellen">Datenquellen</a></p></div>`;
+    <p class="fine gate-links"><a href="/genau">So genau war AFC</a> · <a href="/nutzung">Nutzungsbedingungen</a> · <a href="/privacy">Datenschutz</a> · <a href="/impressum">Impressum</a> · <a href="/quellen">Datenquellen</a></p></div>`;
 }
 function showGate(mode, o = {}) {
   let g = $('#gate');
@@ -5137,7 +5146,7 @@ async function gateSubmit(form) {
   if ((mode === 'register' || mode === 'setup') && (f.name || '').trim().length < 2) { err.textContent = 'Bitte deinen Namen eingeben.'; return; }
   if (mode !== 'reset' && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test((f.email || '').trim())) { err.textContent = 'Bitte eine gültige E-Mail-Adresse eingeben.'; return; }
   if (mode !== 'login' && (f.password || '').length < 8) { err.textContent = 'Das Passwort braucht mindestens 8 Zeichen.'; return; }
-  if (mode === 'register' && !f.privacy) { err.textContent = 'Bitte bestätige, dass du die Datenschutzerklärung gelesen hast.'; return; }
+  if (mode === 'register' && !f.terms) { err.textContent = 'Bitte akzeptiere die Nutzungsbedingungen und die Datenschutzerklärung.'; return; }
   btn.disabled = true; btn.textContent = 'Einen Moment …';
   try {
     await jsonPost({ login: '/api/auth/login', register: '/api/auth/register', reset: '/api/auth/reset', setup: '/api/auth/setup' }[mode], { ...f, email: f.email?.trim(), invite: form.dataset.code || undefined, prefs: mode === 'setup' ? prefsLocal() : undefined });
