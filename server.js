@@ -50,6 +50,7 @@ import { stationChecks, nowcastSummary } from './lib/nowcast.js';
 import { fetchGrid as ichGrid, fetchThermals as ichThermals, compareTops, windCompare, SOURCE as ICH_SOURCE, fetchAnalysis, fetchAnalysisClouds, latestAnalysis, KENDA_SOURCE } from './lib/iconch.js';
 import { fetchSonde, compareProfile, PAYERNE } from './lib/sonde.js';
 import { createSat, SAT_SOURCE } from './lib/sat.js';
+import { newSecret, verifyTotp, otpauthUrl, newRecoveryCodes, hashRecovery, useRecovery, seal, unseal, loadKey } from './lib/totp.js';
 import { applyPendingImport, umzugCodeOk, UMZUG_FILE, UMZUG_MAX } from './lib/umzug.js';
 import { hashPassword, verifyPassword, passwordProblem, newToken, tokenHash, newCode, newId, parseCookies, cleanEmail, cleanName, cleanProfile, cleanUserPrefs, cleanPhoto, cleanFeedback, cleanClientError, wingLoading, FEEDBACK_KINDS, NOFLY_REASONS, LICENSES, STYLES } from './lib/auth.js';
 
@@ -1179,7 +1180,7 @@ const CSP = [
   "img-src 'self' data: blob: https://wmts.geo.admin.ch https://*.tile.openstreetmap.org" + (SRC.kk7 ? " https://thermal.kk7.ch" : ""),
   "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
 ].join('; ');
-const SEC = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()' };
+const SEC = { ...(HOSTED ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()' };
 const corsHeaders = req => {
   if (!CORS_ORIGIN) return {};
   const o = req.headers.origin;
@@ -1325,6 +1326,16 @@ function loginBlocked(email) {
 // Gruppenlink (kind 'group'): ein Link für mehrere Personen, zählt mit (uses von max_uses)
 if (!dbAll('PRAGMA table_info(invites)').some(c => c.name === 'max_uses')) db.exec('ALTER TABLE invites ADD COLUMN max_uses INTEGER; ALTER TABLE invites ADD COLUMN uses INTEGER NOT NULL DEFAULT 0;');
 if (!dbAll('PRAGMA table_info(users)').some(c => c.name === 'invited_via')) db.exec('ALTER TABLE users ADD COLUMN invited_via TEXT;');
+// Zweiter Faktor (Authenticator-App) und Notfall-Codes; das Geheimnis liegt nur verschlüsselt in der Datenbank
+if (!dbAll('PRAGMA table_info(users)').some(c => c.name === 'totp')) db.exec('ALTER TABLE users ADD COLUMN totp TEXT; ALTER TABLE users ADD COLUMN totp_step INTEGER NOT NULL DEFAULT -1; ALTER TABLE users ADD COLUMN totp_pending TEXT; ALTER TABLE users ADD COLUMN recovery TEXT;');
+let secretKey = null;
+const SECRET_KEY = () => (secretKey ||= loadKey(process.env.AFC_SECRET_KEY, path.join(dataDir, 'geheim.key'), fsc));
+// Admin-Konto im Internet nur mit zweitem Faktor (abschaltbar mit AFC_ADMIN_2FA=0, z. B. auf dem eigenen Mac)
+const ADMIN_2FA = process.env.AFC_ADMIN_2FA ? process.env.AFC_ADMIN_2FA === '1' : HOSTED;
+const has2fa = u => !!u?.totp;
+const pendingLogins = new Map();   // Ticket -> { uid, until, tries } für den zweiten Schritt der Anmeldung
+setInterval(() => { const n = Date.now(); for (const [k, v] of pendingLogins) if (v.until < n) pendingLogins.delete(k); }, 60000).unref();
+const sessionId = tokenHashed => String(tokenHashed).slice(0, 12);
 const REF_MAX = 5, REF_DAYS = 30;   // persönlicher Einladungslink jedes Piloten: 5 Kollegen, 30 Tage, dann neu
 const GROUP_MAX = 50;
 const inviteRow = code => {
@@ -1403,7 +1414,7 @@ const sharedCams = () => { try { const o = JSON.parse(kvGet('cams') || '{}'); re
 function meResponse(u) {
   // Abschluss-Umfrage: sobald der Admin sie freischaltet, bis der Pilot sie beantwortet hat
   const survey = !!kvGet('survey') && !dbGet("SELECT 1 x FROM feedback WHERE uid=? AND kind='survey'", [u.id]);
-  return { ok: true, auth: true, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC };
+  return { ok: true, auth: true, twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC };
 }
 function deleteUserData(uid) {
   db.exec('BEGIN');
@@ -1442,6 +1453,13 @@ function communityData(me, dateIn) {
   for (const r of rows.filter(r => r.parent)) { if (!replies.has(r.parent)) replies.set(r.parent, []); replies.get(r.parent).push(view(r)); }
   const posts = tops.map(x => ({ ...x, replies: replies.get(x.id) || [] })).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 80);
   return { ok: true, date, today, kinds: POST_KINDS, reasons: NOFLY_REASONS, sites: siteDay(flights, nofly, date, shared, nameOf), posts, pilots: users.size, shareName: !!shared[me.id] };
+}
+/** Nach richtigem Passwort: mit zweitem Faktor erst ein Ticket für Schritt 2, sonst gleich angemeldet. */
+function finishLogin(req, res, user) {
+  if (!has2fa(user)) { setSession(req, res, user.id); return sendJson(req, res, 200, meResponse(user)); }
+  const ticket = newToken();
+  pendingLogins.set(ticket, { uid: user.id, until: Date.now() + 5 * 60000, tries: 0 });
+  return sendJson(req, res, 200, { ok: true, twofa: true, ticket });
 }
 async function accountRoute(req, res, p, u) {
   const me = userOf(req);
@@ -1497,8 +1515,7 @@ async function accountRoute(req, res, p, u) {
     dbRun('UPDATE users SET pw=? WHERE id=?', [hashPassword(b.password), inv.uid]);
     dbRun('DELETE FROM sessions WHERE uid=?', [inv.uid]);
     dbRun('UPDATE invites SET used_by=?, used_at=? WHERE code=?', [inv.uid, nowIso(), inv.code]);
-    setSession(req, res, inv.uid);
-    return sendJson(req, res, 200, meResponse(dbGet('SELECT * FROM users WHERE id=?', [inv.uid])));
+    return finishLogin(req, res, dbGet('SELECT * FROM users WHERE id=?', [inv.uid]));
   }
   if (p === '/api/auth/login' && req.method === 'POST') {
     if (limited(req, 'login', 20)) return sendJson(req, res, 429, { error: 'Zu viele Versuche. Bitte eine Minute warten.' });
@@ -1512,8 +1529,28 @@ async function accountRoute(req, res, p, u) {
       return sendJson(req, res, 401, { error: 'E-Mail oder Passwort stimmt nicht' });
     }
     loginFails.delete(email);
+    return finishLogin(req, res, user);
+  }
+  if (p === '/api/auth/2fa' && req.method === 'POST') {
+    // Schritt 2: Code aus der Authenticator-App oder ein Notfall-Code
+    if (limited(req, 'login2', 20)) return sendJson(req, res, 429, { error: 'Zu viele Versuche. Bitte eine Minute warten.' });
+    const b = await body();
+    const t = pendingLogins.get(String(b.ticket || ''));
+    if (!t || t.until < Date.now()) return sendJson(req, res, 400, { error: 'Die Anmeldung ist abgelaufen. Bitte nochmals mit E-Mail und Passwort anmelden.', restart: true });
+    const user = dbGet('SELECT * FROM users WHERE id=?', [t.uid]);
+    if (!user) { pendingLogins.delete(b.ticket); return sendJson(req, res, 400, { error: 'Konto nicht gefunden', restart: true }); }
+    const step = has2fa(user) ? verifyTotp(unseal(user.totp, SECRET_KEY()), b.code, { lastStep: user.totp_step }) : null;
+    let left = null;
+    if (step == null) left = useRecovery(JSON.parse(user.recovery || '[]'), b.code);
+    if (step == null && !left) {
+      if (++t.tries >= 5) { pendingLogins.delete(b.ticket); return sendJson(req, res, 400, { error: 'Zu viele falsche Codes. Bitte nochmals mit E-Mail und Passwort anmelden.', restart: true }); }
+      return sendJson(req, res, 400, { error: 'Der Code stimmt nicht. Bitte den aktuellen Code aus der App eingeben.' });
+    }
+    pendingLogins.delete(b.ticket);
+    if (step != null) dbRun('UPDATE users SET totp_step=? WHERE id=?', [step, user.id]);
+    else dbRun('UPDATE users SET recovery=? WHERE id=?', [JSON.stringify(left), user.id]);
     setSession(req, res, user.id);
-    return sendJson(req, res, 200, meResponse(user));
+    return sendJson(req, res, 200, { ...meResponse(user), recoveryUsed: !!left, recoveryLeft: left ? left.length : undefined });
   }
   if (p === '/api/auth/logout' && req.method === 'POST') {
     const t = parseCookies(req.headers.cookie)[COOKIE];
@@ -1552,8 +1589,60 @@ async function accountRoute(req, res, p, u) {
     setSession(req, res, me.id);
     return sendJson(req, res, 200, { ok: true });
   }
+  if (p === '/api/me/2fa' && req.method === 'GET') return sendJson(req, res, 200, { ok: true, on: has2fa(me), recoveryLeft: JSON.parse(me.recovery || '[]').length, required: ADMIN_2FA && me.role === 'admin' });
+  if (p === '/api/me/2fa/start' && req.method === 'POST') {
+    const b = await body();
+    if (!verifyPassword(b.password, me.pw)) return sendJson(req, res, 400, { error: 'Das Passwort stimmt nicht' });
+    if (has2fa(me)) return sendJson(req, res, 409, { error: 'Der zweite Schritt ist schon eingeschaltet' });
+    const secret = newSecret();
+    dbRun('UPDATE users SET totp_pending=? WHERE id=?', [seal(secret, SECRET_KEY()), me.id]);
+    return sendJson(req, res, 200, { ok: true, secret, url: otpauthUrl(secret, me.email) });
+  }
+  if (p === '/api/me/2fa/enable' && req.method === 'POST') {
+    const b = await body();
+    const secret = unseal(me.totp_pending, SECRET_KEY());
+    if (!secret) return sendJson(req, res, 400, { error: 'Bitte zuerst neu beginnen' });
+    const step = verifyTotp(secret, b.code);
+    if (step == null) return sendJson(req, res, 400, { error: 'Der Code stimmt nicht. Prüfe, ob die Uhrzeit am Handy stimmt, und nimm den aktuellen Code.' });
+    const codes = newRecoveryCodes();
+    dbRun('UPDATE users SET totp=?, totp_step=?, totp_pending=NULL, recovery=? WHERE id=?', [me.totp_pending, step, JSON.stringify(codes.map(hashRecovery)), me.id]);
+    // andere Geräte abmelden: wer das Passwort kannte, kommt ohne Code nicht mehr rein
+    const cur = tokenHash(parseCookies(req.headers.cookie)[COOKIE] || '');
+    dbRun('DELETE FROM sessions WHERE uid=? AND token<>?', [me.id, cur]);
+    return sendJson(req, res, 200, { ok: true, codes });
+  }
+  if (p === '/api/me/2fa/recovery' && req.method === 'POST') {
+    const b = await body();
+    if (!verifyPassword(b.password, me.pw)) return sendJson(req, res, 400, { error: 'Das Passwort stimmt nicht' });
+    if (!has2fa(me)) return sendJson(req, res, 400, { error: 'Der zweite Schritt ist nicht eingeschaltet' });
+    const codes = newRecoveryCodes();
+    dbRun('UPDATE users SET recovery=? WHERE id=?', [JSON.stringify(codes.map(hashRecovery)), me.id]);
+    return sendJson(req, res, 200, { ok: true, codes });
+  }
+  if (p === '/api/me/2fa/disable' && req.method === 'POST') {
+    const b = await body();
+    if (!verifyPassword(b.password, me.pw)) return sendJson(req, res, 400, { error: 'Das Passwort stimmt nicht' });
+    if (ADMIN_2FA && me.role === 'admin') return sendJson(req, res, 400, { error: 'Für das Admin-Konto bleibt der zweite Schritt Pflicht.' });
+    const ok = verifyTotp(unseal(me.totp, SECRET_KEY()), b.code, { lastStep: me.totp_step }) != null || useRecovery(JSON.parse(me.recovery || '[]'), b.code);
+    if (!ok) return sendJson(req, res, 400, { error: 'Der Code stimmt nicht' });
+    dbRun('UPDATE users SET totp=NULL, totp_step=-1, totp_pending=NULL, recovery=NULL WHERE id=?', [me.id]);
+    return sendJson(req, res, 200, { ok: true });
+  }
+  if (p === '/api/me/sessions' && req.method === 'GET') {
+    const cur = tokenHash(parseCookies(req.headers.cookie)[COOKIE] || '');
+    const list = dbAll('SELECT token, created, expires, device FROM sessions WHERE uid=? AND expires>? ORDER BY created DESC', [me.id, nowIso()])
+      .map(r => ({ id: sessionId(r.token), created: r.created, expires: r.expires, device: r.device, current: r.token === cur }));
+    return sendJson(req, res, 200, { ok: true, sessions: list });
+  }
+  const sm = p.match(/^\/api\/me\/sessions\/([\w-]{12}|andere)$/);
+  if (sm && req.method === 'DELETE') {
+    const cur = tokenHash(parseCookies(req.headers.cookie)[COOKIE] || '');
+    if (sm[1] === 'andere') dbRun('DELETE FROM sessions WHERE uid=? AND token<>?', [me.id, cur]);
+    else for (const r of dbAll('SELECT token FROM sessions WHERE uid=?', [me.id])) if (sessionId(r.token) === sm[1]) dbRun('DELETE FROM sessions WHERE token=?', [r.token]);
+    return sendJson(req, res, 200, { ok: true });
+  }
   if (p === '/api/me/export' && req.method === 'GET') {
-    const data = { app: 'AFC', type: 'meine-daten', exportedAt: nowIso(), konto: { ...publicUser(me), lastSeen: me.last_seen }, profil: cleanProfile(JSON.parse(me.profile || '{}')), einstellungen: cleanUserPrefs(JSON.parse(me.prefs || '{}')), flugbuch: logbookData(me.id), waechter: dbAll('SELECT site_id, date, level FROM watch WHERE uid=?', [me.id]), rueckmeldungen: dbAll('SELECT at, kind, data FROM feedback WHERE uid=?', [me.id]).map(r => ({ at: r.at, kind: r.kind, ...JSON.parse(r.data) })), beitraege: dbAll('SELECT at, parent, data FROM posts WHERE uid=?', [me.id]).map(r => ({ at: r.at, antwortAuf: r.parent, ...JSON.parse(r.data) })), geraete: dbAll('SELECT created, expires, device FROM sessions WHERE uid=?', [me.id]) };
+    const data = { app: 'AFC', type: 'meine-daten', exportedAt: nowIso(), konto: { ...publicUser(me), lastSeen: me.last_seen, zweiterSchritt: has2fa(me) }, profil: cleanProfile(JSON.parse(me.profile || '{}')), einstellungen: cleanUserPrefs(JSON.parse(me.prefs || '{}')), flugbuch: logbookData(me.id), waechter: dbAll('SELECT site_id, date, level FROM watch WHERE uid=?', [me.id]), rueckmeldungen: dbAll('SELECT at, kind, data FROM feedback WHERE uid=?', [me.id]).map(r => ({ at: r.at, kind: r.kind, ...JSON.parse(r.data) })), beitraege: dbAll('SELECT at, parent, data FROM posts WHERE uid=?', [me.id]).map(r => ({ at: r.at, antwortAuf: r.parent, ...JSON.parse(r.data) })), geraete: dbAll('SELECT created, expires, device FROM sessions WHERE uid=?', [me.id]) };
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="AFC-meine-Daten-${nowIso().slice(0, 10)}.json"`, 'Cache-Control': 'no-store', ...SEC });
     return res.end(JSON.stringify(data, null, 1));
   }
@@ -1631,8 +1720,16 @@ async function accountRoute(req, res, p, u) {
   // Admin: Einladungen, Überblick über die Testphase
   if (p.startsWith('/api/admin/')) {
     if (me.role !== 'admin') return sendJson(req, res, 403, { error: 'nur für den Admin' });
+    if (ADMIN_2FA && !has2fa(me)) return sendJson(req, res, 403, { error: 'Bitte zuerst unter Profil › Konto den zweiten Schritt (Authenticator-App) einschalten. Für das Admin-Konto ist er Pflicht.', need2fa: true });
+    const r2 = p.match(/^\/api\/admin\/user\/([\w-]{6,20})\/2fa$/);
+    if (r2 && req.method === 'DELETE') {
+      // Pilot hat Handy und Notfall-Codes verloren: zweiten Schritt zurücksetzen und überall abmelden
+      dbRun('UPDATE users SET totp=NULL, totp_step=-1, totp_pending=NULL, recovery=NULL WHERE id=?', [r2[1]]);
+      dbRun('DELETE FROM sessions WHERE uid=?', [r2[1]]);
+      return sendJson(req, res, 200, { ok: true });
+    }
     if (p === '/api/admin/overview' && req.method === 'GET') {
-      const users = dbAll('SELECT * FROM users ORDER BY created').map(x => ({ ...publicUser(x), lastSeen: x.last_seen, profile: cleanProfile(JSON.parse(x.profile || '{}')), stats: userStats(x.id), push: dbGet('SELECT COUNT(*) n FROM push_subs WHERE uid=?', [x.id]).n, feedback: dbGet('SELECT COUNT(*) n FROM feedback WHERE uid=?', [x.id]).n }));
+      const users = dbAll('SELECT * FROM users ORDER BY created').map(x => ({ ...publicUser(x), twofa: has2fa(x), lastSeen: x.last_seen, profile: cleanProfile(JSON.parse(x.profile || '{}')), stats: userStats(x.id), push: dbGet('SELECT COUNT(*) n FROM push_subs WHERE uid=?', [x.id]).n, feedback: dbGet('SELECT COUNT(*) n FROM feedback WHERE uid=?', [x.id]).n }));
       const names = Object.fromEntries(users.map(x => [x.id, x.name]));
       const invOf = Object.fromEntries(dbAll('SELECT code, kind, note, uid FROM invites').map(x => [x.code, x]));
       const raw = Object.fromEntries(dbAll('SELECT id, invited_via FROM users').map(x => [x.id, x.invited_via]));
@@ -1738,6 +1835,7 @@ const STATIC = new Map([
   // Leaflet liegt im Projekt: Karte lädt vom eigenen Rechner, auch ohne cdnjs (Handy über Tailscale)
   ['/vendor/leaflet/leaflet.js', ['vendor/leaflet/leaflet.js', 'text/javascript; charset=utf-8']],
   ['/vendor/leaflet/leaflet.css', ['vendor/leaflet/leaflet.css', 'text/css; charset=utf-8']],
+  ['/vendor/qrcode/qrcode.js', ['vendor/qrcode/qrcode.js', 'text/javascript; charset=utf-8']],
   ...['layers', 'layers-2x', 'marker-icon', 'marker-icon-2x', 'marker-shadow'].map(n => [`/vendor/leaflet/images/${n}.png`, [`vendor/leaflet/images/${n}.png`, 'image/png']]),
   // Schrift Barlow (SIL OFL) auf dem eigenen Server statt bei Google Fonts: keine IP-Adressen an Google
   ['/vendor/fonts/fonts.css', ['vendor/fonts/fonts.css', 'text/css; charset=utf-8']],
@@ -2405,6 +2503,32 @@ async function watchTick(now = Date.now(), hourOverride = null) {
 // Zwischen 6 und 22 Uhr alle 10 Minuten: Sind die Wetterdaten frisch, klappt die Sicherung, reicht das Gratis-Kontingent?
 // Bei einem Problem kommt eine Meldung aufs iPhone (einmal pro Tag und Art), und eine zweite, sobald es wieder läuft.
 const healthAlerted = new Map();   // id -> Zeitpunkt der Meldung
+/* Speicherplatz: auf dem Server ist das Volume klein (Railway 0,5 GB). Lokale Kopien sind nur für schnelles Zurückholen,
+   die richtigen Sicherungen liegen ausserhalb (Mac, Schweiz). Darum nur wenige behalten und nie mehr als ein Viertel des Platzes. */
+const LOCAL_KEEP = Math.max(1, Number(process.env.AFC_LOCAL_BACKUPS ?? (HOSTED ? 3 : 14)));
+let disk = { free: null, total: null, at: null };
+async function diskCheck() {
+  try { const st = await fs.statfs(dataDir); disk = { free: st.bavail * st.bsize, total: st.blocks * st.bsize, at: nowIso() }; } catch { /* nicht überall verfügbar */ }
+  return disk;
+}
+/** Behält die neusten LOCAL_KEEP Tageskopien; räumt vorher auf, damit eine neue Kopie sicher Platz hat. */
+async function localBackupRotate() {
+  const list = async () => (await fs.readdir(backupsDir)).filter(f => /^afc-\d{4}-.*\.sqlite$/.test(f)).sort();
+  const dbSize = (await fs.stat(path.join(dataDir, 'afc.sqlite')).catch(() => ({ size: 0 }))).size;
+  const d = await diskCheck();
+  // vorher Platz schaffen: eine Kopie weniger als erlaubt, und zusätzlich, solange der freie Platz nicht für 2 Kopien reicht
+  let files = await list();
+  for (const f of files.slice(0, Math.max(0, files.length - (LOCAL_KEEP - 1)))) await fs.rm(path.join(backupsDir, f), { force: true });
+  files = await list();
+  if (d.free != null) {
+    let free = d.free;
+    while (files.length && free < dbSize * 2) { const f = files.shift(); free += (await fs.stat(path.join(backupsDir, f)).catch(() => ({ size: 0 }))).size; await fs.rm(path.join(backupsDir, f), { force: true }); }
+    if (free < dbSize * 2) { console.warn('Wartung: zu wenig Platz für eine lokale Kopie'); return; }
+  }
+  for (const f of (await fs.readdir(backupsDir)).filter(f => f.endsWith('.sqlite-journal'))) await fs.rm(path.join(backupsDir, f), { force: true });
+  await backup(db, path.join(backupsDir, `afc-${nowIso().replace(/[:.]/g, '-')}.sqlite`));
+  await diskCheck();
+}
 function healthProblems(now = Date.now()) {
   const out = [];
   if (process.uptime() < Number(process.env.AFC_HEALTH_GRACE_MIN ?? 30) * 60) return out;   // nach dem Start erst Daten holen lassen
@@ -2414,6 +2538,7 @@ function healthProblems(now = Date.now()) {
   const obsAge = t ? (now - Date.parse(t)) / 3600000 : Infinity;
   if (obsAge > 3) out.push({ id: 'obs', title: 'AFC: Messwerte fehlen', body: `Die letzten Messwerte der Stationen sind ${Number.isFinite(obsAge) ? Math.round(obsAge) + ' Stunden alt' : 'nicht vorhanden'}. Föhn und Wind am Berg werden nicht live geprüft.` });
   if (lbBackup.error) out.push({ id: 'backup', title: 'AFC: Flugbuch-Sicherung fehlgeschlagen', body: `Die Sicherung auf dem Mac hat nicht geklappt (${lbBackup.error}). Bitte im Flugbuch «Sicherungsdatei» antippen und die Datei selbst aufbewahren.` });
+  if (disk.total && disk.free / disk.total < 0.15) out.push({ id: 'disk', title: 'AFC: Speicher fast voll', body: `Auf dem Server sind nur noch ${Math.round(disk.free / 1e6)} von ${Math.round(disk.total / 1e6)} MB frei. Bitte Claude Bescheid geben, bevor AFC nichts mehr speichern kann.` });
   if (storageProblem.degraded) out.push({ id: 'storage', title: 'AFC: Speicher nicht beschreibbar', body: 'AFC speichert gerade nur vorübergehend. Bitte auf dem Mac «AFC neu starten» doppelklicken.' });
   // Das Kontingent teilt AFC selber über den Tag ein (lib/budget.js). Melden muss es sich nur, wenn Open-Meteo trotzdem sperrt.
   const blk = openMeteoBlocked(now);
@@ -2428,7 +2553,7 @@ async function healthTick(now = Date.now(), hour = null) {
   const probs = healthProblems(now), ids = new Set(probs.map(p => p.id)), day = zurichParts(now).date;
   const msgs = [];
   for (const p of probs) if (!healthAlerted.has(p.id) || healthAlerted.get(p.id) !== day) { msgs.push({ ...p, key: `health:${p.id}:${day}`, tag: 'health-' + p.id, url: '/?tab=profile' }); healthAlerted.set(p.id, day); }
-  for (const id of [...healthAlerted.keys()]) if (!ids.has(id)) { healthAlerted.delete(id); msgs.push({ key: `health:${id}:ok:${now}`, tag: 'health-' + id, title: 'AFC läuft wieder normal', body: { forecast: 'Die Prognose ist wieder aktuell.', obs: 'Die Messwerte kommen wieder.', backup: 'Die Flugbuch-Sicherung klappt wieder.', storage: 'Der Speicher ist wieder in Ordnung.', quota: 'Das Kontingent ist wieder frei.' }[id] || 'Das Problem ist behoben.', url: '/' }); }
+  for (const id of [...healthAlerted.keys()]) if (!ids.has(id)) { healthAlerted.delete(id); msgs.push({ key: `health:${id}:ok:${now}`, tag: 'health-' + id, title: 'AFC läuft wieder normal', body: { forecast: 'Die Prognose ist wieder aktuell.', obs: 'Die Messwerte kommen wieder.', backup: 'Die Flugbuch-Sicherung klappt wieder.', storage: 'Der Speicher ist wieder in Ordnung.', disk: 'Auf dem Server ist wieder genug Platz.', quota: 'Das Kontingent ist wieder frei.' }[id] || 'Das Problem ist behoben.', url: '/' }); }
   let sent = 0;
   for (const row of subs) for (const m of msgs) { const r = await pushTo(row, m); if (r.ok) sent++; if (r.gone) break; }
   return sent;
@@ -2537,10 +2662,7 @@ async function maintenance() {
     dbRun('DELETE FROM ich_fc WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM ich_ana WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);
     for (const f of await fs.readdir(dataDir)) if (f.startsWith('tmp-sicherung-')) await fs.rm(path.join(dataDir, f), { recursive: true, force: true });
-    const name = `afc-${nowIso().replace(/[:.]/g, '-')}.sqlite`;
-    await backup(db, path.join(backupsDir, name));
-    const files = (await fs.readdir(backupsDir)).filter(f => f.endsWith('.sqlite')).sort();
-    for (const f of files.slice(0, -14)) await fs.rm(path.join(backupsDir, f), { force: true });
+    await localBackupRotate();
   } catch (e) { console.warn('Wartung', errMsg(e)); }
   await backupLogbook().catch(e => console.warn('Flugbuch-Sicherung', errMsg(e)));
   if (BACKFILL_ON) await backfillRegional().catch(e => console.warn('Nachlernen', errMsg(e)));
@@ -2647,7 +2769,7 @@ function learnedList() {
 // Eine Kopie des data-Ordners als tar.gz: Datenbank (alle Konten, Flugbücher, Gruppe, Gelerntes), Push-Schlüssel und
 // die kleinen Lern-Dateien. Gleiches Format wie der Umzug, also mit «AFC Umzug ins Internet» bzw. PUT /api/umzug
 // wieder einspielbar. Abholen: der Admin im Browser oder der Mac jede Nacht mit dem Sicherungs-Schlüssel.
-const BACKUP_FILES = ['vapid.json', 'learn-guard.json', 'backtest-history.json', 'backtest-vergleich.json', 'openmeteo-usage.json'];
+const BACKUP_FILES = ['vapid.json', 'geheim.key', 'learn-guard.json', 'backtest-history.json', 'backtest-vergleich.json', 'openmeteo-usage.json'];
 async function fullBackupArchive() {
   const dir = path.join(dataDir, `tmp-sicherung-${crypto.randomBytes(4).toString('hex')}`), inner = path.join(dir, 'data');
   await fs.mkdir(inner, { recursive: true });

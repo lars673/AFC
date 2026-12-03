@@ -1660,3 +1660,14 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 .lb-ask-btns:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, 1fr); }
 .qr-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 4px; }
 .qr-btns .btn { width: 100%; justify-content: center; padding-left: 6px; padding-right: 6px; min-height: 48px; }
+
+/* Zweiter Schritt und Geräte */
+.tf-steps { padding-left: 20px; margin: 8px 0; display: grid; gap: 6px; }
+.tf-secret { font: 600 15px ui-monospace, monospace; letter-spacing: .04em; word-break: break-all; user-select: all; }
+.tf-qr { display: grid; place-items: center; margin: 8px 0; }
+.tf-qr img { background: #fff; border-radius: 10px; image-rendering: pixelated; max-width: 220px; height: auto; }
+.tf-codes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 10px 0; }
+.tf-codes code { font: 600 16px ui-monospace, monospace; text-align: center; padding: 8px; border-radius: 8px; background: var(--card2, rgba(127,127,127,.12)); user-select: all; }
+.tf-dev { display: grid; gap: 4px; margin: 8px 0; }
+.tf-dev-r { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
+.tf-dev-r small { display: block; opacity: .7; }

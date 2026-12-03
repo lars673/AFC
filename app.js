@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '12.21.1';
+const APP_VER = '12.21.2';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -4711,6 +4711,17 @@ document.addEventListener('click', async e => {
     case 'profedit': profileEdit(); break;
     case 'logout': logout(); break;
     case 'pwchange': pwChange(); break;
+    case 'twofa': twofaDlg(); break;
+    case 'sessions': sessionsDlg(); break;
+    case 'sessdel': try { await jsonPost('/api/me/sessions/' + b.dataset.id, undefined, 'DELETE'); toast(b.dataset.id === 'andere' ? 'Alle anderen Geräte abgemeldet' : 'Gerät abgemeldet'); sessionsDlg(); } catch (err) { toast(errTxt(err)); } break;
+    case 'tfcopy': try { await navigator.clipboard.writeText(ME.recoveryTxt); toast('Notfall-Codes kopiert'); } catch { prompt('Kopieren:', ME.recoveryTxt); } break;
+    case 'tfprint': { const w = window.open('', '_blank'); if (w) { w.document.write(`<pre style="font:16px monospace">${esc(ME.recoveryTxt)}</pre>`); w.document.close(); w.print(); } break; }
+    case 'tfdone': ME.recoveryTxt = null; closeDlg($('#msgDlg')); renderProfile(); if (isAdminMe()) { ADM.data = null; } break;
+    case 'adm2fa': {
+      if (!(await ask({ title: `Zweiten Schritt von ${b.dataset.v} zurücksetzen?`, text: 'Nur wenn die Person Handy und Notfall-Codes verloren hat und du sicher bist, dass sie es ist (z. B. am Telefon). Sie wird überall abgemeldet und kann sich danach nur mit dem Passwort anmelden.', ok: 'Zurücksetzen', danger: true }))) break;
+      try { await jsonPost(`/api/admin/user/${id}/2fa`, undefined, 'DELETE'); await adminLoad(); dlg('#siteDlg', adminHtml()); toast('Zurückgesetzt'); } catch (err) { toast(errTxt(err)); }
+      break;
+    }
     case 'delacc': deleteAccount(); break;
     case 'feedback': closeDlg($('#siteDlg')); feedbackForm(b.dataset.v || 'idea'); break;
     case 'nofly': closeDlg($('#siteDlg')); noflyForm(id || [...S.fav][0]); break;
@@ -4940,6 +4951,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('submit', e => {
   const fid = e.target.id;
+  if (['tfStart', 'tfEnable', 'tfRec', 'tfOff'].includes(fid)) { e.preventDefault(); twofaForm(e.target); }
   if (['gateForm', 'profForm', 'quickForm', 'pwForm', 'fbForm', 'noflyForm', 'surveyForm', 'grpForm'].includes(fid) || e.target.classList?.contains('grp-reply')) e.preventDefault();
   if (fid === 'gateForm') gateSubmit(e.target);
   if (fid === 'profForm') saveProfile(e.target);
@@ -5039,7 +5051,7 @@ matchMedia('(min-width: 900px)').addEventListener?.('change', () => { if (S.tab 
 const ME = { state: null, user: store.get('me')?.user || null, profile: store.get('me')?.profile || {}, prefs: {}, stats: store.get('me')?.stats || null, survey: false, gate: null };
 const isAdminMe = () => ME.user?.role === 'admin';
 const jsonPost = (url, body, method = 'POST') => rawFetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-AFC-Client': clientId }, body: body === undefined ? undefined : JSON.stringify(body) })
-  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Fehler ' + r.status); return j; });
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || 'Fehler ' + r.status), { data: j }); return j; });
 const PERSONAL = ['fav', 'level', 'levelManual', 'pilot', 'det', 'log', 'fbSkip', 'me', 'cmp', 'pushSig', 'logMigrated', 'open', 'grpForm', 'grpSeen'];
 const initials = n => String(n || '').trim().split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
 const PERSON_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="9" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 20c1-3.5 3.7-5 7-5s6 1.5 7 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
@@ -5052,7 +5064,7 @@ function renderMe() {
   const f = $('#fbBtn'); if (f) f.hidden = !ME.user;
 }
 function setMe(j) {
-  ME.user = j.user; ME.profile = j.profile || {}; ME.prefs = j.prefs || {}; ME.stats = j.stats || null; ME.survey = !!j.survey; ME.test = j.test || null; applySrc(j.src);
+  ME.user = j.user; ME.twofa = j.twofa || null; ME.profile = j.profile || {}; ME.prefs = j.prefs || {}; ME.stats = j.stats || null; ME.survey = !!j.survey; ME.test = j.test || null; applySrc(j.src);
   store.set('me', { user: ME.user, profile: ME.profile, stats: ME.stats });
   renderMe();
 }
@@ -5110,6 +5122,9 @@ function gateHtml(mode, o) {
       <label class="chk gate-chk"><input type="checkbox" name="privacy" required><span>Ich habe die <a href="/privacy" target="_blank" rel="noopener">Datenschutzerklärung</a> gelesen. Deine Daten liegen auf dem AFC-Server und werden nie verkauft.</span></label>`, 'Konto erstellen',
       '<p class="fine">Schon ein Konto? <button type="button" class="linkbtn" data-act="gate" data-v="login">Hier anmelden</button></p>'],
     reset: ['Neues Passwort', `${o.name ? esc(o.name) + ', w' : 'W'}ähle ein neues Passwort. Danach bist du gleich angemeldet.`, pw('password', 'new-password', 'Neues Passwort (mindestens 8 Zeichen)'), 'Passwort speichern', ''],
+    twofa: ['Zweiter Schritt', 'Gib den 6-stelligen Code aus deiner Authenticator-App ein. Handy verloren? Dann geht auch einer deiner Notfall-Codes.',
+      `<label class="fld"><span>Code</span><input type="text" name="code" autocomplete="one-time-code" inputmode="numeric" autocapitalize="off" spellcheck="false" maxlength="12" required></label>`, 'Anmelden',
+      '<p class="fine"><button type="button" class="linkbtn" data-act="gate" data-v="login">Zurück zur Anmeldung</button></p>'],
     setup: ['Dein Konto einrichten', 'Du wirst Admin von AFC. Dein Flugbuch, deine Favoriten und deine Einstellungen gehören danach zu diesem Konto. Erst danach kannst du Freunde einladen.', `${name}${email}${pw('password', 'new-password', 'Passwort (mindestens 8 Zeichen)')}`, 'Konto erstellen',
       '<p class="fine"><button type="button" class="linkbtn" data-act="gateclose">Später</button></p>']
   }[mode];
@@ -5117,7 +5132,7 @@ function gateHtml(mode, o) {
     <div class="gate-brand"><img src="/icon-192.png" alt="" width="56" height="56"><div><b>AFC</b><span>Flugwetter Berner Oberland · Testphase</span></div></div>
     <h1 id="gateT">${T[0]}</h1><p class="gate-lead">${T[1]}</p>
     ${o.msg ? `<p class="gate-msg">${esc(o.msg)}</p>` : ''}
-    <form id="gateForm" data-mode="${mode}" data-code="${esc(o.code || '')}" novalidate>${T[2]}
+    <form id="gateForm" data-mode="${mode}" data-code="${esc(o.code || '')}" data-ticket="${esc(o.ticket || '')}" novalidate>${T[2]}
       <p class="gate-err" role="alert"></p>
       <button class="btn gate-go" type="submit">${T[3]}</button></form>
     ${T[4]}
@@ -5135,16 +5150,34 @@ async function gateSubmit(form) {
   const mode = form.dataset.mode, f = Object.fromEntries(new FormData(form)), err = form.querySelector('.gate-err'), btn = form.querySelector('.gate-go');
   err.textContent = '';
   if ((mode === 'register' || mode === 'setup') && (f.name || '').trim().length < 2) { err.textContent = 'Bitte deinen Namen eingeben.'; return; }
+  if (mode === 'twofa') return twofaSubmit(form, f, err, btn);
   if (mode !== 'reset' && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test((f.email || '').trim())) { err.textContent = 'Bitte eine gültige E-Mail-Adresse eingeben.'; return; }
   if (mode !== 'login' && (f.password || '').length < 8) { err.textContent = 'Das Passwort braucht mindestens 8 Zeichen.'; return; }
   if (mode === 'register' && !f.privacy) { err.textContent = 'Bitte bestätige, dass du die Datenschutzerklärung gelesen hast.'; return; }
   btn.disabled = true; btn.textContent = 'Einen Moment …';
   try {
-    await jsonPost({ login: '/api/auth/login', register: '/api/auth/register', reset: '/api/auth/reset', setup: '/api/auth/setup' }[mode], { ...f, email: f.email?.trim(), invite: form.dataset.code || undefined, prefs: mode === 'setup' ? prefsLocal() : undefined });
+    const j = await jsonPost({ login: '/api/auth/login', register: '/api/auth/register', reset: '/api/auth/reset', setup: '/api/auth/setup' }[mode], { ...f, email: f.email?.trim(), invite: form.dataset.code || undefined, prefs: mode === 'setup' ? prefsLocal() : undefined });
+    if (j.twofa) { ME.gateNext = mode; showGate('twofa', { ticket: j.ticket }); return; }
     if (mode === 'login' || mode === 'register') for (const k of PERSONAL) store.del(k);   // Gerät könnte vorher jemand anderem gehört haben
     store.set('welcome', mode);
     location.replace(mode === 'register' || mode === 'setup' ? '/?tab=profile' : '/');
   } catch (e) { err.textContent = errTxt(e); btn.disabled = false; btn.textContent = { login: 'Anmelden', register: 'Konto erstellen', reset: 'Passwort speichern', setup: 'Konto erstellen' }[mode]; }
+}
+async function twofaSubmit(form, f, err, btn) {
+  const code = String(f.code || '').trim();
+  if (!/^\d{6}$/.test(code.replace(/\s/g, '')) && code.replace(/[^a-z0-9]/gi, '').length !== 8) { err.textContent = 'Bitte den 6-stelligen Code aus der App oder einen Notfall-Code eingeben.'; return; }
+  btn.disabled = true; btn.textContent = 'Einen Moment …';
+  try {
+    const j = await jsonPost('/api/auth/2fa', { ticket: form.dataset.ticket, code });
+    for (const k of PERSONAL) store.del(k);
+    store.set('welcome', ME.gateNext === 'reset' ? 'reset' : 'login');
+    if (j.recoveryUsed) store.set('recoveryLeft', j.recoveryLeft);
+    location.replace('/');
+  } catch (e) {
+    if (e.data?.restart) { showGate('login', { msg: e.message }); return; }
+    err.textContent = errTxt(e); btn.disabled = false; btn.textContent = 'Anmelden';
+    form.querySelector('input[name=code]')?.select();
+  }
 }
 async function logout() {
   if (!(await ask({ title: 'Abmelden?', text: 'Auf diesem Gerät abmelden. Dein Flugbuch und dein Profil bleiben in deinem Konto gespeichert.', ok: 'Abmelden' }))) return;
@@ -5163,6 +5196,7 @@ function welcomeToast() {
   }
   else if (w === 'setup') toast('Konto erstellt. Jetzt kannst du unter «Testphase» Freunde einladen.');
   else if (w === 'reset') toast('Neues Passwort gespeichert');
+  else if (store.get('recoveryLeft') != null) { const n = store.get('recoveryLeft'); store.del('recoveryLeft'); toast(`Notfall-Code verwendet. Noch ${n} übrig${n <= 3 ? ', bitte unter Profil › Konto neue erstellen' : ''}.`); }
   else toast(`Hoi ${ME.user?.name?.split(' ')[0] || ''}!`);
 }
 
@@ -5366,7 +5400,8 @@ function accountPanel() {
   if (!ME.user) return '';
   return `<div class="panel"><h3>Konto</h3>
     <p style="margin:0 0 8px">${esc(ME.user.email)}${isAdminMe() ? ' · <b>Admin</b>' : ''}</p>
-    <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn sec" type="button" data-act="pwchange">Passwort ändern</button><button class="btn sec" type="button" data-act="logout">Abmelden</button></div>
+    ${ME.twofa?.required && !ME.twofa?.on ? '<p class="gate-msg">Für das Admin-Konto ist der zweite Schritt Pflicht. Bitte jetzt einschalten, sonst bleibt die Übersicht gesperrt.</p>' : ''}
+    <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn sec" type="button" data-act="pwchange">Passwort ändern</button><button class="btn sec" type="button" data-act="twofa">Zweiter Schritt: ${ME.twofa?.on ? 'ein' : 'aus'}</button><button class="btn sec" type="button" data-act="sessions">Meine Geräte</button><button class="btn sec" type="button" data-act="logout">Abmelden</button></div>
     <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap;margin-top:8px"><a class="btn sec" href="/api/me/export" download>Meine Daten herunterladen</a><button class="btn sec danger-t" type="button" data-act="delacc">Konto löschen</button></div>
     <p class="fine">Deine Daten liegen auf dem AFC-Server und werden nie verkauft oder weitergegeben. <a href="/privacy">Datenschutz</a></p></div>`;
 }
@@ -5376,6 +5411,82 @@ async function pwChange() {
     <label class="fld"><span>Neues Passwort (mindestens 8 Zeichen)</span><input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
     <p class="gate-err" role="alert"></p><div class="btn-row"><button class="btn sec" type="button" data-act="closemsg">Abbrechen</button><button class="btn" type="submit">Speichern</button></div></form></div>`);
   d.querySelector('input')?.focus();
+}
+/* ---- Zweiter Schritt (Authenticator-App) und angemeldete Geräte */
+let qrLib = null;
+const loadQr = () => (qrLib ||= new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/vendor/qrcode/qrcode.js'; sc.onload = () => res(window.qrcode); sc.onerror = rej; document.head.append(sc); }));
+const dlgHead = t => `<div class="dlg-h"><h2 id="msgDlgT">${t}</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>`;
+const pwField = (label = 'Dein Passwort') => `<label class="fld"><span>${label}</span><input type="password" name="password" autocomplete="current-password" required></label>`;
+async function twofaDlg() {
+  let st;
+  try { st = await rawFetch('/api/me/2fa', { cache: 'no-store' }).then(r => r.json()); } catch (e) { toast(errTxt(e)); return; }
+  if (!st.on) {
+    dlg('#msgDlg', `<div class="dlg-in">${dlgHead('Zweiter Schritt')}
+      <p>Mit dem zweiten Schritt braucht es zum Anmelden neben dem Passwort einen Code aus einer App auf deinem Handy, zum Beispiel Google Authenticator, Microsoft Authenticator, 1Password oder die Passwörter-App auf dem iPhone. Wer dein Passwort errät, kommt so nicht in dein Konto.</p>
+      ${st.required ? '<p class="gate-msg">Für das Admin-Konto ist er Pflicht.</p>' : '<p class="fine">Freiwillig. Du kannst ihn jederzeit wieder ausschalten.</p>'}
+      <form id="tfStart" class="prof-form">${pwField()}<p class="gate-err" role="alert"></p>
+      <div class="btn-row"><button class="btn sec" type="button" data-act="closemsg">Abbrechen</button><button class="btn" type="submit">Weiter</button></div></form></div>`).querySelector('input')?.focus();
+    return;
+  }
+  dlg('#msgDlg', `<div class="dlg-in">${dlgHead('Zweiter Schritt ist eingeschaltet')}
+    <p>Beim Anmelden auf einem neuen Gerät fragt AFC nach dem Code aus deiner App. Noch <b>${st.recoveryLeft}</b> von 10 Notfall-Codes übrig.</p>
+    <form id="tfRec" class="prof-form"><p style="margin:8px 0 0"><b>Neue Notfall-Codes</b> (die alten gelten dann nicht mehr)</p>${pwField()}<p class="gate-err" role="alert"></p>
+      <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="submit">Neue Codes erstellen</button></div></form>
+    ${st.required ? '<p class="fine">Für das Admin-Konto bleibt der zweite Schritt eingeschaltet.</p>' : `<form id="tfOff" class="prof-form"><p style="margin:12px 0 0"><b>Ausschalten</b></p>${pwField()}
+      <label class="fld"><span>Code aus der App oder Notfall-Code</span><input type="text" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required></label><p class="gate-err" role="alert"></p>
+      <div class="btn-row" style="justify-content:flex-start"><button class="btn sec danger-t" type="submit">Zweiter Schritt ausschalten</button></div></form>`}
+    <div class="btn-row"><button class="btn" type="button" data-act="closemsg">Fertig</button></div></div>`);
+}
+async function twofaStart(form) {
+  const f = Object.fromEntries(new FormData(form)), err = form.querySelector('.gate-err');
+  let j;
+  try { j = await jsonPost('/api/me/2fa/start', { password: f.password }); } catch (e) { err.textContent = errTxt(e); return; }
+  let qr = '';
+  try { const q = (await loadQr())(0, 'M'); q.addData(j.url); q.make(); qr = q.createImgTag(5, 8, 'QR-Code für die Authenticator-App'); } catch { /* ohne QR: Link und Schlüssel reichen */ }
+  const mobile = matchMedia('(pointer:coarse)').matches;
+  dlg('#msgDlg', `<div class="dlg-in">${dlgHead('App verbinden')}
+    <ol class="tf-steps">
+      <li>${mobile ? `Tippe auf <a class="btn sec" href="${esc(j.url)}">In Authenticator-App öffnen</a> oder scanne den Code mit einem anderen Gerät.` : 'Scanne den Code mit der Authenticator-App auf deinem Handy.'}</li>
+      <li>Klappt beides nicht? Schlüssel von Hand eingeben: <code class="tf-secret">${esc(j.secret.replace(/(.{4})/g, '$1 ').trim())}</code></li>
+      <li>Gib den 6-stelligen Code ein, den die App jetzt zeigt.</li></ol>
+    ${qr ? `<div class="tf-qr">${qr}</div>` : ''}
+    <form id="tfEnable" class="prof-form"><label class="fld"><span>Code aus der App</span><input type="text" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="7" required></label>
+      <p class="gate-err" role="alert"></p><div class="btn-row"><button class="btn sec" type="button" data-act="closemsg">Abbrechen</button><button class="btn" type="submit">Einschalten</button></div></form></div>`);
+}
+function recoveryShow(codes, fresh) {
+  const txt = `AFC Notfall-Codes (${ME.user?.email || ''}), je einmal verwendbar:\n${codes.join('\n')}`;
+  ME.recoveryTxt = txt;
+  dlg('#msgDlg', `<div class="dlg-in">${dlgHead(fresh ? 'Eingeschaltet' : 'Neue Notfall-Codes')}
+    <p>${fresh ? 'Der zweite Schritt ist eingeschaltet. Andere Geräte wurden abgemeldet. ' : ''}Bewahre diese <b>Notfall-Codes</b> sicher auf, zum Beispiel im Passwort-Manager oder ausgedruckt. Jeder Code funktioniert einmal, falls du dein Handy nicht hast. AFC zeigt sie nur jetzt.</p>
+    <div class="tf-codes">${codes.map(c => `<code>${esc(c)}</code>`).join('')}</div>
+    <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="button" data-act="tfcopy">Kopieren</button><button class="btn sec" type="button" data-act="tfprint">Drucken</button></div>
+    <div class="btn-row"><button class="btn" type="button" data-act="tfdone">Ich habe sie gespeichert</button></div></div>`);
+}
+async function twofaForm(form) {
+  const f = Object.fromEntries(new FormData(form)), err = form.querySelector('.gate-err');
+  err.textContent = '';
+  try {
+    if (form.id === 'tfStart') return await twofaStart(form);
+    if (form.id === 'tfEnable') { const j = await jsonPost('/api/me/2fa/enable', { code: f.code }); ME.twofa = { ...(ME.twofa || {}), on: true }; recoveryShow(j.codes, true); return; }
+    if (form.id === 'tfRec') { const j = await jsonPost('/api/me/2fa/recovery', { password: f.password }); recoveryShow(j.codes, false); return; }
+    if (form.id === 'tfOff') { await jsonPost('/api/me/2fa/disable', { password: f.password, code: f.code }); ME.twofa = { ...(ME.twofa || {}), on: false }; closeDlg($('#msgDlg')); toast('Zweiter Schritt ausgeschaltet'); renderProfile(); }
+  } catch (e) { err.textContent = errTxt(e); }
+}
+const deviceName = ua => {
+  const u = String(ua || '');
+  const os = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac OS X|Macintosh/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : /Linux/.test(u) ? 'Linux' : 'Gerät';
+  const br = /Edg\//.test(u) ? 'Edge' : /CriOS|Chrome\//.test(u) ? 'Chrome' : /FxiOS|Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : '';
+  return br ? `${os} · ${br}` : os;
+};
+async function sessionsDlg() {
+  let j;
+  try { j = await rawFetch('/api/me/sessions', { cache: 'no-store' }).then(r => r.json()); } catch (e) { toast(errTxt(e)); return; }
+  const day = iso => new Date(iso).toLocaleDateString('de-CH', { day: 'numeric', month: 'long', year: 'numeric' });
+  dlg('#msgDlg', `<div class="dlg-in">${dlgHead('Meine Geräte')}
+    <p class="fine">Hier bist du angemeldet. Kennst du ein Gerät nicht, melde es ab und ändere dein Passwort.</p>
+    <div class="tf-dev">${(j.sessions || []).map(x => `<div class="tf-dev-r"><div><b>${esc(deviceName(x.device))}</b>${x.current ? ' <span class="pill">dieses Gerät</span>' : ''}<small>angemeldet seit ${esc(day(x.created))}</small></div>
+      ${x.current ? '' : `<button class="linkbtn" type="button" data-act="sessdel" data-id="${esc(x.id)}">Abmelden</button>`}</div>`).join('')}</div>
+    <div class="btn-row">${(j.sessions || []).length > 1 ? '<button class="btn sec" type="button" data-act="sessdel" data-id="andere">Alle anderen abmelden</button>' : ''}<button class="btn" type="button" data-act="closemsg">Fertig</button></div></div>`);
 }
 async function deleteAccount() {
   if (!(await ask({ title: 'Konto löschen?', text: 'Dein Konto, dein Flugbuch, deine Ausrüstung, dein Profil und deine Rückmeldungen werden vom AFC-Server gelöscht. Das lässt sich nicht rückgängig machen. Tipp: vorher «Meine Daten herunterladen».', ok: 'Weiter', danger: true }))) return;
@@ -7411,7 +7522,7 @@ function adminHtml() {
       ${u.profile.license ? `<small>${esc(LICENSES[u.profile.license] || '')}${u.profile.since ? ', seit ' + u.profile.since : ''}${u.profile.wing ? ' · ' + esc(u.profile.wing) : ''}</small>` : '<small>Profil noch leer</small>'}
       ${u.profile.styles?.length ? `<small>Fliegt: ${esc(u.profile.styles.map(x => d.styles?.[x] || x).join(', '))}</small>` : ''}
       ${u.profile.emergName ? `<small>Notfall: ${esc(u.profile.emergName)} ${esc(u.profile.emergPhone || '')}</small>` : ''}
-      ${u.role !== 'admin' ? `<span class="adm-act"><button class="linkbtn" type="button" data-act="admreset" data-id="${esc(u.id)}">Passwort-Link</button><button class="linkbtn" type="button" data-act="admdel" data-id="${esc(u.id)}" data-v="${esc(u.name)}">Entfernen</button></span>` : ''}</div></div>`).join('')}</div>
+      ${u.role !== 'admin' ? `<span class="adm-act">${u.twofa ? `<button class="linkbtn" type="button" data-act="adm2fa" data-id="${esc(u.id)}" data-v="${esc(u.name)}">2FA zurücksetzen</button>` : ''}<button class="linkbtn" type="button" data-act="admreset" data-id="${esc(u.id)}">Passwort-Link</button><button class="linkbtn" type="button" data-act="admdel" data-id="${esc(u.id)}" data-v="${esc(u.name)}">Entfernen</button></span>` : ''}</div></div>`).join('')}</div>
     ${admTestHtml(d.test)}
     <h3 class="adm-h">Wie lag AFC laut den Piloten?</h3><p>${Object.keys(d.verdicts).length ? Object.entries(d.verdicts).map(([k, n]) => `${esc(LG()?.VERDICTS[k] || k)}: <b>${n}</b>`).join(' · ') : 'Noch keine Bewertungen nach Flügen.'}</p>
     <h3 class="adm-h">Abschluss-Umfrage</h3><p class="fine" style="margin:0 0 6px">Eingeschaltet sehen alle Piloten eine kurze Umfrage, bis sie sie ausgefüllt haben.</p>
