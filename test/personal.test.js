@@ -269,7 +269,7 @@ test('Persönlich: «Startbereit» nur, wenn auch die eigene Stufe startbereit i
   for (const sp of [8, 14, 18, 22, 25, 28]) for (const ge of [4, 8, 12]) for (const sun of [0, 300, 600, 800]) for (const dir of [180, 200, 160]) {
     const h = hour(sp, sp + ge, { sun, dir }), n = assessHour(SITE, h, LEVELS.normal), m = assessHour(SITE, h, lv);
     if (n.score < 80) assert.ok(m.score < 80, `Wind ${sp}/${sp + ge}: ${n.score} -> ${m.score}`);
-    if (m.personalCap !== undefined) { lifted++; assert.equal(m.score, 79); assert.ok(m.reasons.some(r => /Startbereit» aber nur/.test(r))); }
+    if (m.personalCap !== undefined) { lifted++; assert.equal(m.score, 79); assert.ok(m.reasons.some(r => /«Gut» aber nur/.test(r))); }
     if (n.hard.length === 0 && m.score > n.score) assert.ok(m.score <= Math.max(79, n.score + 30));
   }
   assert.ok(p.lv.windSoft > LEVELS.normal.windSoft);

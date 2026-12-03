@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '13.0.4';
+const APP_VER = '13.0.5';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -51,7 +51,12 @@ const whenTxt = t => { const d = new Date(t); return (d.toDateString() === new D
 const DIR16 = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 const dirLabel = d => (num(d) ? DIR16[Math.round(((d % 360) + 360) % 360 / 22.5) % 16] : '–');
 const cls = s => (!num(s) ? 'none' : s >= 85 ? 'go' : s >= 80 ? 'ready' : s >= 70 ? 'check' : s >= 55 ? 'wait' : 'no');
-const DECISION = { go: 'Starten', ready: 'Startbereit', check: 'Prüfen', wait: 'Abwarten', no: 'Nicht starten', none: '–' };
+// Häkchen bei Registrierung und bei neuer Fassung (Text wie /nutzung Ziffer 1.3; der Server prüft es ebenfalls)
+const TERMS_CHK = '<label class="chk gate-chk"><input type="checkbox" name="terms" required><span>Ich akzeptiere die <a href="/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen</a> und habe die <a href="/privacy" target="_blank" rel="noopener">Datenschutzerklärung</a> gelesen. Mir ist klar: AFC kann Fehler machen, jeden Start entscheide und verantworte ich selbst.</span></label>';
+// Immer sichtbar unter jeder Einschätzung (Nutzungsbedingungen Ziffer 2 und 3)
+const FEHLER_TXT = 'AFC kann Fehler machen. Den Startentscheid triffst du.';
+const fehlerLine = (cls = '') => `<a class="afc-fehler${cls ? ' ' + cls : ''}" href="/nutzung" target="_blank" rel="noopener">${FEHLER_TXT}</a>`;
+const DECISION = { go: 'Sehr gut', ready: 'Gut', check: 'Prüfen', wait: 'Abwarten', no: 'Nicht starten', none: '–' };
 // Pfeil zeigt, wohin der Wind weht (seit 12.36.1 überall gleich wie Windkarte und Messstationen)
 const arrow = dir => (num(dir) ? `<svg class="arr" viewBox="0 0 24 24" style="transform:rotate(${Math.round(dir)}deg)" aria-hidden="true"><path d="M12 3v17M5 13l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>` : '');
 const todayKey = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
@@ -563,7 +568,7 @@ function headlineHtml(h, conf, sky) {
   const live = skyHeroHtml(h);
   const top = h.site || live ? `<div class="hl-hero k-${esc(k || 'few')}${live ? ' sky' : ''}">${hlSkyHtml(sky)}${h.site ? panoHtml(h.site) : ''}${live}<h2>${esc(h.title)}</h2></div>` : `<h2>${esc(h.title)}</h2>`;
   setTimeout(gwKick, 0);
-  return `<div class="headline ${h.tone}${h.site || live ? ' has-hero' : ''}">${top}${gwHtml(h.gw)}${best}${notes}${confHtml(conf)}${isToday() ? liveAllHtml() : ''}${h.next > 0 ? `<button type="button" class="btn sec hl-next" data-act="day" data-i="${h.next}">${h.nextScore ? `${h.nextScore >= 80 ? 'Nächster guter Tag' : 'Besser'}: ${esc(dayName(h.next))} <span class="mini-pill s-${cls(h.nextScore)}">${h.nextScore}</span>` : `${esc(dayName(h.next))} ansehen`}</button>` : ''}</div>`;
+  return `<div class="headline ${h.tone}${h.site || live ? ' has-hero' : ''}">${top}${gwHtml(h.gw)}${best}${fehlerLine('hl-fehler')}${notes}${confHtml(conf)}${isToday() ? liveAllHtml() : ''}${h.next > 0 ? `<button type="button" class="btn sec hl-next" data-act="day" data-i="${h.next}">${h.nextScore ? `${h.nextScore >= 80 ? 'Nächster guter Tag' : 'Besser'}: ${esc(dayName(h.next))} <span class="mini-pill s-${cls(h.nextScore)}">${h.nextScore}</span>` : `${esc(dayName(h.next))} ansehen`}</button>` : ''}</div>`;
 }
 
 /** Score-Ring für die besten Gebiete: füllt sich beim Öffnen und Tageswechsel (nur dann, siehe lively). */
@@ -651,7 +656,7 @@ function levelLine() {
   const src = !pl ? 'Profil noch nicht ausgefüllt' : pl.level === S.level ? 'aus deinem Profil' : 'von Hand gewählt';
   return `<div class="level"><span class="lbl">Erfahrung</span><b>${LEVEL_INFO[S.level][0]}</b><span class="lbl">${src}</span>${S.plan?.personal ? '<span class="pers-chip" title="AFC rechnet mit deinen persönlichen Grenzen aus deinen Flügen">für dich angepasst</span>' : ''}<button type="button" class="linkbtn" data-act="tab" data-tab="profile">${pl ? 'ändern' : 'Profil ausfüllen'}</button></div>`;
 }
-const CONF_WORD = { gut: 'sicher', mittel: 'eher unsicher', unsicher: 'unsicher' };
+const CONF_WORD = { gut: 'eindeutig', mittel: 'eher unsicher', unsicher: 'unsicher' };
 /** Wie sicher die Prognose für den gewählten Tag ist, mit Gründen (Vorlauf, ICON gegen ECMWF). */
 function confHtml(c) {
   if (!c) return '';
@@ -699,7 +704,7 @@ function renderDecide() {
     ${tops.length ? `<div class="tops">${tops.map(x => areaRow(x, true)).join('')}</div>` : ''}
     ${rest.length || shown.length < areas.length ? `<div class="card alist${tops.length ? ' compact' : ''}">${rest.map(x => areaRow(x)).join('')}${shown.length < areas.length ? `<button type="button" class="alist-more" data-act="allareas">Alle ${areas.length} Gebiete zeigen</button>` : ''}</div>` : ''}
     <div class="folds lage-in">${fold('lage', 'Lage der Region', 'Stunde für Stunde: Föhn, Bise, Front, Wind, Basis', '<div id="lageBox"></div>')}</div>
-    <p class="fine">Der Score ist eine Entscheidungshilfe, keine Freigabe. K.-o.-Kriterien (Kaltfront, Gewitter, Föhn, zu starker Wind, Regen, Wolke am Start, Rückenwind) deckeln den Score. Die Entscheidung trifft immer die Pilotin oder der Pilot vor Ort.</p>`;
+    <p class="fine">Der Score ist eine Einschätzung, keine Freigabe, und AFC kann Fehler machen. K.-o.-Kriterien (Kaltfront, Gewitter, Föhn, zu starker Wind, Regen, Wolke am Start, Rückenwind) deckeln den Score. Den Startentscheid triffst immer du vor Ort. <a href="/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen</a></p>`;
   renderLage();
   skyMount(h);
 }
@@ -747,6 +752,7 @@ function homePanelHtml(h, conf, sky) {
     ${keep.length ? `<p class="hp-note">${esc(keep[0].charAt(0).toUpperCase() + keep[0].slice(1).replace(/\.$/, ''))}</p>` : ''}
     ${isToday() ? liveAllHtml() : ''}
     ${h.next > 0 ? `<button type="button" class="hp-next" data-act="day" data-i="${h.next}">${h.nextScore ? `${h.nextScore >= 80 ? 'Nächster guter Tag' : 'Besser'}: ${esc(dayName(h.next))} <span class="mini-pill s-${cls(h.nextScore)}">${h.nextScore}</span>` : `${esc(dayName(h.next))} ansehen`}</button>` : ''}
+    ${fehlerLine('hp-fehler')}
   </div>`;
 }
 
@@ -1547,7 +1553,7 @@ function renderProfile() {
       ${log.length ? `<div class="tw"><table class="plain"><thead><tr><th>Datum</th><th>Startplatz</th><th>Flug</th><th>Score</th><th></th></tr></thead><tbody>${log.slice().reverse().map((r, i) => `<tr><td>${new Date(r.launchTime).toLocaleDateString('de-CH')}</td><td>${esc(r.name)}</td><td>${r.launched ? '★'.repeat(r.quality) : 'nicht geflogen'}</td><td>${num(r.afcScore) ? r.afcScore : '–'}${flightMatch(r) && flightMatch(r) !== 'passt' ? ` <span class="fine" title="${flightMatch(r)}">(${flightMatch(r)})</span>` : ''}</td><td><button type="button" class="star" data-act="logdel" data-i="${log.length - 1 - i}" aria-label="Eintrag entfernen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="fine" style="margin:0">Noch keine Einträge. Nach einem Flug über die Startplatz-Ansicht melden.</p>'}
       <p class="fine">Gemeldete Flüge werden anonym gespeichert (ohne Namen, mit zufälliger Gerätekennung).</p></div>
     <div class="panel"><h3>Datenschutz</h3>
-      <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="button" data-act="export">Meine Daten exportieren</button><button class="btn sec" type="button" data-act="wipe">Meine Daten löschen</button><a class="btn sec" href="/privacy">Datenschutzerklärung</a></div></div>
+      <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="button" data-act="export">Meine Daten exportieren</button><button class="btn sec" type="button" data-act="wipe">Meine Daten löschen</button><a class="btn sec" href="/privacy">Datenschutzerklärung</a><a class="btn sec" href="/nutzung">Nutzungsbedingungen</a><a class="btn sec" href="/impressum">Impressum</a></div></div>
     </details>
     <p class="fine">AFC ${esc(S.plan?.version || APP_VER)} · ${S.plan?.siteCount ?? ''} Startplätze (DHV-Geländedatenbank) · Prognose: MeteoSchweiz, DWD, ECMWF über Open-Meteo · Messwerte: MeteoSchweiz · Karte: swisstopo. Keine Gewähr. Der Startentscheid liegt immer bei der Pilotin oder beim Piloten. <a href="/genau" target="_blank" rel="noopener">So genau war AFC</a> · <a href="/quellen" target="_blank" rel="noopener">Alle Datenquellen</a></p>`;
   el.querySelector('.prof-tech')?.addEventListener('toggle', e => { S.techOpen = e.target.open; });
@@ -2357,7 +2363,7 @@ function persHtml() {
   const km = k => (/gustEx/.test(k) ? ' km/h über dem Mittelwind' : ' km/h');
   const ch = d.changes.length ? `<ul class="pers-list">${d.changes.map(c => `<li class="pers-${c.dir}"><b>${esc(c.label)} ${c.to}${km(c.k)}</b><span class="fine">statt ${c.from} nach Stufe «${esc(LEVEL_INFO[d.level][0])}», weil ${esc(c.why)}</span></li>`).join('')}</ul>` : '';
   const st = d.style ? `<div class="pers-style">${d.style.text.map(x => `<div><span>${esc(x.t)}</span><i style="--w:${Math.round(x.share * 100)}%"></i><b>${Math.round(x.share * 100)} %</b></div>`).join('')}</div>
-    <p class="fine" style="margin:4px 0 0">${d.pref.calm > 0 ? 'Du fliegst meist Abgleiter: ruhige Luft zählt für dich mehr (nur an ruhigen Wetterlagen, höchstens «Startbereit»).' : d.pref.calm < 0 ? 'Du fliegst meist Thermik: ruhige Luft ohne Thermik zählt für dich etwas weniger.' : 'Dein Flugstil ist gemischt: AFC wertet Thermik und ruhige Luft wie für alle.'}${d.pref.soar > 0 ? ' Hangwind zum Soaren zählt für dich mehr.' : ''}</p>` : '';
+    <p class="fine" style="margin:4px 0 0">${d.pref.calm > 0 ? 'Du fliegst meist Abgleiter: ruhige Luft zählt für dich mehr (nur an ruhigen Wetterlagen, höchstens «Gut»).' : d.pref.calm < 0 ? 'Du fliegst meist Thermik: ruhige Luft ohne Thermik zählt für dich etwas weniger.' : 'Dein Flugstil ist gemischt: AFC wertet Thermik und ruhige Luft wie für alle.'}${d.pref.soar > 0 ? ' Hangwind zum Soaren zählt für dich mehr.' : ''}</p>` : '';
   const cl = d.climb ? `<p class="fine" style="margin:6px 0 0">Thermik: in deinen ${d.climb.n} Flügen mit IGC-Thermiken bist du bis ${d.climb.exp.toFixed(1)} m/s gestiegen (zweitbester Flug). Ist deutlich kräftigere Thermik angesagt, sagt AFC es dir.</p>` : '';
   const paused = d.paused ? `<p class="pers-note">${esc(d.paused)}.</p>` : '';
   const next = d.next?.length ? `<ul class="fine pers-next">${d.next.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
@@ -2365,7 +2371,7 @@ function persHtml() {
     : d.active ? `<p style="margin:0 0 6px">AFC rechnet mit deinen eigenen Grenzen. Bei jedem Startplatz steht unter «Warum dieser Score», was für dich anders ist.</p>${ch}${st}${cl}`
       : `<p style="margin:0 0 6px">AFC kennt dich noch zu wenig, um den Score anzupassen. Es rechnet nach deiner Stufe «${esc(LEVEL_INFO[d.level][0])}».</p>${st}${cl}`;
   return `${head}${sw}${cnt}${paused}${body}${next}
-    <details class="pers-safe"><summary>Was nie angepasst wird</summary><p class="fine">Front, Gewitter, Föhn, Bise, Regen, Nebel, Wolke am Start und Rückenwind bleiben für alle gleich. Lockerer wird es nur nach vielen guten Flügen an mehreren Tagen, nie über «Erfahren» hinaus, nie für Schüler und nicht, wenn du länger als 6 Wochen nicht geflogen bist. An Startplätzen, wo du noch nie warst, zählt Gelockertes nur halb. «Startbereit» zeigt AFC nur, wenn es auch nach deiner Stufe allein startbereit wäre: Persönliches hebt sonst höchstens bis 79 («Prüfen»), weil Prognosen den Wind manchmal unterschätzen. Deine eigenen Grenzen im Profil sind harte Grenzen. Gelernt wird aus dem Wetter, das AFC zur Startzeit gerechnet hat, für ältere Flüge aus dem Prognose-Archiv.</p></details>`;
+    <details class="pers-safe"><summary>Was nie angepasst wird</summary><p class="fine">Front, Gewitter, Föhn, Bise, Regen, Nebel, Wolke am Start und Rückenwind bleiben für alle gleich. Lockerer wird es nur nach vielen guten Flügen an mehreren Tagen, nie über «Erfahren» hinaus, nie für Schüler und nicht, wenn du länger als 6 Wochen nicht geflogen bist. An Startplätzen, wo du noch nie warst, zählt Gelockertes nur halb. «Gut» zeigt AFC nur, wenn es auch nach deiner Stufe allein «Gut» wäre: Persönliches hebt sonst höchstens bis 79 («Prüfen»), weil Prognosen den Wind manchmal unterschätzen. Deine eigenen Grenzen im Profil sind harte Grenzen. Gelernt wird aus dem Wetter, das AFC zur Startzeit gerechnet hat, für ältere Flüge aus dem Prognose-Archiv.</p></details>`;
 }
 
 /** Vergleich AFC-Score mit der eigenen Bewertung: lag AFC richtig? */
@@ -2452,6 +2458,7 @@ const INTRO_FIRST = [
   ['Deine Rückmeldung zählt', 'Nach jedem Flug fragt AFC kurz, ob die Prognose gestimmt hat. AFC ersetzt nie deine eigene Beurteilung am Startplatz.', 'test']
 ];
 function showIntro(i = 0, list = INTRO) {
+  if (ME.gate === 'terms') { setTimeout(() => showIntro(i, list), 1500); return; }   // erst nach Annahme der Nutzungsbedingungen
   const L = list, last = i === L.length - 1, [t, x, art] = L[i];
   if (L === INTRO_FIRST) useAdd('flow', 'intro' + (i + 1));
   const needProfile = store.get('pilot')?.flights == null;
@@ -3149,7 +3156,7 @@ function renderSite(fresh = false) {
   const headLine = hr ? (hr.cap != null ? `Gedeckelt auf ${hr.cap}: ${worst ? esc(worst.k) : 'K.-o.-Kriterium'}` : worst ? `Beachten: ${esc(worst.k)}${nWarn > 1 ? ` und ${nWarn - 1} weitere${nWarn > 2 ? '' : 's'}` : ''}` : 'Alles im grünen Bereich') : '';
   const detailHtml = hr ? `
     <div class="hr-detail">
-      <div class="hr-head">${ringHtml(hr.score, ringFrom)}<div><h3>${hr.h}–${hr.h + 1} Uhr: ${DECISION[c]}</h3><p class="fine hr-line${worst ? ' warn' : ''}" style="margin:0">${headLine}</p>${persLine(d, hr)}</div></div>
+      <div class="hr-head">${ringHtml(hr.score, ringFrom)}<div><h3>${hr.h}–${hr.h + 1} Uhr: ${DECISION[c]}</h3><p class="fine hr-line${worst ? ' warn' : ''}" style="margin:0">${headLine}</p>${persLine(d, hr)}${fehlerLine()}</div></div>
       <div class="kv-mini">
         <span><b><span data-cu="k:speed">${hr.speed ?? '–'}</span> ${arrow(hr.dir)}</b><small>Wind ${dirLabel(hr.dir)}</small></span>
         <span><b data-cu="k:gust">${hr.gust ?? '–'}</b><small>Böen</small></span>
@@ -5072,6 +5079,7 @@ document.addEventListener('click', async e => {
     case 'setup': showGate('setup'); break;
     case 'gate': showGate(b.dataset.v); break;
     case 'gateclose': closeGate(); break;
+    case 'gatelogout': jsonPost('/api/auth/logout').catch(() => {}).then(() => { for (const k of PERSONAL) store.del(k); location.replace('/'); }); break;
     case 'pweye': { const i = b.parentElement.querySelector('input'); i.type = i.type === 'password' ? 'text' : 'password'; b.setAttribute('aria-label', i.type === 'password' ? 'Passwort zeigen' : 'Passwort verbergen'); break; }
     case 'photo': photoMenu(); break;
     case 'profedit': profileEdit(); break;
@@ -5499,8 +5507,16 @@ function renderMe() {
 }
 function setMe(j) {
   ME.user = j.user; ME.twofa = j.twofa || null; ME.profile = j.profile || {}; ME.prefs = j.prefs || {}; ME.stats = j.stats || null; ME.survey = !!j.survey; ME.test = j.test || null; ME.schule = j.schule || null; applySrc(j.src);
+  if (j.terms?.due) termsPrompt(j.terms.v);
   store.set('me', { user: ME.user, profile: ME.profile, stats: ME.stats });
   renderMe();
+}
+// Nutzungsbedingungen: wer die aktuelle Fassung noch nicht angenommen hat (bestehende Konten), sieht vor der App einmal diese Seite.
+// Ohne «Akzeptieren» geht es nicht weiter; Lesen öffnet die Bedingungen in einem neuen Fenster, Abmelden bleibt möglich.
+function termsPrompt(v) {
+  if (ME.gate) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();   // nichts liegt über der Annahme
+  showGate('terms', { v });
 }
 const prefsLocal = () => ({ fav: [...S.fav], level: S.level, levelManual: !!store.get('levelManual'), pilot: store.get('pilot', null) });
 let prefT = null;
@@ -5560,12 +5576,14 @@ function gateHtml(mode, o) {
     login: ['Anmelden', 'Willkommen zurück. Melde dich mit deiner E-Mail und deinem Passwort an.', `${email}${pw('password', 'current-password')}`, 'Anmelden',
       '<p class="fine">Passwort vergessen? Schreib Lars kurz, er schickt dir einen Link für ein neues Passwort.</p><p class="fine">Noch kein Konto? AFC ist in der Testphase. <a href="/start">Auf die Warteliste</a></p>'],
     register: ['Willkommen bei AFC', o?.klasse ? `${esc(o.name || 'Dein Fluglehrer')}${o.school ? ' (' + esc(o.school) + ')' : ''} hat dich in die Klasse «${esc(o.klasseName || '')}» eingeladen. Erstelle dein Konto, das dauert eine Minute. Schon ein Konto? Dann unten anmelden, danach bist du in der Klasse.` : `${esc(o?.name || 'Lars')} hat dich zur Testphase eingeladen. Erstelle dein Konto, das dauert eine Minute.`, `${name}${email}${pw('password', 'new-password', 'Passwort (mindestens 8 Zeichen)')}
-      <label class="chk gate-chk"><input type="checkbox" name="privacy" required><span>Ich habe die <a href="/privacy" target="_blank" rel="noopener">Datenschutzerklärung</a> gelesen. Deine Daten liegen auf dem AFC-Server und werden nie verkauft.</span></label>`, 'Konto erstellen',
+      ${TERMS_CHK}`, 'Konto erstellen',
       '<p class="fine">Schon ein Konto? <button type="button" class="linkbtn" data-act="gate" data-v="login">Hier anmelden</button></p>'],
     reset: ['Neues Passwort', `${o.name ? esc(o.name) + ', w' : 'W'}ähle ein neues Passwort. Danach bist du gleich angemeldet.`, pw('password', 'new-password', 'Neues Passwort (mindestens 8 Zeichen)'), 'Passwort speichern', ''],
     twofa: ['Zweiter Schritt', 'Gib den 6-stelligen Code aus deiner Authenticator-App ein. Handy verloren? Dann geht auch einer deiner Notfall-Codes.',
       `<label class="fld"><span>Code</span><input type="text" name="code" autocomplete="one-time-code" inputmode="numeric" autocapitalize="off" spellcheck="false" maxlength="12" required></label>`, 'Anmelden',
       '<p class="fine"><button type="button" class="linkbtn" data-act="gate" data-v="login">Zurück zur Anmeldung</button></p>'],
+    terms: ['Nutzungsbedingungen', 'Bevor es weitergeht: AFC hat jetzt Nutzungsbedingungen. Kurz gesagt:', `<ul class="gate-terms"><li><b>AFC kann Fehler machen</b> und gibt nur Einschätzungen, keine Freigaben.</li><li><b>Jeden Start entscheidest und verantwortest du selbst.</b></li><li>Für Unfälle aus deinem Startentscheid haftet AFC nicht.</li><li>Deine Daten werden nie verkauft.</li></ul>${TERMS_CHK}`, 'Akzeptieren und weiter',
+      '<p class="fine"><a href="/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen ganz lesen</a> · <button type="button" class="linkbtn" data-act="gatelogout">Abmelden</button></p>'],
     setup: ['Dein Konto einrichten', 'Du wirst Admin von AFC. Dein Flugbuch, deine Favoriten und deine Einstellungen gehören danach zu diesem Konto. Erst danach kannst du Freunde einladen.', `${name}${email}${pw('password', 'new-password', 'Passwort (mindestens 8 Zeichen)')}`, 'Konto erstellen',
       '<p class="fine"><button type="button" class="linkbtn" data-act="gateclose">Später</button></p>']
   }[mode];
@@ -5573,11 +5591,11 @@ function gateHtml(mode, o) {
     <div class="gate-brand"><img src="/icon-192.png" alt="" width="56" height="56"><div><b>AFC</b><span>Flugwetter Berner Oberland · Testphase</span></div></div>
     <h1 id="gateT">${T[0]}</h1><p class="gate-lead">${T[1]}</p>
     ${o.msg ? `<p class="gate-msg">${esc(o.msg)}</p>` : ''}
-    <form id="gateForm" data-mode="${mode}" data-code="${esc(o.code || '')}" data-klasse="${esc(o.klasse || '')}" data-ticket="${esc(o.ticket || '')}" novalidate>${T[2]}
+    <form id="gateForm" data-mode="${mode}" data-code="${esc(o.code || '')}" data-klasse="${esc(o.klasse || '')}" data-ticket="${esc(o.ticket || '')}" data-v="${esc(o.v || '')}" novalidate>${T[2]}
       <p class="gate-err" role="alert"></p>
       <button class="btn gate-go" type="submit">${T[3]}</button></form>
     ${T[4]}
-    <p class="fine gate-links"><a href="/genau">So genau war AFC</a> · <a href="/privacy">Datenschutz</a> · <a href="/quellen">Datenquellen</a></p></div>`;
+    <p class="fine gate-links"><a href="/genau">So genau war AFC</a> · <a href="/nutzung">Nutzungsbedingungen</a> · <a href="/privacy">Datenschutz</a> · <a href="/impressum">Impressum</a> · <a href="/quellen">Datenquellen</a></p></div>`;
 }
 function showGate(mode, o = {}) {
   let g = $('#gate');
@@ -5592,9 +5610,10 @@ async function gateSubmit(form) {
   err.textContent = '';
   if ((mode === 'register' || mode === 'setup') && (f.name || '').trim().length < 2) { err.textContent = 'Bitte deinen Namen eingeben.'; return; }
   if (mode === 'twofa') return twofaSubmit(form, f, err, btn);
+  if (mode === 'terms') return termsSubmit(form, f, err, btn);
   if (mode !== 'reset' && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test((f.email || '').trim())) { err.textContent = 'Bitte eine gültige E-Mail-Adresse eingeben.'; return; }
   if (mode !== 'login' && (f.password || '').length < 8) { err.textContent = 'Das Passwort braucht mindestens 8 Zeichen.'; return; }
-  if (mode === 'register' && !f.privacy) { err.textContent = 'Bitte bestätige, dass du die Datenschutzerklärung gelesen hast.'; return; }
+  if (mode === 'register' && !f.terms) { err.textContent = 'Bitte setze das Häkchen: Ohne Nutzungsbedingungen kann AFC kein Konto erstellen.'; return; }
   btn.disabled = true; btn.textContent = 'Einen Moment …';
   try {
     const j = await jsonPost({ login: '/api/auth/login', register: '/api/auth/register', reset: '/api/auth/reset', setup: '/api/auth/setup' }[mode], { ...f, email: f.email?.trim(), invite: form.dataset.code || undefined, klasse: mode === 'register' && form.dataset.klasse ? form.dataset.klasse : undefined, prefs: mode === 'setup' ? prefsLocal() : undefined });
@@ -5604,6 +5623,12 @@ async function gateSubmit(form) {
     if (mode === 'register' && form.dataset.klasse) { store.del('klasse'); location.replace('/?tab=group'); return; }
     location.replace(mode === 'register' || mode === 'setup' ? '/?tab=profile' : '/');
   } catch (e) { err.textContent = errTxt(e); btn.disabled = false; btn.textContent = { login: 'Anmelden', register: 'Konto erstellen', reset: 'Passwort speichern', setup: 'Konto erstellen' }[mode]; }
+}
+async function termsSubmit(form, f, err, btn) {
+  if (!f.terms) { err.textContent = 'Bitte setze das Häkchen, damit es weitergeht.'; return; }
+  btn.disabled = true; btn.textContent = 'Einen Moment …';
+  try { const j = await jsonPost('/api/me/terms', { v: form.dataset.v }); closeGate(); setMe(j); toast('Danke, gespeichert'); }
+  catch (e) { err.textContent = errTxt(e); btn.disabled = false; btn.textContent = 'Akzeptieren und weiter'; }
 }
 async function twofaSubmit(form, f, err, btn) {
   const code = String(f.code || '').trim();
@@ -5695,6 +5720,7 @@ function pilotCard() {
 /** Schnellstart nach der Anmeldung: nur was AFC für deine Grenzen braucht (Ausbildung, Erfahrung, Hausgebiete).
  *  Alles andere kann später im ganzen Profil ergänzt werden. */
 function quickStart() {
+  if (ME.gate === 'terms') { setTimeout(quickStart, 1500); return; }
   if (!ME.user) return;
   useAdd('flow', 'quick-open');
   const p = ME.profile || {}, pi = store.get('pilot', {});
@@ -7988,7 +8014,7 @@ async function briefLoad(k) {
     for (const h of hours) scores[h.h - S.plan.h0] = h.score;
     const face = num(s.aspects?.[0]) ? s.aspects[0] : 180;
     const D = BR.data = { s, day, date: S.plan.dates[day], best, hr, scores, score: best?.score ?? hr?.score ?? null, az0: face + 135, why: (hr?.why || []).slice().sort((a, b) => (WHY_ORDER[a.lvl] ?? 3) - (WHY_ORDER[b.lvl] ?? 3)).slice(0, 3), saved: det._savedAt || null };
-    $('#briefNote').textContent = briefText(D) + (D.saved ? ' Gespeicherter Stand ohne Empfang, nicht für den Startentscheid verwenden.' : '') + ' Der Entscheid fällt vor Ort.';
+    $('#briefNote').textContent = briefText(D) + (D.saved ? ' Gespeicherter Stand ohne Empfang, nicht für den Startentscheid verwenden.' : '') + ' AFC kann Fehler machen, der Entscheid fällt vor Ort.';
     // 3D-Hintergrund: der Startplatz dreht sich langsam, Sonne und Wind zur besten Stunde
     let sc = null;
     if (g && window.AFC3D?.supported()) {
@@ -8126,7 +8152,7 @@ function briefDraw(dt) {
     text('Der Entscheid fällt vor Ort', W / 2, 588 + (1 - a) * 12, `700 50px ${NUM}`, '#fff', 'center', a);
     text('Wind, Wolken und Schirme am Start anschauen', W / 2, 636, `500 25px ${TXT}`, '#c9d6cc', 'center', a);
   }
-  text(`AFC · Prognose von ${whenTxt(D.saved || S.plan.fetchedAt)}${sc?.draped ? ' · Luftbild © swisstopo' : ''}`, W / 2, 1262, `500 18px ${TXT}`, '#8fa095', 'center', 1);
+  text(`AFC · Prognose von ${whenTxt(D.saved || S.plan.fetchedAt)}${sc?.draped ? ' · Luftbild © swisstopo' : ''} · AFC kann Fehler machen`, W / 2, 1262, `500 18px ${TXT}`, '#8fa095', 'center', 1);
 }
 /* ---- Video aufnehmen (so lange wie der Film) und danach teilen oder sichern */
 function briefRecord() {
@@ -8338,7 +8364,7 @@ function dayClipDraw(dt) {
     text('Der Entscheid fällt vor Ort', W / 2, 1060, `700 44px ${NUM}`, '#fff', 'center', u);
     text('Wind, Wolken und Schirme am Start anschauen', W / 2, 1104, `500 24px ${TXT}`, SOFT, 'center', u);
   }
-  text(`AFC · Prognose von ${whenTxt(S.plan.fetchedAt)}${sc?.dem ? ' · Gelände © swisstopo' : ''}`, W / 2, 1262, `500 18px ${TXT}`, '#8fa095', 'center', 1);
+  text(`AFC · Prognose von ${whenTxt(S.plan.fetchedAt)}${sc?.dem ? ' · Gelände © swisstopo' : ''} · AFC kann Fehler machen`, W / 2, 1262, `500 18px ${TXT}`, '#8fa095', 'center', 1);
 }
 
 /* ------------------------------------------------------------------ Saison-Rückblick: das Flugjahr als kurzer Film (läuft im Rahmen des Briefings) */

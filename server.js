@@ -1427,6 +1427,15 @@ const has2fa = u => !!u?.totp;
 const pendingLogins = new Map();   // Ticket -> { uid, until, tries } für den zweiten Schritt der Anmeldung
 setInterval(() => { const n = Date.now(); for (const [k, v] of pendingLogins) if (v.until < n) pendingLogins.delete(k); }, 60000).unref();
 const sessionId = tokenHashed => String(tokenHashed).slice(0, 12);
+// Zustimmung zu Nutzungsbedingungen und Datenschutz: {v, at} – welche Fassung, wann (Beweis bei Streit)
+if (!dbAll('PRAGMA table_info(users)').some(c => c.name === 'terms')) db.exec('ALTER TABLE users ADD COLUMN terms TEXT;');
+const TERMS_VER = '1.0';   // Fassung der Nutzungsbedingungen (/nutzung); bei jeder wesentlichen Änderung erhöhen, dann nimmt jedes Konto sie neu an
+// Wer die aktuelle Fassung noch nicht angenommen hat, muss sie beim nächsten Öffnen annehmen (AFC_TERMS_PROMPT=0 schaltet das ab, z. B. auf dem eigenen Mac).
+// Der Admin ist der Anbieter selbst und wird nicht gefragt.
+const TERMS_PROMPT = process.env.AFC_TERMS_PROMPT !== '0';
+const termsYes = v => v === true || v === 'on' || v === '1';
+const termsOf = u => { try { return JSON.parse(u?.terms || 'null'); } catch { return null; } };
+const acceptTerms = uid => dbRun('UPDATE users SET terms=? WHERE id=?', [JSON.stringify({ v: TERMS_VER, at: nowIso() }), uid]);
 const REF_MAX = 5, REF_DAYS = 30;   // persönlicher Einladungslink jedes Piloten: 5 Kollegen, 30 Tage, dann neu
 const GROUP_MAX = 50;
 // Flugschul-Modus (12.24, lib/schule.js): Fluglehrer (vom Admin freigeschaltet), Klassen mit Beitrittslink,
@@ -1609,7 +1618,8 @@ const sharedCams = () => { try { const o = JSON.parse(kvGet('cams') || '{}'); re
 function meResponse(u) {
   // Abschluss-Umfrage: sobald der Admin sie freischaltet, bis der Pilot sie beantwortet hat
   const survey = !!kvGet('survey') && !dbGet("SELECT 1 x FROM feedback WHERE uid=? AND kind='survey'", [u.id]);
-  return { ok: true, auth: true, twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
+  const tm = termsOf(u);
+  return { ok: true, auth: true, terms: { v: TERMS_VER, ok: tm?.v === TERMS_VER, due: TERMS_PROMPT && u.role !== 'admin' && tm?.v !== TERMS_VER }, twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
 }
 /* ------------------------------------------------------------------ Flugschul-Modus (lib/schule.js) */
 function dropClass(id) {
@@ -1913,6 +1923,7 @@ async function accountRoute(req, res, p, u) {
     if (!name) return sendJson(req, res, 400, { error: 'Bitte deinen Namen eingeben' });
     if (!email) return sendJson(req, res, 400, { error: 'Bitte eine gültige E-Mail-Adresse eingeben' });
     if (bad) return sendJson(req, res, 400, { error: bad });
+    if (!termsYes(b.terms)) return sendJson(req, res, 400, { error: 'Bitte akzeptiere die Nutzungsbedingungen. Ohne sie kann AFC kein Konto erstellen.', terms: true });
     if (dbGet('SELECT 1 x FROM users WHERE email=?', [email])) return sendJson(req, res, 409, { error: 'Mit dieser E-Mail gibt es schon ein Konto. Bitte anmelden.' });
     const user = createUser({ email, name, pw: b.password, role: 'pilot' });
     if (inv.kind === 'klasse') {
@@ -1921,6 +1932,7 @@ async function accountRoute(req, res, p, u) {
     } else if (inv.kind === 'group' || inv.kind === 'ref') dbRun('UPDATE invites SET uses=uses+1, used_at=? WHERE code=?', [nowIso(), inv.code]);
     else dbRun('UPDATE invites SET used_by=?, used_at=? WHERE code=?', [user.id, nowIso(), inv.code]);
     dbRun('UPDATE users SET invited_via=? WHERE id=?', [inv.code, user.id]);
+    acceptTerms(user.id);
     if (b.prefs) dbRun('UPDATE users SET prefs=? WHERE id=?', [JSON.stringify(cleanUserPrefs(b.prefs)), user.id]);
     setSession(req, res, user.id);
     return sendJson(req, res, 200, meResponse(dbGet('SELECT * FROM users WHERE id=?', [user.id])));
@@ -1982,6 +1994,12 @@ async function accountRoute(req, res, p, u) {
   // ab hier nur angemeldet
   if (!me) return sendJson(req, res, 401, { error: 'Bitte anmelden', login: true });
   if (p === '/api/me' && req.method === 'GET') return sendJson(req, res, 200, meResponse(me));
+  if (p === '/api/me/terms' && req.method === 'POST') {
+    const b = await body();
+    if (b.v !== TERMS_VER) return sendJson(req, res, 409, { error: 'Die Bedingungen wurden inzwischen geändert. Bitte lade die Seite neu.' });
+    acceptTerms(me.id);
+    return sendJson(req, res, 200, meResponse(dbGet('SELECT * FROM users WHERE id=?', [me.id])));
+  }
   if (p === '/api/me' && req.method === 'PUT') {
     const b = await body(32 * 1024);
     if (b.name !== undefined) { const n = cleanName(b.name); if (!n) return sendJson(req, res, 400, { error: 'Bitte deinen Namen eingeben' }); dbRun('UPDATE users SET name=? WHERE id=?', [n, me.id]); }
@@ -2303,7 +2321,7 @@ const STATIC = new Map([
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8', true]], ['/sw_7.2.js', ['sw.js', 'text/javascript; charset=utf-8', true]],
   ['/manifest.json', ['manifest.json', 'application/manifest+json; charset=utf-8']],
   ['/seite.css', ['seite.css', 'text/css; charset=utf-8']],
-  ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
+  ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/nutzung', ['nutzung.html', 'text/html; charset=utf-8']], ['/impressum', ['impressum.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
   ['/pilot.js', ['lib/pilot.js', 'text/javascript; charset=utf-8']],
   ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']],
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']],

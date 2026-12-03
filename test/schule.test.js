@@ -124,7 +124,7 @@ test('Flugschul-Ablauf am Server: Fluglehrer, Klasse, Beitritt, Morgenblick, Bri
   try {
     for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/plan')).status === 200) break; } catch {} await new Promise(r => setTimeout(r, 250)); }
     const A = (await call('POST', '/api/auth/setup', { name: 'Lars', email: 'lars@test.ch', password: 'Niesen-Soaring' })).cookie;
-    const reg = async (name, mail) => { const inv = await call('POST', '/api/admin/invite', { note: name }, A); return (await call('POST', '/api/auth/register', { invite: inv.json.code, name, email: mail, password: 'Grindelwald-1' })).cookie; };
+    const reg = async (name, mail) => { const inv = await call('POST', '/api/admin/invite', { note: name }, A); return (await call('POST', '/api/auth/register', { invite: inv.json.code, name, email: mail, password: 'Grindelwald-1', terms: 'on' })).cookie; };
     const P = await reg('Peter Lehrer', 'peter@test.ch');
     const S1 = await reg('Anna Schülerin', 'anna@test.ch');
     // ohne Freischaltung keine Klasse
@@ -144,8 +144,8 @@ test('Flugschul-Ablauf am Server: Fluglehrer, Klasse, Beitritt, Morgenblick, Bri
     const st = await call('GET', '/api/auth/state?klasse=' + cl.code);
     assert.deepEqual([st.json.klasse.ok, st.json.klasse.name, st.json.klasse.teacher], [true, 'Grundkurs Frühling', 'Peter Lehrer']);
     assert.equal((await call('GET', '/api/auth/state?klasse=falsch1234')).json.klasse.ok, false);
-    assert.equal((await call('POST', '/api/auth/register', { klasse: 'falsch1234', name: 'X', email: 'x@test.ch', password: 'Grindelwald-1' })).status, 400);
-    const nb = await call('POST', '/api/auth/register', { klasse: cl.code, name: 'Beat Neu', email: 'beat@test.ch', password: 'Grindelwald-1' });
+    assert.equal((await call('POST', '/api/auth/register', { klasse: 'falsch1234', name: 'X', email: 'x@test.ch', password: 'Grindelwald-1', terms: 'on' })).status, 400);
+    const nb = await call('POST', '/api/auth/register', { klasse: cl.code, name: 'Beat Neu', email: 'beat@test.ch', password: 'Grindelwald-1', terms: 'on' });
     assert.equal(nb.status, 200); assert.equal(nb.json.profile.license, 'student', 'über den Klassen-Link: Schülerausweis');
     const S2 = nb.cookie;
     assert.equal((await call('POST', '/api/schule/join', { code: 'falsch1234' }, S1)).status, 404);
@@ -244,7 +244,7 @@ test('Eigene Gruppen: jeder kann eine erstellen, Beiträge nur für Mitglieder, 
   try {
     for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/plan')).status === 200) break; } catch {} await new Promise(r => setTimeout(r, 250)); }
     const A = (await call('POST', '/api/auth/setup', { name: 'Lars', email: 'lars@test.ch', password: 'Niesen-Soaring' })).cookie;
-    const reg = async (name, mail) => { const inv = await call('POST', '/api/admin/invite', { note: name }, A); return (await call('POST', '/api/auth/register', { invite: inv.json.code, name, email: mail, password: 'Grindelwald-1' })).cookie; };
+    const reg = async (name, mail) => { const inv = await call('POST', '/api/admin/invite', { note: name }, A); return (await call('POST', '/api/auth/register', { invite: inv.json.code, name, email: mail, password: 'Grindelwald-1', terms: 'on' })).cookie; };
     const B = await reg('Beat', 'beat@test.ch'), C = await reg('Cla', 'cla@test.ch'), X = await reg('Xaver', 'x@test.ch');
     // normaler Pilot: eigene Gruppe ja, Flugschul-Klasse nein
     assert.equal((await call('POST', '/api/schule/class', { name: 'Klasse' }, B)).status, 403);
@@ -256,7 +256,7 @@ test('Eigene Gruppen: jeder kann eine erstellen, Beiträge nur für Mitglieder, 
     assert.equal((await call('GET', '/api/schule/morgen?class=' + g.id, null, B)).status, 403);
     // Gruppen-Link nimmt nur bestehende Konten auf
     assert.equal((await call('GET', '/api/auth/state?klasse=' + g.code)).json.klasse.kind, 'group');
-    assert.equal((await call('POST', '/api/auth/register', { klasse: g.code, name: 'Neu', email: 'neu@test.ch', password: 'Grindelwald-1' })).status, 400);
+    assert.equal((await call('POST', '/api/auth/register', { klasse: g.code, name: 'Neu', email: 'neu@test.ch', password: 'Grindelwald-1', terms: 'on' })).status, 400);
     const jn = await call('POST', '/api/schule/join', { code: g.code }, C);
     assert.equal(jn.json.classes[0].role, 'student');
     // Beitrag in der Gruppe: Mitglieder sehen ihn, der öffentliche Teil nicht, Fremde nicht

@@ -75,12 +75,34 @@ test('Konten: erstes Konto übernimmt die Daten, Einladung, Anmeldung, getrennte
     assert.equal(inv.status, 200); assert.ok(/^[a-z0-9]{10}$/.test(inv.json.code));
     st = await call('GET', '/api/auth/state?invite=' + inv.json.code);
     assert.equal(st.json.invite.ok, true);
-    assert.equal((await call('POST', '/api/auth/register', { invite: 'falsch12345', name: 'Beat', email: 'beat@test.ch', password: 'Grindelwald-1' })).status, 400);
-    assert.equal((await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Beat', email: 'lars@test.ch', password: 'Grindelwald-1' })).status, 409);
-    const be = await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Beat', email: 'beat@test.ch', password: 'Grindelwald-1' });
+    assert.equal((await call('POST', '/api/auth/register', { invite: 'falsch12345', name: 'Beat', email: 'beat@test.ch', password: 'Grindelwald-1', terms: 'on' })).status, 400);
+    assert.equal((await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Beat', email: 'lars@test.ch', password: 'Grindelwald-1', terms: 'on' })).status, 409);
+    const be = await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Beat', email: 'beat@test.ch', password: 'Grindelwald-1', terms: 'on' });
     assert.equal(be.status, 200); assert.equal(be.json.user.role, 'pilot');
+    // Nutzungsbedingungen: ohne Häkchen kein Konto, die angenommene Fassung wird gespeichert
+    const invO = (await call('POST', '/api/admin/invite', { note: 'Ohne' }, A)).json.code;
+    const ohne = await call('POST', '/api/auth/register', { invite: invO, name: 'Ohne', email: 'ohne@test.ch', password: 'Grindelwald-1' });
+    assert.equal(ohne.status, 400, 'ohne Häkchen kein Konto'); assert.equal(ohne.json.terms, true);
+    assert.equal((await call('POST', '/api/auth/register', { invite: invO, name: 'Ohne', email: 'ohne@test.ch', password: 'Grindelwald-1', terms: false })).status, 400);
+    assert.equal(be.json.terms.ok, true, 'Beat hat bei der Registrierung zugestimmt');
+    assert.equal(be.json.terms.due, false, 'wer zugestimmt hat, wird nicht nochmals gefragt');
+    assert.equal((await call('GET', '/api/me', null, A)).json.terms.due, false, 'der Admin ist der Anbieter und wird nicht gefragt');
+    {
+      // bestehendes Konto ohne Zustimmung (wie die Tester vor 13.1): muss beim nächsten Öffnen annehmen
+      const { DatabaseSync } = await import('node:sqlite');
+      const d = new DatabaseSync(path.join(dir, 'afc.sqlite')); d.prepare("UPDATE users SET terms=NULL WHERE email='beat@test.ch'").run(); d.close();
+      const me = (await call('GET', '/api/me', null, be.cookie)).json;
+      assert.equal(me.terms.ok, false); assert.equal(me.terms.due, true, 'bestehende Konten werden gefragt');
+      assert.equal((await call('POST', '/api/me/terms', { v: 'alt' }, be.cookie)).status, 409, 'nur die aktuelle Fassung');
+      const ok = (await call('POST', '/api/me/terms', { v: me.terms.v }, be.cookie)).json;
+      assert.equal(ok.terms.ok, true); assert.equal(ok.terms.due, false);
+    }
+    for (const pg of ['/nutzung', '/impressum', '/privacy']) {
+      const r = await fetch(base + pg); assert.equal(r.status, 200, pg);
+      if (pg === '/nutzung') { const t = await r.text(); assert.match(t, /AFC kann Fehler machen/); assert.match(t, /grobfahrlässig/); }
+    }
     const B = be.cookie;
-    assert.equal((await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Eva', email: 'eva@test.ch', password: 'Grindelwald-1' })).status, 400, 'Einladung nur einmal');
+    assert.equal((await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Eva', email: 'eva@test.ch', password: 'Grindelwald-1', terms: 'on' })).status, 400, 'Einladung nur einmal');
     // persönlicher Link: Beat lädt Kollegen ein, gezählt wird, wer wen gebracht hat
     assert.equal((await call('GET', '/api/me/invite', null, B)).json.invite, null);
     const ref = await call('POST', '/api/me/invite', {}, B);
@@ -152,7 +174,7 @@ test('Konten: erstes Konto übernimmt die Daten, Einladung, Anmeldung, getrennte
     assert.equal(ov.json.usage.today, 2); assert.equal(ov.json.users[0].days14, 1);
     assert.ok(Array.isArray(ov.json.learned)); assert.ok(ov.json.learned.length >= 1); assert.ok('normal' in ov.json.learned[0].adj);
     assert.equal(ov.json.backup.hasKey, false);
-    assert.equal(ov.json.invites.find(i => i.kind === 'invite').usedBy, 'Beat Muster');
+    assert.equal(ov.json.invites.find(i => i.kind === 'invite' && i.usedBy).usedBy, 'Beat Muster');
     // Ganze Sicherung: nur Admin im Browser, oder der Mac mit dem Sicherungs-Schlüssel
     assert.equal((await call('GET', '/api/admin/backup', null, B)).status, 403);
     assert.equal((await fetch(base + '/api/sicherung', { headers: { 'X-AFC-Sicherung': 'x'.repeat(40) } })).status, 403);
@@ -204,9 +226,9 @@ test('Konten: erstes Konto übernimmt die Daten, Einladung, Anmeldung, getrennte
     const gr = await call('POST', '/api/admin/invite', { kind: 'group', max: 2, note: 'Club' }, A);
     assert.equal(gr.status, 200); assert.equal(gr.json.max, 2);
     assert.equal((await call('GET', '/api/auth/state?invite=' + gr.json.code)).json.invite.ok, true);
-    assert.equal((await call('POST', '/api/auth/register', { invite: gr.json.code, name: 'G1', email: 'g1@test.ch', password: 'Grindelwald-1' })).status, 200);
-    assert.equal((await call('POST', '/api/auth/register', { invite: gr.json.code, name: 'G2', email: 'g2@test.ch', password: 'Grindelwald-1' })).status, 200);
-    assert.equal((await call('POST', '/api/auth/register', { invite: gr.json.code, name: 'G3', email: 'g3@test.ch', password: 'Grindelwald-1' })).status, 400, 'Gruppenlink voll');
+    assert.equal((await call('POST', '/api/auth/register', { invite: gr.json.code, name: 'G1', email: 'g1@test.ch', password: 'Grindelwald-1', terms: 'on' })).status, 200);
+    assert.equal((await call('POST', '/api/auth/register', { invite: gr.json.code, name: 'G2', email: 'g2@test.ch', password: 'Grindelwald-1', terms: 'on' })).status, 200);
+    assert.equal((await call('POST', '/api/auth/register', { invite: gr.json.code, name: 'G3', email: 'g3@test.ch', password: 'Grindelwald-1', terms: 'on' })).status, 400, 'Gruppenlink voll');
     const gov = await call('GET', '/api/admin/overview', null, A);
     if (gov.status === 200) { const g = gov.json.invites.find(x => x.code === gr.json.code); assert.equal(g.uses, 2); assert.equal(g.max, 2); }
   } finally { child.kill(); await mock.close(); }
@@ -227,7 +249,7 @@ test('Austausch: Beiträge, Antworten, Bin dabei, Tagesbild je Startplatz', asyn
     for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/plan')).status === 200) break; } catch {} await new Promise(r => setTimeout(r, 250)); }
     const A = (await call('POST', '/api/auth/setup', { name: 'Lars', email: 'lars@test.ch', password: 'Niesen-Soaring' })).cookie;
     const inv = await call('POST', '/api/admin/invite', { note: 'Beat' }, A);
-    const B = (await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Beat', email: 'beat@test.ch', password: 'Grindelwald-1' })).cookie;
+    const B = (await call('POST', '/api/auth/register', { invite: inv.json.code, name: 'Beat', email: 'beat@test.ch', password: 'Grindelwald-1', terms: 'on' })).cookie;
       // Austausch: Beiträge, Antwort, «Bin dabei», Tagesbild je Startplatz, Namen nur mit Freigabe
         const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
         assert.equal((await call('GET', '/api/community')).status, 401);
@@ -295,7 +317,7 @@ test('Eigener Server (AFC_SERVER=1): Admin darf über den öffentlichen Zugang U
       const ad = await fetch(base + '/api/auth/setup', { method: 'POST', headers: H, body: JSON.stringify({ name: 'Lars', email: 'lars@test.ch', password: 'Niesen-Soaring' }) });
       const A = ad.headers.get('set-cookie').split(';')[0];
       const inv = await (await fetch(base + '/api/admin/invite', { method: 'POST', headers: { ...H, Cookie: A }, body: '{}' })).json();
-      const pi = await fetch(base + '/api/auth/register', { method: 'POST', headers: H, body: JSON.stringify({ code: inv.code, name: 'Beat', email: 'beat@test.ch', password: 'Niesen-Soaring' }) });
+      const pi = await fetch(base + '/api/auth/register', { method: 'POST', headers: H, body: JSON.stringify({ code: inv.code, name: 'Beat', email: 'beat@test.ch', password: 'Niesen-Soaring', terms: 'on' }) });
       const B = pi.headers.get('set-cookie')?.split(';')[0];
       return {
         admin: (await fetch(base + '/api/update/check', { method: 'POST', headers: { ...F, Cookie: A } })).status,

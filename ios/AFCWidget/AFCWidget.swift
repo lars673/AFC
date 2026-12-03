@@ -56,7 +56,7 @@ struct AFCEntry: TimelineEntry {
     static let sample = AFCEntry(
         date: Date(),
         data: WData(ok: true, error: nil, dayLabel: "Heute", fav: true, stale: false, at: nil,
-                    best: WBest(id: "amisbuehl", name: "Amisbühl", short: "Amisbühl", score: 84, label: "Startbereit", cls: "ok", from: 11, to: 15),
+                    best: WBest(id: "amisbuehl", name: "Amisbühl", short: "Amisbühl", score: 84, label: "Gut", cls: "ok", from: 11, to: 15),
                     more: [WMore(id: "first", short: "First", score: 78, cls: "warn"), WMore(id: "niesen", short: "Niesen", score: 66, cls: "warn")],
                     warn: nil, url: "/?site=amisbuehl"),
         offline: false, base: nil)

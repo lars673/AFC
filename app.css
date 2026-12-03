@@ -2337,3 +2337,11 @@ button.v3d-m.lv3 { min-width: 44px; min-height: 30px; display: grid; place-items
 .lv3-c { padding: 2px 6px; border-radius: 99px; font: 700 12.5px/1.1 var(--f-num); font-variant-numeric: tabular-nums; color: #fff; background: rgba(60,72,84,.72); box-shadow: 0 1px 4px rgba(0,0,0,.35); white-space: nowrap; }
 .lv3-c.lv-up { background: rgba(18,138,69,.88); } .lv3-c.lv-down { background: rgba(47,111,181,.85); }
 .v3d-m.lv3.behind { opacity: .55; }
+/* Rechtliches (Dezember 2026): immer sichtbarer Hinweis unter jeder Einschätzung und Seite «Nutzungsbedingungen» vor der App */
+.afc-fehler { display: block; margin: 6px 0 0; font-size: 12.5px; line-height: 1.35; color: var(--muted); text-decoration: none; }
+.afc-fehler::before { content: 'ⓘ '; opacity: .8; }
+.afc-fehler:hover, .afc-fehler:focus-visible { text-decoration: underline; }
+.headline .afc-fehler { margin: 8px 0 2px; }
+.hp .afc-fehler { margin: 8px 0 0; font-size: 12px; }
+.gate-terms { margin: 0 0 14px; padding-left: 20px; line-height: 1.45; }
+.gate-terms li { margin: 0 0 6px; }
