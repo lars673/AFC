@@ -51,6 +51,7 @@ import { fetchGrid as ichGrid, fetchThermals as ichThermals, compareTops, windCo
 import { fetchSonde, compareProfile, PAYERNE } from './lib/sonde.js';
 import { createSat, SAT_SOURCE } from './lib/sat.js';
 import { newSecret, verifyTotp, otpauthUrl, newRecoveryCodes, hashRecovery, useRecovery, seal, unseal, loadKey } from './lib/totp.js';
+import { encryptFile, publicKeyOk } from './lib/backupcrypt.js';
 import { applyPendingImport, umzugCodeOk, UMZUG_FILE, UMZUG_MAX } from './lib/umzug.js';
 import { hashPassword, verifyPassword, passwordProblem, newToken, tokenHash, newCode, newId, parseCookies, cleanEmail, cleanName, cleanProfile, cleanUserPrefs, cleanPhoto, cleanFeedback, cleanClientError, wingLoading, FEEDBACK_KINDS, NOFLY_REASONS, LICENSES, STYLES } from './lib/auth.js';
 
@@ -2526,7 +2527,9 @@ async function localBackupRotate() {
     if (free < dbSize * 2) { console.warn('Wartung: zu wenig Platz für eine lokale Kopie'); return; }
   }
   for (const f of (await fs.readdir(backupsDir)).filter(f => f.endsWith('.sqlite-journal'))) await fs.rm(path.join(backupsDir, f), { force: true });
-  await backup(db, path.join(backupsDir, `afc-${nowIso().replace(/[:.]/g, '-')}.sqlite`));
+  const f = path.join(backupsDir, `afc-${nowIso().replace(/[:.]/g, '-')}.sqlite`);
+  await backup(db, f);
+  checkBackupCopy(f);   // täglicher Rücksicherungstest
   await diskCheck();
 }
 function healthProblems(now = Date.now()) {
@@ -2538,6 +2541,8 @@ function healthProblems(now = Date.now()) {
   const obsAge = t ? (now - Date.parse(t)) / 3600000 : Infinity;
   if (obsAge > 3) out.push({ id: 'obs', title: 'AFC: Messwerte fehlen', body: `Die letzten Messwerte der Stationen sind ${Number.isFinite(obsAge) ? Math.round(obsAge) + ' Stunden alt' : 'nicht vorhanden'}. Föhn und Wind am Berg werden nicht live geprüft.` });
   if (lbBackup.error) out.push({ id: 'backup', title: 'AFC: Flugbuch-Sicherung fehlgeschlagen', body: `Die Sicherung auf dem Mac hat nicht geklappt (${lbBackup.error}). Bitte im Flugbuch «Sicherungsdatei» antippen und die Datei selbst aufbewahren.` });
+  let bc = null; try { bc = JSON.parse(kvGet('backup-check') || 'null'); } catch {}
+  if (bc && !bc.ok) out.push({ id: 'backupcheck', title: 'AFC: Sicherung fehlerhaft', body: `Die Prüfung der letzten Sicherung (${bc.at?.slice(0, 16).replace('T', ' ')}) hat nicht gepasst${bc.error ? ': ' + String(bc.error).slice(0, 80) : ''}. Bitte Claude Bescheid geben.` });
   if (disk.total && disk.free / disk.total < 0.15) out.push({ id: 'disk', title: 'AFC: Speicher fast voll', body: `Auf dem Server sind nur noch ${Math.round(disk.free / 1e6)} von ${Math.round(disk.total / 1e6)} MB frei. Bitte Claude Bescheid geben, bevor AFC nichts mehr speichern kann.` });
   if (storageProblem.degraded) out.push({ id: 'storage', title: 'AFC: Speicher nicht beschreibbar', body: 'AFC speichert gerade nur vorübergehend. Bitte auf dem Mac «AFC neu starten» doppelklicken.' });
   // Das Kontingent teilt AFC selber über den Tag ein (lib/budget.js). Melden muss es sich nur, wenn Open-Meteo trotzdem sperrt.
@@ -2553,7 +2558,7 @@ async function healthTick(now = Date.now(), hour = null) {
   const probs = healthProblems(now), ids = new Set(probs.map(p => p.id)), day = zurichParts(now).date;
   const msgs = [];
   for (const p of probs) if (!healthAlerted.has(p.id) || healthAlerted.get(p.id) !== day) { msgs.push({ ...p, key: `health:${p.id}:${day}`, tag: 'health-' + p.id, url: '/?tab=profile' }); healthAlerted.set(p.id, day); }
-  for (const id of [...healthAlerted.keys()]) if (!ids.has(id)) { healthAlerted.delete(id); msgs.push({ key: `health:${id}:ok:${now}`, tag: 'health-' + id, title: 'AFC läuft wieder normal', body: { forecast: 'Die Prognose ist wieder aktuell.', obs: 'Die Messwerte kommen wieder.', backup: 'Die Flugbuch-Sicherung klappt wieder.', storage: 'Der Speicher ist wieder in Ordnung.', disk: 'Auf dem Server ist wieder genug Platz.', quota: 'Das Kontingent ist wieder frei.' }[id] || 'Das Problem ist behoben.', url: '/' }); }
+  for (const id of [...healthAlerted.keys()]) if (!ids.has(id)) { healthAlerted.delete(id); msgs.push({ key: `health:${id}:ok:${now}`, tag: 'health-' + id, title: 'AFC läuft wieder normal', body: { forecast: 'Die Prognose ist wieder aktuell.', obs: 'Die Messwerte kommen wieder.', backup: 'Die Flugbuch-Sicherung klappt wieder.', storage: 'Der Speicher ist wieder in Ordnung.', disk: 'Auf dem Server ist wieder genug Platz.', backupcheck: 'Die Sicherung ist wieder in Ordnung.', quota: 'Das Kontingent ist wieder frei.' }[id] || 'Das Problem ist behoben.', url: '/' }); }
   let sent = 0;
   for (const row of subs) for (const m of msgs) { const r = await pushTo(row, m); if (r.ok) sent++; if (r.gone) break; }
   return sent;
@@ -2770,21 +2775,52 @@ function learnedList() {
 // die kleinen Lern-Dateien. Gleiches Format wie der Umzug, also mit «AFC Umzug ins Internet» bzw. PUT /api/umzug
 // wieder einspielbar. Abholen: der Admin im Browser oder der Mac jede Nacht mit dem Sicherungs-Schlüssel.
 const BACKUP_FILES = ['vapid.json', 'geheim.key', 'learn-guard.json', 'backtest-history.json', 'backtest-vergleich.json', 'openmeteo-usage.json'];
+// Öffentlicher Schlüssel für verschlüsselte Sicherungen (PEM, \n als Zeilenumbruch erlaubt, damit er in eine Railway-Variable passt)
+const BACKUP_PUBKEY = (() => { const k = String(process.env.AFC_BACKUP_PUBKEY || '').replace(/\\n/g, '\n').trim(); if (!k) return null; if (!publicKeyOk(k)) { console.warn('AFC_BACKUP_PUBKEY ungültig (RSA ab 3072 Bit nötig), Sicherungen bleiben unverschlüsselt'); return null; } return k; })();
+const tarGz = (dir, out, what) => new Promise((r, j) => execFile('tar', ['-czf', out, '-C', dir, ...what], { timeout: 120000 }, e => (e ? j(e) : r())));
+/** Rücksicherungstest: die frische Kopie öffnen, auf Fehler prüfen und zählen, was drin ist. */
+function checkBackupCopy(file) {
+  const r = { at: nowIso(), ok: false };
+  let c;
+  try {
+    c = new DatabaseSync(file, { readOnly: true });
+    r.check = c.prepare('PRAGMA quick_check').get()?.quick_check;
+    r.users = c.prepare('SELECT COUNT(*) n FROM users').get().n;
+    r.flights = c.prepare("SELECT COUNT(*) n FROM logbook WHERE kind='flight'").get().n;
+    const live = { users: dbGet('SELECT COUNT(*) n FROM users').n, flights: dbGet("SELECT COUNT(*) n FROM logbook WHERE kind='flight'").n };
+    r.ok = r.check === 'ok' && r.users === live.users && r.flights >= live.flights - 2;   // während der Kopie kann ein Flug dazukommen oder wegfallen
+  } catch (e) { r.error = errMsg(e); }
+  finally { try { c?.close(); } catch {} }
+  kvSet('backup-check', JSON.stringify(r));
+  return r;
+}
 async function fullBackupArchive() {
   const dir = path.join(dataDir, `tmp-sicherung-${crypto.randomBytes(4).toString('hex')}`), inner = path.join(dir, 'data');
   await fs.mkdir(inner, { recursive: true });
   try {
     await backup(db, path.join(inner, 'afc.sqlite'));
+    const chk = checkBackupCopy(path.join(inner, 'afc.sqlite'));
+    if (!chk.ok) console.warn('Sicherung: Prüfung der Kopie fehlgeschlagen', JSON.stringify(chk));
     for (const f of BACKUP_FILES) await fs.copyFile(path.join(dataDir, f), path.join(inner, f)).catch(() => {});
-    await new Promise((r, j) => execFile('tar', ['-czf', path.join(dir, 'afc-sicherung.tgz'), '-C', dir, 'data'], { timeout: 120000 }, e => (e ? j(e) : r())));
-    return { file: path.join(dir, 'afc-sicherung.tgz'), dir };
+    const plain = path.join(dir, 'afc-sicherung.tgz');
+    await tarGz(dir, plain, ['data']);
+    if (!BACKUP_PUBKEY) return { file: plain, dir, encrypted: false };
+    // verschlüsselt, aber weiterhin als .tgz verpackt: das Mac-Werkzeug (prüft auf gzip) braucht keine Änderung
+    const box = path.join(dir, 'box');
+    await fs.mkdir(box);
+    await encryptFile(plain, path.join(box, 'afc-sicherung.afcenc'), BACKUP_PUBKEY);
+    await fs.writeFile(path.join(box, 'LIESMICH.txt'), 'Verschlüsselte AFC-Sicherung.\nÖffnen: node tools/sicherung-oeffnen.js <diese-datei.tgz> <privater-schluessel>\nDen privaten Schlüssel hat nur Lars (Passwort-Manager).\n');
+    await fs.rm(plain, { force: true }); await fs.rm(inner, { recursive: true, force: true });
+    const outer = path.join(dir, 'afc-sicherung-verschluesselt.tgz');
+    await tarGz(box, outer, ['afc-sicherung.afcenc', 'LIESMICH.txt']);
+    return { file: outer, dir, encrypted: true };
   } catch (e) { await fs.rm(dir, { recursive: true, force: true }); throw e; }
 }
 async function sendFullBackup(req, res, by) {
   let a;
   try { a = await fullBackupArchive(); } catch (e) { return sendJson(req, res, 500, { error: 'Sicherung fehlgeschlagen: ' + errMsg(e) }); }
   const size = (await fs.stat(a.file)).size, name = `afc-sicherung-${zurichDay()}.tgz`;
-  kvSet('backup-last', JSON.stringify({ at: nowIso(), by, mb: Math.round(size / 104857.6) / 10 }));
+  kvSet('backup-last', JSON.stringify({ at: nowIso(), by, mb: Math.round(size / 104857.6) / 10, encrypted: a.encrypted }));
   res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Length': size, 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store', ...SEC });
   const st = fsc.createReadStream(a.file);
   const done = () => fs.rm(a.dir, { recursive: true, force: true }).catch(() => {});
@@ -2801,7 +2837,8 @@ function backupStatus() {
   let last = null; try { last = JSON.parse(kvGet('backup-last') || 'null'); } catch {}
   let nightly = null;
   try { const f = fsc.readdirSync(backupsDir).filter(x => /^afc-\d{4}-/.test(x) && x.endsWith('.sqlite')).sort().at(-1); if (f) nightly = fsc.statSync(path.join(backupsDir, f)).mtime.toISOString(); } catch {}
-  return { last, mac: kvGet('backup-mac'), hasKey: !!kvGet('backup-key'), keyAt: kvGet('backup-key-at'), nightly, hosted: HOSTED };
+  let check = null; try { check = JSON.parse(kvGet('backup-check') || 'null'); } catch {}
+  return { last, mac: kvGet('backup-mac'), hasKey: !!kvGet('backup-key'), keyAt: kvGet('backup-key-at'), nightly, hosted: HOSTED, encrypted: !!BACKUP_PUBKEY, check };
 }
 /** Was die Gruppe AFC je Startplatz beigebracht hat: Anpassung je Stufe, Rückmeldungen, Piloten, begrenzte Vielflieger. */
 function groupLearned() {
