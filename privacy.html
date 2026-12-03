@@ -10,12 +10,15 @@
 <a class="brand" href="/">AFC · ADVANCED FLIGHT CHECK</a>
 <h1>Datenschutzerklärung</h1>
 <p class="top-links"><a href="/">Zur App</a><a href="/nutzung">Nutzungsbedingungen</a><a href="/privacy">Datenschutz</a><a href="/impressum">Impressum</a><a href="/quellen">Datenquellen</a></p>
+
 <p><em>Entwurf zur anwaltlichen Prüfung · Version 0.9 · Stand 3.
-Dezember 2026</em> <em>Hosting-Angaben nach dem Vorschlag vom 3.12.2026,
-noch nicht von Lars bestätigt.</em> <em>Grundlage: Bundesgesetz über den
-Datenschutz (DSG, in Kraft seit 1.9.2023). AFC wird nur in der Schweiz
-und in Liechtenstein angeboten. Platzhalter in [eckigen Klammern] hängen
-von den Hosting-Entscheiden ab.</em></p>
+Dezember 2026</em> <em>Serverstandort Railway EU West seit 3.12.2026 in
+Betrieb. E-Mail-Dienst und Sicherung in der Schweiz (Infomaniak) noch
+Vorschlag; Verschlüsselung der Mac/iCloud-Sicherung vor dem Launch
+umsetzen.</em> <em>Grundlage: Bundesgesetz über den Datenschutz (DSG, in
+Kraft seit 1.9.2023). AFC wird nur in der Schweiz und in Liechtenstein
+angeboten. Platzhalter in [eckigen Klammern] hängen von den
+Hosting-Entscheiden ab.</em></p>
 <h2 id="wer-verantwortlich-ist">1. Wer verantwortlich ist</h2>
 <p>Verantwortlich für die Bearbeitung deiner Personendaten in AFC
 ist:</p>
@@ -30,29 +33,31 @@ einträgst.</li>
 <li>Wir verkaufen keine Daten, zeigen keine Werbung und nutzen keine
 fremden Analyse- oder Tracking-Dienste.</li>
 <li>Deine Daten liegen auf einem gemieteten Server bei Railway in der
-Region EU West (Niederlande), Sicherungskopien zusätzlich verschlüsselt
-in der Schweiz. Push und App Store laufen über Apple und Google.</li>
+Region EU West (Niederlande), Sicherungskopien liegen verschlüsselt beim
+Betreiber [und in der Schweiz]. Push und App Store laufen über Apple und
+Google.</li>
 <li>Du kannst jederzeit alle deine Daten herunterladen und dein Konto
 mit allen Daten löschen.</li>
 </ul>
 <h2 id="welche-daten-wir-bearbeiten-und-wozu">3. Welche Daten wir
 bearbeiten und wozu</h2>
 <h3 id="konto">3.1 Konto</h3>
-<p>Name, E-Mail-Adresse, Passwort (nur als sicherer Hash mit scrypt
-gespeichert, niemand kann es lesen), Rolle, Datum der Registrierung und
-der letzten Nutzung, Einladungscode, über den du dazugekommen bist. Wenn
-du die freiwillige Zwei-Faktor-Anmeldung einschaltest: den öffentlichen
-Schlüssel deines Passkeys oder den geheimen Schlüssel deiner
-Authenticator-App (verschlüsselt) sowie Ersatzcodes als Hash. Das alles
-läuft auf unserem eigenen Server, ohne SMS und ohne fremden Dienst.
-<em>Zweck:</em> Anmeldung, Schutz deines Kontos, Kontakt bei wichtigen
-Änderungen.</p>
+<p>Name, E-Mail-Adresse und Zeitpunkt ihrer Bestätigung, Passwort (nur
+als sicherer Hash mit scrypt gespeichert, niemand kann es lesen), Rolle,
+Datum der Registrierung und der letzten Nutzung, Einladungscode, über
+den du dazugekommen bist. Wenn du die freiwillige Zwei-Faktor-Anmeldung
+einschaltest: den öffentlichen Schlüssel deines Passkeys oder den
+geheimen Schlüssel deiner Authenticator-App (verschlüsselt) sowie
+Ersatzcodes als Hash. Das alles läuft auf unserem eigenen Server, ohne
+SMS und ohne fremden Dienst. <em>Zweck:</em> Anmeldung, Schutz deines
+Kontos, Kontakt bei wichtigen Änderungen.</p>
 <h3 id="anmeldung-auf-deinem-gerät">3.2 Anmeldung auf deinem Gerät</h3>
 <p>Nach dem Anmelden setzt AFC ein Cookie, das dich 90 Tage angemeldet
 hält. Auf dem Server speichern wir dazu einen Hash des
 Anmeldeschlüssels, Ablaufdatum und den Gerätetyp (Browser-Kennung),
-damit du deine Anmeldungen erkennen und beenden kannst. Weitere Cookies
-gibt es nicht.</p>
+damit du deine Anmeldungen erkennen und beenden kannst. Unter «Meine
+Geräte» siehst du diese Anmeldungen mit Gerätetyp und letzter Nutzung
+und kannst sie einzeln beenden. Weitere Cookies gibt es nicht.</p>
 <h3 id="pilotenprofil-und-flugbuch">3.3 Pilotenprofil und Flugbuch</h3>
 <p>Was du freiwillig einträgst: Ausbildung und Brevet, Erfahrung,
 Ausrüstung, Gewicht, Flugstil, Hausgebiete, Favoriten, eigene Grenzen,
@@ -153,14 +158,14 @@ Folgende Dienstleister bearbeiten Daten in unserem Auftrag:</p>
 <tbody>
 <tr class="odd">
 <td>Railway Corp. (USA)</td>
-<td>Server, Datenbank und erste Sicherung</td>
+<td>Server und Datenbank</td>
 <td>Niederlande (Region EU West); technische Protokolle und Support
 können aus den USA erfolgen</td>
 <td>Auftragsbearbeitungsvertrag (DPA) mit Standardvertragsklauseln der
 EU, für die Schweiz angepasst; Protokolle ohne Personendaten</td>
 </tr>
 <tr class="even">
-<td>Infomaniak Network SA</td>
+<td>[Infomaniak Network SA, noch offen]</td>
 <td>E-Mail-Versand (Bestätigung, Passwort vergessen, Warteliste) und
 verschlüsselte Sicherungskopie</td>
 <td>Schweiz</td>
@@ -233,8 +238,8 @@ löschen wir das Konto nach Vorwarnung per E-Mail</td>
 <td>bis erledigt, höchstens [24 Monate]</td>
 </tr>
 <tr class="even">
-<td>Sicherungskopien (Railway Niederlande, Infomaniak Schweiz, Mac und
-iCloud des Betreibers, alle verschlüsselt)</td>
+<td>Sicherungskopien (Mac und iCloud des Betreibers [, Infomaniak
+Schweiz], verschlüsselt)</td>
 <td>gelöschte Daten verschwinden spätestens nach 90 Tagen aus allen
 Sicherungen</td>
 </tr>
@@ -251,10 +256,11 @@ Sicherungen</td>
 <h2 id="sicherheit">8. Sicherheit</h2>
 <p>Verbindungen sind verschlüsselt (HTTPS). Passwörter speichern wir nur
 als Hash. Der Zugang zur Verwaltung ist auf den Betreiber beschränkt.
-Zwei-Faktor-Anmeldung mit Passkey oder Authenticator-App ist freiwillig
-verfügbar. Sicherungskopien sind verschlüsselt. Sollte es trotzdem zu
-einer Verletzung der Datensicherheit mit hohem Risiko für dich kommen,
-melden wir das dem Eidgenössischen Datenschutz- und
+Zwei-Faktor-Anmeldung mit Authenticator-App [und Passkey] ist freiwillig
+verfügbar; der Schlüssel dafür ist verschlüsselt gespeichert,
+Notfall-Codes nur als Hash. Sicherungskopien sind verschlüsselt. Sollte
+es trotzdem zu einer Verletzung der Datensicherheit mit hohem Risiko für
+dich kommen, melden wir das dem Eidgenössischen Datenschutz- und
 Öffentlichkeitsbeauftragten (EDÖB) und informieren dich.</p>
 <h2 id="deine-rechte">9. Deine Rechte</h2>
 <p>Du hast das Recht auf Auskunft über deine Daten, auf Berichtigung
