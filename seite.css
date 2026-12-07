@@ -29,3 +29,15 @@ h2{margin-top:0}
 .page p,.page li{margin:0 0 10px}
 .page ul{padding-left:20px}
 .top-links{display:flex;gap:16px;flex-wrap:wrap;font-size:15px;margin:0 0 4px}
+/* Startseite mit Warteliste (12.22) */
+.start .feats p{margin:0 0 10px}.start .feats p:last-child{margin:0}
+.wl{display:grid;gap:12px}
+.wl label{display:grid;gap:4px;font-size:15px;color:var(--muted)}
+.wl input[type=email],.wl input[type=text],.wl select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:46px;width:100%}
+.wl .chk{display:flex;gap:10px;align-items:center;color:var(--ink)}
+.wl .chk input{width:20px;height:20px}
+.wl button{font:600 17px/1 inherit;color:#fff;background:var(--accent);border:0;border-radius:24px;min-height:48px;cursor:pointer}
+.wl .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.err{color:var(--no);margin:0 0 10px}
+@media (prefers-color-scheme:dark){.wl button{color:#0d1410}}
+.start .card h2{margin-top:0}.wl button{font-family:inherit}

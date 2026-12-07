@@ -23,6 +23,7 @@ import { cloudField, cloudPoints } from './lib/clouds.js';
 import { openMeteoUsage, initOpenMeteoUsage, addOpenMeteoUsage, openMeteoBlocked } from './lib/http.js';
 import { makePlan, everyMs, stretchFactor, needUntilReset, isDue, dayEnd } from './lib/budget.js';
 import { createUpdater } from './lib/updater.js';
+import { cleanEntry, parseForm, startHtml, founderLeft } from './lib/warteliste.js';
 import { cleanFlight, cleanGear, cleanSettings, cleanBackup, flightsCsv, siteFeedbackByLevel, cleanPilotSnap, voterLevel } from './lib/logbook.js';
 import { loadVapid, sendPush, cleanSubscription } from './lib/webpush.js';
 import { buildNotices, cleanPrefs, groupNotice } from './lib/notify.js';
@@ -171,6 +172,8 @@ CREATE TABLE IF NOT EXISTS posts (id INTEGER PRIMARY KEY, uid TEXT NOT NULL, at 
 CREATE INDEX IF NOT EXISTS idx_posts_at ON posts(at);
 CREATE TABLE IF NOT EXISTS post_likes (post_id INTEGER NOT NULL, uid TEXT NOT NULL, PRIMARY KEY(post_id, uid));
 CREATE TABLE IF NOT EXISTS user_days (uid TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(uid, day));
+CREATE TABLE IF NOT EXISTS waitlist (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, area TEXT, ref TEXT, school INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS wl_codes (uid TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS usage_ev (uid TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, secs INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(uid, day, kind, key));
 CREATE INDEX IF NOT EXISTS idx_sessions_uid ON sessions(uid);
 CREATE INDEX IF NOT EXISTS idx_feedback_at ON feedback(at);`);
@@ -1707,6 +1710,13 @@ async function accountRoute(req, res, p, u) {
   }
 
   // Persönlicher Einladungslink: jeder Pilot kann bis zu 5 Kollegen einladen (zählt, wer wen gebracht hat)
+  // Eigener Warteliste-Link für Tester (12.22): zählt, wie viele Piloten jemand auf die Warteliste gebracht hat
+  if (p === '/api/me/warteliste' && req.method === 'GET') {
+    let c = dbGet('SELECT code FROM wl_codes WHERE uid=?', [me.id])?.code;
+    for (let i = 0; !c && i < 5; i++) { const k = crypto.randomBytes(6).toString('base64url').replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 6); if (k.length >= 5 && !dbGet('SELECT 1 x FROM wl_codes WHERE code=?', [k])) { dbRun('INSERT INTO wl_codes(uid,code) VALUES(?,?)', [me.id, k]); c = k; } }
+    const brought = c ? dbGet('SELECT COUNT(*) n FROM waitlist WHERE ref=?', [c]).n : 0;
+    return sendJson(req, res, 200, { ok: true, code: c, path: '/start?von=' + c, brought, total: dbGet('SELECT COUNT(*) n FROM waitlist').n });
+  }
   if (p === '/api/me/invite' && (req.method === 'GET' || req.method === 'POST')) {
     let r = dbGet("SELECT * FROM invites WHERE kind='ref' AND uid=? AND expires>? AND uses<max_uses ORDER BY created DESC LIMIT 1", [me.id, nowIso()]);
     if (!r && req.method === 'POST') {
@@ -1728,6 +1738,18 @@ async function accountRoute(req, res, p, u) {
       dbRun('UPDATE users SET totp=NULL, totp_step=-1, totp_pending=NULL, recovery=NULL WHERE id=?', [r2[1]]);
       dbRun('DELETE FROM sessions WHERE uid=?', [r2[1]]);
       return sendJson(req, res, 200, { ok: true });
+    }
+    if (p === '/api/admin/warteliste' && req.method === 'GET') {
+      const names = Object.fromEntries(dbAll('SELECT w.code, u.name FROM wl_codes w JOIN users u ON u.id=w.uid').map(x => [x.code, x.name]));
+      const list = dbAll('SELECT id, email, name, area, ref, school, at FROM waitlist ORDER BY id').map((x, i) => ({ place: i + 1, email: x.email, name: x.name, area: x.area, via: x.ref ? names[x.ref] || x.ref : null, school: !!x.school, at: x.at }));
+      if (u.searchParams.get('csv')) {
+        const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const csv = '﻿Platz;E-Mail;Vorname;Gebiet;Über;Schule;Datum\n' + list.map(x => [x.place, x.email, x.name, x.area, x.via, x.school ? 'ja' : '', x.at.slice(0, 10)].map(q).join(';')).join('\n');
+        res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="AFC-Warteliste-${nowIso().slice(0, 10)}.csv"`, 'Cache-Control': 'no-store', ...SEC });
+        return res.end(csv);
+      }
+      const by = {}; for (const x of list) if (x.via) by[x.via] = (by[x.via] || 0) + 1;
+      return sendJson(req, res, 200, { ok: true, list: list.slice().reverse(), total: list.length, founderLeft: founderLeft(list.length), schools: list.filter(x => x.school).length, byTester: Object.entries(by).sort((a, b) => b[1] - a[1]) });
     }
     if (p === '/api/admin/overview' && req.method === 'GET') {
       const users = dbAll('SELECT * FROM users ORDER BY created').map(x => ({ ...publicUser(x), twofa: has2fa(x), lastSeen: x.last_seen, profile: cleanProfile(JSON.parse(x.profile || '{}')), stats: userStats(x.id), push: dbGet('SELECT COUNT(*) n FROM push_subs WHERE uid=?', [x.id]).n, feedback: dbGet('SELECT COUNT(*) n FROM feedback WHERE uid=?', [x.id]).n }));
@@ -1896,6 +1918,27 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/genau') return sendJson(req, res, 200, { ok: true, ...d });
       const b = Buffer.from(accuracyHtml(d, { version: SERVER_VERSION }));
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=600', 'Content-Security-Policy': CSP, ...SEC });
+      return res.end(b);
+    }
+    // Startseite mit Warteliste (12.22): öffentlich, ohne Anmeldung, ohne JavaScript (lib/warteliste.js)
+    if (p === '/start' && (req.method === 'GET' || req.method === 'POST')) {
+      if (limited(req, req.method === 'POST' ? 'wl-post' : 'wl', req.method === 'POST' ? 6 : 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen, bitte eine Minute warten' });
+      const areas = AREAS.map(a => ({ id: a.id, name: a.name })), count = () => dbGet('SELECT COUNT(*) n FROM waitlist').n;
+      let o = { count: count(), areas, von: u.searchParams.get('von'), version: SERVER_VERSION };
+      if (req.method === 'POST') {
+        let raw = ''; for await (const c of req) { raw += c; if (raw.length > 4096) break; }
+        const r = cleanEntry(parseForm(raw), new Set([...areas.map(a => a.id), 'andere']));
+        if (r.bot) o = { ...o, done: { place: count() + 1, founder: false } };
+        else if (r.error) o = { ...o, msg: r.error };
+        else {
+          const e = r.entry;
+          dbRun('INSERT OR IGNORE INTO waitlist(email,name,area,ref,school,at) VALUES(?,?,?,?,?,?)', [e.email, e.name, e.area, e.ref, e.school ? 1 : 0, nowIso()]);
+          const place = dbGet('SELECT COUNT(*) n FROM waitlist WHERE id<=(SELECT id FROM waitlist WHERE email=?)', [e.email]).n;
+          o = { ...o, done: { place, founder: founderLeft(place - 1) > 0 } };
+        }
+      }
+      const b = Buffer.from(startHtml(o));
+      res.writeHead(o.msg ? 400 : 200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...SEC });
       return res.end(b);
     }
     if (p === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end('ok'); }

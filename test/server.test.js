@@ -524,3 +524,18 @@ test('Bezahlte Version: nicht-kommerzielle Quellen aus, Quellenseite öffentlich
     assert.doesNotMatch((await fetch(s.base + '/')).headers.get('content-security-policy') || '', /kk7/);
   } finally { await s.stop(); }
 });
+
+test('Startseite mit Warteliste: öffentlich, Eintrag, doppelt = gleicher Platz, ungültig = 400', async () => {
+  const s = await boot('good', 18795);
+  try {
+    const g = await fetch(s.base + '/start?von=abc123'); assert.equal(g.status, 200); const h = await g.text();
+    assert.match(h, /Auf die Warteliste/); assert.match(h, /value="abc123"/);
+    const post = body => fetch(s.base + '/start', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+    const a = await post('email=eins%40test.ch&name=Eins&von=abc123'); assert.equal(a.status, 200); assert.match(await a.text(), /Platz <b>1<\/b>.*Gründerplatz/s);
+    const b = await post('email=zwei%40test.ch'); assert.match(await b.text(), /Platz <b>2<\/b>/);
+    const c = await post('email=EINS%40test.ch'); assert.match(await c.text(), /Platz <b>1<\/b>/);
+    const d = await post('email=kaputt'); assert.equal(d.status, 400); assert.match(await d.text(), /gültige E-Mail/);
+    const e = await post('email=bot%40test.ch&website=x'); assert.equal(e.status, 200);
+    assert.match(await (await fetch(s.base + '/start')).text(), /Noch <b>298<\/b> frei/, 'Bot zählt nicht');
+  } finally { await s.stop(); }
+});

@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '12.21.3';
+const APP_VER = '12.22';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -4734,7 +4734,7 @@ document.addEventListener('click', async e => {
     case 'bakkeydel': if (await ask({ title: 'Mac-Sicherung beenden?', text: 'Der Mac kann danach nichts mehr abholen, bis du einen neuen Schlüssel erstellst.', ok: 'Beenden', danger: true })) { try { await jsonPost('/api/admin/backup/key', undefined, 'DELETE'); await openAdmin('bak'); } catch (e) { toast(errTxt(e)); } } break;
     case 'admusedays': ADM.useDays = Number(b.dataset.v); ADM.use = null; dlg('#siteDlg', adminHtml()); admUseLoad(); break;
     case 'admuseme': ADM.useMe = b.checked; ADM.use = null; dlg('#siteDlg', adminHtml()); admUseLoad(); break;
-    case 'admtab': ADM.tab = b.dataset.v; if (ADM.tab === 'use' && !ADM.use) admUseLoad(); dlg('#siteDlg', adminHtml()); $('#siteDlg .adm-tabs [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); break;
+    case 'admtab': ADM.tab = b.dataset.v; if (ADM.tab === 'use' && !ADM.use) admUseLoad(); if (ADM.tab === 'wl' && !ADM.wl) admWlLoad(); dlg('#siteDlg', adminHtml()); $('#siteDlg .adm-tabs [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); break;
     case 'admreset': try { const j = await jsonPost('/api/admin/invite', { kind: 'reset', uid: id }); inviteShow(j.code, 'reset'); } catch (err) { toast(errTxt(err)); } break;
     case 'admdel': {
       if (!(await ask({ title: `${b.dataset.v} entfernen?`, text: 'Konto, Flugbuch, Profil und Rückmeldungen werden gelöscht (vorher legt AFC eine Sicherung an).', ok: 'Entfernen', danger: true }))) break;
@@ -4885,6 +4885,8 @@ document.addEventListener('click', async e => {
     case 'quickrate': quickRate(id); break;
     case 'flownno': store.set('flownAsk', todayKey()); noflyForm([...S.fav][0]); rerender(); break;
     case 'flownskip': store.set('flownAsk', todayKey()); rerender(); break;
+    case 'wlshare': wlShare(); break;
+    case 'admwl': ADM.wl = null; admWlLoad(); break;
     case 'fbskip': store.set('fbSkip', [...store.get('fbSkip', []), id].slice(-50)); rerender(); break;
     case 'lbcsv': lbExport('csv'); break;
     case 'lbjson': lbExport('json'); break;
@@ -5117,7 +5119,7 @@ function gateHtml(mode, o) {
   const name = `<label class="fld"><span>Vor- und Nachname</span><input type="text" name="name" autocomplete="name" required minlength="2" maxlength="60"></label>`;
   const T = {
     login: ['Anmelden', 'Willkommen zurück. Melde dich mit deiner E-Mail und deinem Passwort an.', `${email}${pw('password', 'current-password')}`, 'Anmelden',
-      '<p class="fine">Passwort vergessen? Schreib Lars kurz, er schickt dir einen Link für ein neues Passwort.</p>'],
+      '<p class="fine">Passwort vergessen? Schreib Lars kurz, er schickt dir einen Link für ein neues Passwort.</p><p class="fine">Noch kein Konto? AFC ist in der Testphase. <a href="/start">Auf die Warteliste</a></p>'],
     register: ['Willkommen bei AFC', `${esc(o?.name || 'Lars')} hat dich zur Testphase eingeladen. Erstelle dein Konto, das dauert eine Minute.`, `${name}${email}${pw('password', 'new-password', 'Passwort (mindestens 8 Zeichen)')}
       <label class="chk gate-chk"><input type="checkbox" name="privacy" required><span>Ich habe die <a href="/privacy" target="_blank" rel="noopener">Datenschutzerklärung</a> gelesen. Deine Daten liegen auf dem AFC-Server und werden nie verkauft.</span></label>`, 'Konto erstellen',
       '<p class="fine">Schon ein Konto? <button type="button" class="linkbtn" data-act="gate" data-v="login">Hier anmelden</button></p>'],
@@ -7452,7 +7454,20 @@ function refCard() {
   const d = REF.data, i = d?.invite;
   return `<div class="panel ref-card"><h3>Kollegen einladen</h3>
     <p class="fine" style="margin:0 0 8px">Je mehr Piloten testen, desto schneller ist AFC genau. Dein persönlicher Link gilt für ${i ? i.max - i.uses + ' weitere' : 'bis zu 5'} Kollegen.${d?.brought ? ` Du hast schon ${d.brought} gebracht, danke!` : ''}</p>
-    <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="button" data-act="refshare">Link teilen</button></div></div>`;
+    <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn sec" type="button" data-act="refshare">Link teilen</button><button class="btn sec" type="button" data-act="wlshare">Warteliste teilen</button></div>
+    <p class="fine" style="margin:8px 0 0">Die Warteliste ist für alle, die erst zum Launch im Frühling dazukommen. Die ersten 300 bekommen einen Gründerplatz.${WL.data?.brought ? ` Über deinen Link schon ${WL.data.brought} eingetragen.` : ''}</p></div>`;
+}
+/** Eigener Warteliste-Link (12.22): /start?von=CODE, zählt, wen jemand gebracht hat. */
+const WL = { data: null };
+async function wlShare() {
+  try {
+    const j = WL.data = await rawFetch('/api/me/warteliste').then(r => (r.ok ? r.json() : Promise.reject(new Error('Fehler ' + r.status))));
+    const url = location.origin + j.path;
+    const text = `Hoi! Ich teste AFC, eine App, die für jeden Startplatz zeigt, ob sich ein Flug lohnt und warum. Im Frühling kommt sie in den App Store. Trag dich auf die Warteliste ein, die ersten 300 bekommen einen Gründerplatz: ${url}`;
+    if (navigator.share) await navigator.share({ title: 'AFC Warteliste', text }).catch(() => {});
+    else { await navigator.clipboard.writeText(text); toast('Link kopiert. Jetzt in WhatsApp einfügen.'); }
+    if (S.tab === 'profile') render();
+  } catch (err) { toast(errTxt(err)); }
 }
 async function refShare() {
   try {
@@ -7511,7 +7526,7 @@ const agoTxt = t => (t ? ageTxt(ageMin(t)) || 'gerade eben' : '–');
 function adminHtml() {
   const d = ADM.data, t = ADM.tab;
   if (!d) return '<div class="dlg-in"><div class="warm"><div class="spinner"></div>Lade …</div></div>';
-  const tabs = [['users', `Piloten ${d.users.length}`], ['use', 'Nutzung'], ['fb', `Meldungen ${d.feedback.filter(x => !x.done).length}`], ['types', 'Typen'], ['learn', 'Gelernt'], ['inv', 'Einladen'], ['bak', 'Sicherung'], ['err', `Fehler ${d.errors.length}`]];
+  const tabs = [['users', `Piloten ${d.users.length}`], ['use', 'Nutzung'], ['fb', `Meldungen ${d.feedback.filter(x => !x.done).length}`], ['types', 'Typen'], ['learn', 'Gelernt'], ['inv', 'Einladen'], ['wl', 'Warteliste'], ['bak', 'Sicherung'], ['err', `Fehler ${d.errors.length}`]];
   let body = '';
   const us = d.usage, byUse = d.users.slice().sort((a, b) => (b.days14 ?? 0) - (a.days14 ?? 0) || String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')));
   if (t === 'users') body = `${us ? `<h3 class="adm-h" style="margin-top:0">Wer nutzt AFC?</h3><div class="pcard-stats" style="margin-bottom:6px"><div><b>${us.today}</b><span>heute</span></div><div><b>${us.week}</b><span>letzte 7 Tage</span></div><div><b>${us.month}</b><span>letzte 30 Tage</span></div><div><b>${us.posts7}</b><span>Beiträge in 7 Tagen</span></div></div>
@@ -7572,10 +7587,26 @@ function adminHtml() {
       ${live(i) ? `<span class="adm-act"><button class="linkbtn" type="button" data-act="invshow" data-id="${esc(i.code)}" data-v="${esc(i.kind)}">Link zeigen</button><button class="linkbtn" type="button" data-act="invdel" data-id="${esc(i.code)}">${i.kind === 'group' ? 'Beenden' : 'Löschen'}</button></span>` : ''}</div>`).join('')}</div>`;
   }
   if (t === 'use') body = admUseHtml();
+  if (t === 'wl') body = admWlHtml();
   if (t === 'err') body = d.errors.length ? `<button class="btn sec" type="button" data-act="admerrclear">Liste leeren</button><div class="adm-fb">${d.errors.map(e => `<div class="adm-f"><div class="adm-f-h"><b>${esc(e.msg)}</b><small>${e.n}× · ${esc(e.who)} · ${esc(whenTxt(e.at))}</small></div><small class="fine">${esc([e.src && e.src + ':' + e.line, e.page && 'Ansicht ' + (TAB_NAMES[e.page] || e.page), e.ver && 'Version ' + e.ver].filter(Boolean).join(' · '))}</small>${e.stack ? `<pre class="adm-stack">${esc(e.stack)}</pre>` : ''}</div>`).join('')}</div>` : '<p>Keine App-Fehler gemeldet.</p>';
   return `<div class="dlg-in"><div class="dlg-h"><h2 id="siteDlgT">Testphase</h2><button class="x-btn" type="button" data-act="closesite" aria-label="Schliessen">×</button></div>
     <div class="seg seg-sm adm-tabs" role="tablist">${tabs.map(([k, n]) => `<button type="button" data-act="admtab" data-v="${k}" aria-pressed="${t === k}">${n}</button>`).join('')}</div>
     ${body}</div>`;
+}
+/* ---- Admin: Warteliste (12.22) */
+async function admWlLoad() {
+  try { ADM.wl = await rawFetch('/api/admin/warteliste').then(r => (r.ok ? r.json() : Promise.reject(new Error('Fehler ' + r.status)))); }
+  catch (e) { ADM.wl = { error: errTxt(e) }; }
+  if (isOpen($('#siteDlg')) && S.panel === 'admin' && ADM.tab === 'wl') dlg('#siteDlg', adminHtml());
+}
+function admWlHtml() {
+  const w = ADM.wl;
+  if (!w) return '<div class="warm"><div class="spinner"></div>Lade …</div>';
+  if (w.error) return `<p>${esc(w.error)}</p>`;
+  return `<p>Öffentliche Startseite: <a href="/start" target="_blank" rel="noopener">${esc(location.host)}/start</a>. <b>${w.total}</b> eingetragen, davon ${w.schools} Fluglehrer oder Flugschüler. Noch ${w.founderLeft} Gründerplätze frei.</p>
+    ${w.byTester.length ? `<p class="fine">Gebracht von: ${w.byTester.map(([n, c]) => `${esc(n)} ${c}`).join(', ')}</p>` : ''}
+    <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><a class="btn sec" href="/api/admin/warteliste?csv=1" download>Als Tabelle herunterladen</a><button class="btn sec" type="button" data-act="admwl">Neu laden</button></div>
+    <div class="adm-inv">${w.list.slice(0, 100).map(x => `<div class="adm-i"><b>${x.place}. ${esc(x.name || x.email)}</b><small>${esc([x.name ? x.email : '', x.area, x.via && 'über ' + x.via, x.school && 'Schule', whenTxt(x.at)].filter(Boolean).join(' · '))}</small></div>`).join('') || '<p>Noch niemand. Teile den Link oder lass die Tester «Warteliste teilen» nutzen.</p>'}</div>`;
 }
 /* ---- Admin: Nutzung (welche Reiter und Funktionen wie oft und wie lange) */
 const USE_TABS = { ...TAB_NAMES, group: 'Gruppe' };
