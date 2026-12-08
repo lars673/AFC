@@ -282,3 +282,15 @@ test('Persönlich: Erfahrungsgrenze zählt den windigsten guten Flug des Tages',
   const p = learnPersonal({ flights: fl, level: 'normal', now: NOW });
   assert.equal(p.lv.windSoft, 20);
 });
+
+test('Persönlich: Startfenster «Startbereit» nur, wenn auch das Fenster der eigenen Stufe startbereit ist', async () => {
+  const { pickWindow } = await import('../lib/scoring.js');
+  // Stufe: Spitze 82, danach 70/70 -> Fenster 76. Persönlich: Folgestunden je 79 -> wäre 80
+  const hrs = [{ score: 82, baseScore: 82 }, { score: 79, baseScore: 70 }, { score: 79, baseScore: 70 }];
+  const w = pickWindow(hrs);
+  assert.equal(w.score, 79); assert.equal(w.personalCap, 76);
+  // ohne Persönliches unverändert
+  assert.equal(pickWindow(hrs.map(h => ({ score: h.score }))).score, 80);
+  // eigene Stufe auch startbereit -> bleibt
+  assert.equal(pickWindow([{ score: 86, baseScore: 84 }, { score: 84, baseScore: 82 }, { score: 84, baseScore: 82 }]).score, 85);
+});
