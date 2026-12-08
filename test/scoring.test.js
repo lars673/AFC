@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessHour, LEVELS, pickWindow, frontRiskSeries, foehnFromAloft, windProfile, gustAtLaunch, regionVerdict, decisionFor } from '../lib/scoring.js';
+import { assessHour, offSeasonWeight, LEVELS, pickWindow, frontRiskSeries, foehnFromAloft, windProfile, gustAtLaunch, regionVerdict, decisionFor } from '../lib/scoring.js';
 import { regionalFromObs, localForHour } from '../lib/regional.js';
 import { dewPoint } from '../lib/plan.js';
 
@@ -215,10 +215,65 @@ test('Abendliche Abkühlung ist kein Frontsignal', () => {
   assert.ok(s.every(x => x.level === 'ok'), s.map(x => x.level).join(','));
 });
 
-test('Ruhiger Herbsttag mit mässiger Thermik: ruhiger Abgleiter, nicht «Starten»', () => {
+test('Ruhiger Tag mit mässiger Thermik: im Sommer «Prüfen», im Spätherbst ein sehr guter Tag', () => {
   // echte Werte Kuonisbergli 30.10.2026, 12 Uhr: kaum Wind, Sonne 500 W/m², trockene Luft
-  const r = assessHour({ ...site, alt: 1700, aspects: [90] }, good({ ms: Date.UTC(2026, 9, 30, 11), speed: 4, gust: 11, dir: 81, cloudBase: 2700, cloudCover: 0, cloudCoverLow: 0, sun: 500, cape: 0 }));
-  assert.ok(r.score < 80 && r.score >= 65, 'Score ' + r.score);
+  const w = { speed: 4, gust: 11, dir: 81, cloudBase: 2700, cloudCover: 0, cloudCoverLow: 0, sun: 500, cape: 0 };
+  const k = { ...site, alt: 1700, aspects: [90] };
+  // Lars, 8.12.2026: ausserhalb der Thermiksaison zieht fehlende Thermik nicht herunter, Thermik gibt Bonus
+  const autumn = assessHour(k, good({ ...w, ms: Date.UTC(2026, 9, 30, 11) }));
+  assert.ok(autumn.score >= 85, 'Herbst ' + autumn.score);
+  assert.ok(autumn.winterBonus);
+  // gleiche Werte im Sommer: ruhiger Abgleiter, nicht «Starten» (wie bisher)
+  const summer = assessHour(k, good({ ...w, ms: Date.UTC(2026, 6, 15, 10) }));
+  assert.ok(summer.score < 80 && summer.score >= 65, 'Sommer ' + summer.score);
+  assert.ok(!summer.winterBonus);
+});
+
+test('Thermiksaison nach der Mittagssonne: Winter 1, Sommer 0, dazwischen fliessend', () => {
+  const at = (m, d) => offSeasonWeight(Date.UTC(2026, m - 1, d, 11), 46.7);
+  assert.equal(at(12, 8), 1);
+  assert.equal(at(1, 20), 1);
+  assert.equal(at(6, 21), 0);
+  assert.equal(at(8, 15), 0);
+  assert.ok(at(3, 5) > 0 && at(3, 5) < 1, 'März ' + at(3, 5));
+  assert.ok(at(10, 10) > 0 && at(10, 10) < 1, 'Oktober ' + at(10, 10));
+  assert.equal(offSeasonWeight(null), 0);
+});
+
+test('Winter: ruhiger Tag ohne Thermik wird «Starten», Thermik gibt nur Bonus', () => {
+  const dec = Date.UTC(2026, 11, 8, 11);
+  const stable = { top: 1550, inversion: 1500, wstar: 0.2 };
+  const calm = { ms: dec, speed: 4, gust: 7, sun: 300, cloudCover: 10, thermik: stable };
+  const r = assessHour(site, good(calm));
+  assert.equal(r.hard.length, 0);
+  assert.ok(r.score >= 80, 'ruhiger Wintertag ' + r.score);
+  assert.ok(r.reasons.some(x => /Winter/.test(x)));
+  assert.ok(!r.reasons.some(x => /eher Abgleiter/.test(x)));
+  // dieselbe Lage im Sommer bleibt beim Abgleiter-Deckel
+  assert.ok(assessHour(site, good({ ...calm, ms: noon })).score <= 76);
+  // Thermik im Winter macht aus einem sehr guten einen noch besseren Tag, nie einen schlechteren
+  const warm = assessHour(site, good({ ...calm, sun: 520, thermik: { top: 2700, inversion: null, wstar: 1.4 } }));
+  assert.ok(warm.score > r.score, `${warm.score} gegen ${r.score}`);
+});
+
+test('Winter-Bonus nur an ruhigen Wetterlagen und bei ruhiger Luft', () => {
+  const dec = Date.UTC(2026, 11, 8, 11);
+  const stable = { top: 1550, inversion: 1500, wstar: 0.2 };
+  const calm = { ms: dec, speed: 4, gust: 7, sun: 300, cloudCover: 10, thermik: stable };
+  const summerLike = w => assessHour(site, good({ ...calm, ...w, ms: noon })).score;
+  const cases = [
+    { front: { level: 'warn', why: ['Druckfall'] } },
+    { foehn: 'warn' },
+    { local: { foehn: 'warn' } },
+    { bise: { level: 'warn', weak: true, why: ['Bisedruck'] }, biseExposure: 'half' },
+    { later: { precip: 0.6, cape: 0, hour: 15 } },
+    { speed: 14, gust: 26, dir: 120 }
+  ];
+  for (const c of cases) {
+    const r = assessHour(site, good({ ...calm, ...c }));
+    assert.ok(!r.winterBonus, JSON.stringify(c));
+    assert.ok(r.score <= Math.max(76, summerLike(c)), JSON.stringify(c) + ' ' + r.score);
+  }
 });
 
 test('Kurz erklärt: fünf Punkte, Gefahren rot', async () => {
