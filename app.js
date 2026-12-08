@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '12.25';
+const APP_VER = '12.26';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -642,7 +642,7 @@ function locateNear() {
 function levelLine() {
   const pl = window.AFCPilot?.pilotLevel(store.get('pilot', {}));
   const src = !pl ? 'Profil noch nicht ausgefüllt' : pl.level === S.level ? 'aus deinem Profil' : 'von Hand gewählt';
-  return `<div class="level"><span class="lbl">Erfahrung</span><b>${LEVEL_INFO[S.level][0]}</b><span class="lbl">${src}</span><button type="button" class="linkbtn" data-act="tab" data-tab="profile">${pl ? 'ändern' : 'Profil ausfüllen'}</button></div>`;
+  return `<div class="level"><span class="lbl">Erfahrung</span><b>${LEVEL_INFO[S.level][0]}</b><span class="lbl">${src}</span>${S.plan?.personal ? '<span class="pers-chip" title="AFC rechnet mit deinen persönlichen Grenzen aus deinen Flügen">für dich angepasst</span>' : ''}<button type="button" class="linkbtn" data-act="tab" data-tab="profile">${pl ? 'ändern' : 'Profil ausfüllen'}</button></div>`;
 }
 const CONF_WORD = { gut: 'sicher', mittel: 'eher unsicher', unsicher: 'unsicher' };
 /** Wie sicher die Prognose für den gewählten Tag ist, mit Gründen (Vorlauf, ICON gegen ECMWF). */
@@ -1371,6 +1371,7 @@ function renderProfile() {
     ${testPanel()}
     <h2 class="prof-h">Mein Fliegen</h2>
     ${pilotPanel()}
+    ${ME.user ? `<div class="panel" id="persPanel">${persHtml()}</div>` : ''}
     <div class="panel"><h3>Favoriten</h3>
       ${favs.length ? favs.map(s => `<div class="srow" style="padding-left:0;padding-right:0"><button type="button" class="srow-main" data-act="site" data-id="${esc(s.id)}"><span class="srow-name">${esc(s.name)}</span><span class="srow-sub">${s.alt} m · ${esc(aspectText(s))}</span></button>${starBtn(s.id)}</div>`).join('') : '<p class="fine" style="margin:0">Noch keine Favoriten. Tippe in der Startplatz-Ansicht auf den Stern.</p>'}</div>
     <h2 class="prof-h">App</h2>
@@ -1397,6 +1398,7 @@ function renderProfile() {
     </details>
     <p class="fine">AFC ${esc(S.plan?.version || APP_VER)} · ${S.plan?.siteCount ?? ''} Startplätze (DHV-Geländedatenbank) · Prognose: MeteoSchweiz, DWD, ECMWF über Open-Meteo · Messwerte: MeteoSchweiz · Karte: swisstopo. Keine Gewähr. Der Startentscheid liegt immer bei der Pilotin oder beim Piloten. <a href="/genau" target="_blank" rel="noopener">So genau war AFC</a> · <a href="/quellen" target="_blank" rel="noopener">Alle Datenquellen</a></p>`;
   el.querySelector('.prof-tech')?.addEventListener('toggle', e => { S.techOpen = e.target.open; });
+  if (ME.user && (!PERS.data || PERS.level !== S.level) && !PERS.req) persLoad().then(() => { const x = $('#persPanel'); if (x) x.innerHTML = persHtml(); }).catch(() => {});
   if (isAdminMe() && !ADM.data && !ADM.req) ADM.req = adminLoad().then(() => { if (S.tab === 'profile') renderProfile(); }).catch(() => {}).finally(() => { ADM.req = null; });
 }
 
@@ -2115,6 +2117,38 @@ function savePilot(form) {
   if (pl && pl.level !== S.level) { S.level = pl.level; store.set('level', S.level); S.detail.clear(); loadPlan(); }
   toast(pl ? `Gespeichert: Stufe «${LEVEL_INFO[pl.level][0]}»` : 'Gespeichert');
   render();
+}
+
+/* ---- Persönlicher Score (lib/personal.js, /api/me/personal): was AFC aus deinen Flügen gelernt hat */
+const PERS = { data: null, level: null, req: null };
+async function persLoad() {
+  PERS.req ??= (async () => {
+    const r = await fetch(`/api/me/personal?level=${S.level}`, { cache: 'no-cache' });
+    if (!r.ok) throw new Error('Profil nicht erreichbar');
+    PERS.data = await r.json(); PERS.level = S.level;
+    return PERS.data;
+  })().finally(() => { PERS.req = null; });
+  return PERS.req;
+}
+function persHtml() {
+  const d = PERS.data;
+  const head = '<h3>Dein persönlicher Score</h3>';
+  if (!d) return `${head}<p class="fine" style="margin:0">Wird geladen …</p>`;
+  if (!d.ok) return `${head}<p class="fine" style="margin:0">Nicht verfügbar.</p>`;
+  const sw = `<div class="seg" role="group" aria-label="Persönlicher Score" style="margin:8px 0 4px">${[[true, 'Für mich rechnen'], [false, 'Nur nach Stufe']].map(([v, t]) => `<button type="button" data-act="persset" data-v="${v ? 1 : 0}" aria-pressed="${d.on === v}">${t}</button>`).join('')}</div>`;
+  const cnt = `<div class="kv pers-kv"><div><b>${d.n.flights}</b><span>Flüge im Flugbuch</span></div><div><b>${d.n.wx}</b><span>davon mit Wetter zur Startzeit</span></div><div><b>${d.n.rated}</b><span>mit Sternen oder Urteil</span></div><div><b>${d.sites}</b><span>Startplätze geflogen</span></div></div>`;
+  const km = k => (/gustEx/.test(k) ? ' km/h über dem Mittelwind' : ' km/h');
+  const ch = d.changes.length ? `<ul class="pers-list">${d.changes.map(c => `<li class="pers-${c.dir}"><b>${esc(c.label)} ${c.to}${km(c.k)}</b><span class="fine">statt ${c.from} nach Stufe «${esc(LEVEL_INFO[d.level][0])}», weil ${esc(c.why)}</span></li>`).join('')}</ul>` : '';
+  const st = d.style ? `<div class="pers-style">${d.style.text.map(x => `<div><span>${esc(x.t)}</span><i style="--w:${Math.round(x.share * 100)}%"></i><b>${Math.round(x.share * 100)} %</b></div>`).join('')}</div>
+    <p class="fine" style="margin:4px 0 0">${d.pref.calm > 0 ? 'Du fliegst meist Abgleiter: ruhige Luft zählt für dich mehr (nur an ruhigen Wetterlagen, höchstens «Startbereit»).' : d.pref.calm < 0 ? 'Du fliegst meist Thermik: ruhige Luft ohne Thermik zählt für dich etwas weniger.' : 'Dein Flugstil ist gemischt: AFC wertet Thermik und ruhige Luft wie für alle.'}${d.pref.soar > 0 ? ' Hangwind zum Soaren zählt für dich mehr.' : ''}</p>` : '';
+  const cl = d.climb ? `<p class="fine" style="margin:6px 0 0">Thermik: in deinen ${d.climb.n} Flügen mit IGC-Thermiken bist du bis ${d.climb.exp.toFixed(1)} m/s gestiegen (zweitbester Flug). Ist deutlich kräftigere Thermik angesagt, sagt AFC es dir.</p>` : '';
+  const paused = d.paused ? `<p class="pers-note">${esc(d.paused)}.</p>` : '';
+  const next = d.next?.length ? `<ul class="fine pers-next">${d.next.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  const body = !d.on ? '<p class="fine" style="margin:0">Ausgeschaltet: AFC rechnet nur nach deiner Stufe.</p>'
+    : d.active ? `<p style="margin:0 0 6px">AFC rechnet mit deinen eigenen Grenzen. Bei jedem Startplatz steht unter «Warum dieser Score», was für dich anders ist.</p>${ch}${st}${cl}`
+      : `<p style="margin:0 0 6px">AFC kennt dich noch zu wenig, um den Score anzupassen. Es rechnet nach deiner Stufe «${esc(LEVEL_INFO[d.level][0])}».</p>${st}${cl}`;
+  return `${head}${sw}${cnt}${paused}${body}${next}
+    <details class="pers-safe"><summary>Was nie angepasst wird</summary><p class="fine">Front, Gewitter, Föhn, Bise, Regen, Nebel, Wolke am Start und Rückenwind bleiben für alle gleich. Lockerer wird es nur nach vielen guten Flügen an mehreren Tagen, nie über «Erfahren» hinaus, nie für Schüler und nicht, wenn du länger als 6 Wochen nicht geflogen bist. An Startplätzen, wo du noch nie warst, zählt Gelockertes nur halb. «Startbereit» zeigt AFC nur, wenn es auch nach deiner Stufe allein startbereit wäre: Persönliches hebt sonst höchstens bis 79 («Prüfen»), weil Prognosen den Wind manchmal unterschätzen. Deine eigenen Grenzen im Profil sind harte Grenzen. Gelernt wird aus dem Wetter, das AFC zur Startzeit gerechnet hat, für ältere Flüge aus dem Prognose-Archiv.</p></details>`;
 }
 
 /** Vergleich AFC-Score mit der eigenen Bewertung: lag AFC richtig? */
@@ -2886,12 +2920,15 @@ function renderSite(fresh = false) {
       ${webcamHtml(s)}
     </div>`;
   // Nur das Nötigste zuerst (Lars, 15.11.2026): Ring, Entscheid, eine Zeile, die wichtigsten Zahlen; Gründe und Details in Falten
-  const whyList = hr?.why?.length ? [...hr.why, P()?.pilotHint({ ...store.get('pilot', {}), maxWind: ME.profile?.maxWind, maxGust: ME.profile?.maxGust }, hr)].filter(Boolean).map((f, i) => [f, i]).sort((a, b) => (WHY_ORDER[a[0].lvl] ?? 3) - (WHY_ORDER[b[0].lvl] ?? 3) || a[1] - b[1]).map(([f]) => f) : [];
+  // Persönlicher Score (lib/personal.js): Sätze «Für dich: …» als eigener Punkt oben in «Warum dieser Score»
+  const persWhy = (hr?.reasons || []).filter(x => x.startsWith('Für dich: ')).map(x => ({ k: 'Für dich', lvl: /ohne Abzug|kleinem Abzug|noch kein K\.-o\.|zählt mehr/.test(x) ? 'ok' : 'warn', t: x.slice(10, 11).toUpperCase() + x.slice(11) }));
+  const persHard = (hr?.hard || []).filter(x => /persönlichen Grenze/.test(x)).map(x => ({ k: 'Für dich', lvl: 'danger', t: x.replace(/^K\.-o\.: /, '') }));
+  const whyList = hr?.why?.length ? [...persHard, ...persWhy, ...hr.why, (h => (h && d.personal ? { ...h, t: h.t.replace(/\((vorsichtige|normale|erfahrene) Grenzen\)/, '(deine persönlichen Grenzen)') } : h))(P()?.pilotHint({ ...store.get('pilot', {}), maxWind: ME.profile?.maxWind, maxGust: ME.profile?.maxGust }, hr))].filter(Boolean).map((f, i) => [f, i]).sort((a, b) => (WHY_ORDER[a[0].lvl] ?? 3) - (WHY_ORDER[b[0].lvl] ?? 3) || a[1] - b[1]).map(([f]) => f) : [];
   const worst = whyList.find(f => f.lvl !== 'ok'), nWarn = whyList.filter(f => f.lvl !== 'ok').length;
   const headLine = hr ? (hr.cap != null ? `Gedeckelt auf ${hr.cap}: ${worst ? esc(worst.k) : 'K.-o.-Kriterium'}` : worst ? `Beachten: ${esc(worst.k)}${nWarn > 1 ? ` und ${nWarn - 1} weitere${nWarn > 2 ? '' : 's'}` : ''}` : 'Alles im grünen Bereich') : '';
   const detailHtml = hr ? `
     <div class="hr-detail">
-      <div class="hr-head">${ringHtml(hr.score, ringFrom)}<div><h3>${hr.h}–${hr.h + 1} Uhr: ${DECISION[c]}</h3><p class="fine hr-line${worst ? ' warn' : ''}" style="margin:0">${headLine}</p></div></div>
+      <div class="hr-head">${ringHtml(hr.score, ringFrom)}<div><h3>${hr.h}–${hr.h + 1} Uhr: ${DECISION[c]}</h3><p class="fine hr-line${worst ? ' warn' : ''}" style="margin:0">${headLine}</p>${persLine(d, hr)}</div></div>
       <div class="kv-mini">
         <span><b><span data-cu="k:speed">${hr.speed ?? '–'}</span> ${arrow(hr.dir)}</b><small>Wind ${dirLabel(hr.dir)}</small></span>
         <span><b data-cu="k:gust">${hr.gust ?? '–'}</b><small>Böen</small></span>
@@ -2904,7 +2941,7 @@ function renderSite(fresh = false) {
     </div>` : `<div class="empty">Für diesen Tag gibt es keine Bewertung.</div>${actionsHtml}`;
   const whyHtml = whyList.length ? `<ul class="why">${whyList.map(f => `<li class="why-${f.lvl}"><span class="why-i" aria-label="${f.lvl === 'ok' ? 'in Ordnung' : f.lvl === 'warn' ? 'beachten' : 'nicht fliegbar'}">${f.lvl === 'ok' ? '✓' : f.lvl === 'warn' ? '!' : '✕'}</span><b>${esc(f.k)}</b><span>${esc(f.t)}</span></li>`).join('')}</ul>` : '';
   const reasonsFold = hr ? fold('reasons', 'Warum dieser Score', hr.hard.length ? `${hr.hard.length} K.-o.-${hr.hard.length === 1 ? 'Kriterium' : 'Kriterien'}` : nWarn ? `${nWarn} ${nWarn === 1 ? 'Punkt' : 'Punkte'} beachten` : `${whyList.length || 'alle'} Punkte geprüft, alles gut`,
-    `${whyHtml}${hr.hard.length ? `<ul class="ko">${hr.hard.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${hr.reasons.length ? `<ul class="rs">${hr.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`) : '';
+    `${whyHtml}${hr.hard.length ? `<ul class="ko">${hr.hard.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${hr.reasons.filter(x => !x.startsWith('Für dich: ')).length ? `<ul class="rs">${hr.reasons.filter(x => !x.startsWith('Für dich: ')).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`) : '';
   const windFold = hr ? fold('windkv', 'Wind und Wolken', `${hr.speed ?? '–'} km/h aus ${dirLabel(hr.dir)}, Böen ${hr.gust ?? '–'}${hr.sky ? ', ' + SKY_T[hr.sky].toLowerCase() : ''}`, `<div class="kv">
         <div class="kv-wind"><b>${hr.speed ?? '–'} ${arrow(hr.dir)}</b><span>Wind km/h aus ${dirLabel(hr.dir)} (${hr.dir ?? '–'}°)</span>${sockHtml(hr.speed, hr.gust)}</div>
         <div><b>${hr.gust ?? '–'}</b><span>Böen km/h</span></div>
@@ -2956,6 +2993,12 @@ function renderSite(fresh = false) {
   if (hr && day?.date) { fillIch(s, day.date, hr.h, hr); fillEns(s, day.date, hr.h, hrs.map(h => h.h)); }
   fillCam(s);
   if (fresh) liveLoad();
+}
+/** Persönlicher Score: «Für dich 76, nach Stufe 68» (tippen öffnet die Erklärung im Profil). */
+function persLine(d, hr) {
+  if (!d?.personal || !hr) return '';
+  const diff = num(hr.base) && hr.base !== hr.score;
+  return `<p class="pers-line"><button type="button" class="pers-chip" data-act="persinfo">für dich angepasst</button>${diff ? `<span class="fine"> nach Stufe allein wären es ${hr.base}${d.personal.newSite ? ', hier noch nie gestartet' : ''}</span>` : `<span class="fine"> gleich wie nach Stufe allein${d.personal.newSite ? ', hier noch nie gestartet' : ''}</span>`}</p>`;
 }
 function reportForm(id) {
   const s = siteById(id);
@@ -4840,6 +4883,12 @@ document.addEventListener('click', async e => {
     case 'hour': S.hour = Number(b.dataset.h); if (S.detailData) renderSite(); break;
     case 'level': if (S.level !== b.dataset.v) { S.level = b.dataset.v; store.set('level', S.level); store.set('levelManual', true); S.detail.clear(); render(); loadPlan(); } break;
     case 'theme': S.theme = b.dataset.v; store.set('theme', S.theme); render(); break;
+    case 'persset': {
+      const on = b.dataset.v === '1';
+      fetch('/api/me/personal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) }).then(r => { if (!r.ok) throw new Error(); if (PERS.data) PERS.data.on = on; S.detail.clear(); loadPlan(); const x = $('#persPanel'); if (x) x.innerHTML = persHtml(); toast(on ? 'AFC rechnet wieder für dich persönlich' : 'AFC rechnet jetzt nur nach deiner Stufe'); }).catch(() => toast('Hat nicht geklappt, bitte nochmals versuchen'));
+      break;
+    }
+    case 'persinfo': closeDlg($('#siteDlg')); setTab('profile'); setTimeout(() => $('#persPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250); break;
     case 'sun': {
       // Umschalten zwischen Sonnenmodus und der vorherigen Darstellung
       if (S.theme === 'sun') S.theme = store.get('themeBeforeSun', 'auto');

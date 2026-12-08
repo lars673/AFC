@@ -27,6 +27,8 @@ import { existsSync } from 'node:fs';
 import { omTimeToMs, zurichParts, haversineKm, isNum } from '../lib/util.js';
 
 import * as WN from '../lib/wn.js';
+import { personalLevel, learnPersonal } from '../lib/personal.js';
+import { LEVELS } from '../lib/scoring.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HIST = (process.env.AFC_HISTORY_URL || 'https://historical-forecast-api.open-meteo.com').replace(/\/$/, '');
 const SMN = (process.env.AFC_SMN_URL || 'https://data.geo.admin.ch').replace(/\/$/, '');
@@ -40,6 +42,32 @@ const to = arg('to') ? Date.parse(arg('to')) : today.getTime() - DAY;
 const from = arg('from') ? Date.parse(arg('from')) : to - (Number(arg('days') || 45) - 1) * DAY;
 if (!(to >= from)) { console.error('Zeitraum ungültig'); process.exit(1); }
 const ymd = ms => new Date(ms).toISOString().slice(0, 10);
+
+/* ---------------------------------------------------------------- Stufe oder persönliches Profil
+ *   --stufe careful|normal|expert
+ *   --persoenlich max      das lockerste persönliche Profil, das AFC je erlaubt (Grenzen «Erfahren», Flugstil-Bonus voll,
+ *                          alle Startplätze bekannt): zeigt, ob Personalisierung gefährliche Tage freigeben kann
+ *   --persoenlich datei.json  Ergebnis von learnPersonal (z.B. aus /api/me/personal)
+ */
+const LV = await (async () => {
+  const pa = arg('persoenlich');
+  if (!pa) return LEVELS[arg('stufe')] ? arg('stufe') : 'normal';
+  if (pa === 'max' || pa === 'max-abgleiter' || pa === 'max-soaring') {
+    const base = LEVELS[arg('stufe')] ? arg('stufe') : 'normal';
+    const p = learnPersonal({ flights: [], level: base });
+    const E = LEVELS.expert, ex = base === 'expert' ? 4 : 0;
+    p.lv = { windSoft: E.windSoft + ex, windStrong: E.windStrong + ex, windHard: E.windHard, gustHard: E.gustHard, gustExSoft: E.gustExSoft, gustExStrong: E.gustExStrong };
+    p.changes = Object.keys(p.lv).filter(k => p.lv[k] !== p.base[k]).map(k => ({ k, from: p.base[k], to: p.lv[k], why: 'Rückblick-Test: lockerstes Profil' }));
+    p.pref = { calm: pa === 'max-soaring' ? 0 : 15, soar: pa === 'max-abgleiter' ? 0 : 10 };
+    p.style = { thermal: 0, soar: pa === 'max-soaring' ? 1 : 0, glide: pa === 'max-soaring' ? 0 : 1 };
+    p.active = true;
+    p.sites = Object.fromEntries(JSON.parse(await fs.readFile(path.join(ROOT, 'lib', 'sites.json'), 'utf8')).sites.map(x => [x.id, 1]));
+    p.key = 'max-' + pa + '-' + base;
+    return personalLevel(p);
+  }
+  return personalLevel(JSON.parse(await fs.readFile(pa, 'utf8')));
+})();
+const LV_NAME = typeof LV === 'object' ? `persönlich (${arg('persoenlich')}, Basis ${LV.base})` : { careful: 'Vorsichtig', normal: 'Normal', expert: 'Erfahren' }[LV];
 
 /* ---------------------------------------------------------------- Prognose-Archiv */
 const SURFACE = ['wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'temperature_2m', 'relative_humidity_2m', 'pressure_msl', 'cloud_cover', 'cloud_cover_low', 'precipitation', 'shortwave_radiation', 'cape'];
@@ -271,7 +299,7 @@ for (let d = from; d <= to; d += DAY) {
     pressureLearn: full ? pressureLearn(own.reg, d) : null, modelLearn: full ? modelLearn(own.mod, d) : null,
     wn: process.argv.includes('--wn') ? (lat, lon, dir) => WN.at(ROOT, lat, lon, dir) : null });
   if (!model.ok) continue;
-  const plan = model.planPayload('normal');
+  const plan = model.planPayload(LV);
   const di = plan.dates.indexOf(date);
   if (di < 0) continue;
   const hrs = [];
@@ -297,7 +325,7 @@ for (let d = from; d <= to; d += DAY) {
     // Was hat AFC zu diesem Urteil gebracht? Gründe zur besten Stunde des besten Startplatzes
     let ko = '', reasons = '', fc = {};
     if (bestObj) {
-      const hr = model.siteDetail(bestObj.siteId, 'normal')?.days[di]?.hours.find(h => h.h === bestObj.best.peak);
+      const hr = model.siteDetail(bestObj.siteId, LV)?.days[di]?.hours.find(h => h.h === bestObj.best.peak);
       if (hr) {
         ko = hr.hard.map(x => x.replace(/^K\.-o\.: /, '')).join(', ');
         reasons = hr.reasons.slice(0, 3).join(', ');
@@ -384,7 +412,7 @@ function biseReport() {
 }
 
 const report = [
-  `AFC Rückblick-Test ${ymd(from)} bis ${ymd(to)} (Erfahrungsstufe Normal, bestes Startfenster 10–16 Uhr je Gebiet)`,
+  `AFC Rückblick-Test ${ymd(from)} bis ${ymd(to)} (Erfahrungsstufe ${LV_NAME}, bestes Startfenster 10–16 Uhr je Gebiet)`,
   '',
   `Bewertete Gebietstage: ${n}`,
   `  passt:       ${cnt('passt')} (${pct(cnt('passt'))})`,
@@ -433,7 +461,7 @@ function mountainReport() {
   ];
 }
 console.log('\n' + report);
-const stamp = `${ymd(from)}-bis-${ymd(to)}`;   // je Zeitraum eine Datei, damit Frühling und Winter sich nicht überschreiben
+const stamp = `${ymd(from)}-bis-${ymd(to)}${typeof LV === 'object' ? '-persoenlich-' + String(arg('persoenlich')).replace(/[^\w-]/g, '').slice(0, 20) + '-' + LV.base : LV !== 'normal' ? '-' + LV : ''}`;   // je Zeitraum eine Datei, damit Frühling und Winter sich nicht überschreiben
 await fs.mkdir(OUT, { recursive: true });
 await fs.writeFile(path.join(OUT, `backtest-${stamp}.txt`), report + '\n');
 const head = Object.keys(rows[0] || { date: 0 });
@@ -453,7 +481,8 @@ const summary = {
   datei: `backtest-${stamp}.txt`
 };
 // Vergleichslauf (ohne Lernen) für die Selbstprüfung des Servers: nicht in den Verlauf, Zwischenspeicher behalten
-if (process.argv.includes('--vergleich')) {
+if (process.argv.includes('--vergleich') || typeof LV === 'object' || LV !== 'normal') {
+  if (typeof LV === 'object' || LV !== 'normal') { console.log('(Lauf mit anderer Stufe: nicht im Verlauf gespeichert)'); process.exit(0); }
   await fs.writeFile(path.join(OUT, 'backtest-vergleich.json'), JSON.stringify({ ...summary, ohneLernen: process.argv.includes('--ohne-lernen') }, null, 1));
   process.exit(0);
 }

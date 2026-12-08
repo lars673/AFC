@@ -45,6 +45,8 @@ import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
 import { accuracyData, accuracyHtml } from './lib/genau.js';
 import { askMyAfc, myafcError, findSite, toolOverview, toolSite, toolRegion, toolStations, toolProfile, toolSites, MYAFC_MODEL, MYAFC_DAILY } from './lib/myafc.js';
 import { testProgress, testBreakdown } from './lib/testphase.js';
+import { learnPersonal, personalLevel, PERS, KEY_TEXT, STYLE_TEXT } from './lib/personal.js';
+import { needsWx, wxKey, wxFromSitePred, planWxCalls, fetchFlightWx } from './lib/flugwetter.js';
 import { cleanUsage, usageSummary, USAGE_KEEP_DAYS } from './lib/usage.js';
 import { fetchMsForecast, patchSeries } from './lib/msfc.js';
 import { buildMsRaw, compareSources as msCompareRows, SOURCE as MSD_SOURCE } from './lib/msmodel.js';
@@ -161,7 +163,8 @@ CREATE TABLE IF NOT EXISTS ich_pred (code TEXT, target TEXT, lead REAL, wind REA
 CREATE TABLE IF NOT EXISTS site_pred (site_id TEXT NOT NULL, target TEXT NOT NULL, lead REAL, wind REAL, gust REAL, dir REAL, PRIMARY KEY(site_id, target));
 CREATE TABLE IF NOT EXISTS nc_cmp (code TEXT NOT NULL, target TEXT NOT NULL, lead INTEGER NOT NULL, made TEXT, fw REAL, fg REAL, fd REAL, ow REAL, og REAL, od REAL, nw REAL, ng REAL, nd REAL, PRIMARY KEY(code, target, lead));
 CREATE TABLE IF NOT EXISTS ms_cmp (code TEXT NOT NULL, target TEXT NOT NULL, lc INTEGER NOT NULL, src TEXT NOT NULL, lead REAL, wind REAL, gust REAL, dir REAL, temp REAL, PRIMARY KEY(code, target, lc, src));
-CREATE TABLE IF NOT EXISTS ogn_spot (date TEXT, hour INTEGER, cell TEXT, lat REAL, lon REAL, climb REAL, top REAL, n INTEGER, PRIMARY KEY(date, hour, cell));`);
+CREATE TABLE IF NOT EXISTS ogn_spot (date TEXT, hour INTEGER, cell TEXT, lat REAL, lon REAL, climb REAL, top REAL, n INTEGER, PRIMARY KEY(date, hour, cell));
+CREATE TABLE IF NOT EXISTS flight_wx (uid TEXT NOT NULL, fid TEXT NOT NULL, k TEXT NOT NULL, data TEXT, at TEXT, PRIMARY KEY(uid, fid));`);
 if (!dbAll('PRAGMA table_info(site_fc)').some(c => c.name === 'wstar')) db.exec('ALTER TABLE site_fc ADD COLUMN wstar REAL');
 // Prognose vom Morgen (Vorlauf mindestens 6 h) neben der jüngsten: zum Vergleich mit der Analyse
 if (!dbAll('PRAGMA table_info(ich_fc)').some(c => c.name === 'early_top')) db.exec('ALTER TABLE ich_fc ADD COLUMN early_top REAL');
@@ -752,7 +755,7 @@ async function myafcRoute(req, res) {
   if (!myafcLeft(uid)) return sendJson(req, res, 429, { error: `Heute sind alle ${MYAFC_DAILY()} Fragen gebraucht. Morgen geht es weiter.` });
   const model = currentModel();
   if (!model?.ok) return sendJson(req, res, 503, { error: 'Die Prognose lädt noch. Gleich nochmals versuchen.' });
-  const lvl = prefs.level || 'normal', plan = model.planPayload(lvl);
+  const lvl = levelFor(uid, prefs.level || 'normal'), plan = model.planPayload(lvl);
   plan.region = model.regionPayload();
   const run = (name, input) => {
     if (name === 'uebersicht') return toolOverview(plan);
@@ -1176,7 +1179,7 @@ function packJson(obj) {
 }
 
 function planResponse(levelId) {
-  const key = 'plan:' + levelId;
+  const key = 'plan:' + (typeof levelId === 'object' ? levelId.id : levelId);
   let p = state.payloads.get(key);
   if (p) return p;
   const model = currentModel();
@@ -1192,7 +1195,7 @@ function planResponse(levelId) {
   return p;
 }
 function siteResponse(id, levelId) {
-  const key = `site:${id}:${levelId}`;
+  const key = `site:${id}:${typeof levelId === 'object' ? levelId.id : levelId}`;
   let p = state.payloads.get(key);
   if (p) return p;
   const model = currentModel();
@@ -1459,6 +1462,92 @@ function feedbackRecords() {
   const nofly = dbAll("SELECT uid, at, data FROM feedback WHERE kind='nofly'").map(r => { const d = JSON.parse(r.data); return { kind: 'nofly', uid: r.uid, siteId: d.site, date: r.at.slice(0, 10), reason: d.reason, afcScore: d.score, pilot: snap(r.uid) }; });
   return [...flightsWithPilot(), ...nofly];
 }
+/* ------------------------------------------------------------------ Persönlicher Score (lib/personal.js) */
+// Wetter zu alten Flügen nachholen (lib/flugwetter.js): zuerst was AFC damals gerechnet hat (site_pred), sonst das
+// Prognose-Archiv. Ein Abruf je Startplatz und 14 Tage, höchstens 30 je Lauf, nur wenn das Open-Meteo-Kontingent reicht.
+const SITE_BY_ID = Object.fromEntries(RANKED.map(s => [s.id, s]));
+const flightWx = { at: null, running: false, last: null };
+async function collectFlightWx(maxCalls = 30) {
+  if (flightWx.running) return flightWx.last;
+  flightWx.running = true;
+  try {
+    const today = zurichDay();
+    const have = new Map(dbAll('SELECT uid, fid, k FROM flight_wx').map(r => [r.uid + '/' + r.fid, r.k]));
+    const todo = [];
+    for (const r of dbAll("SELECT uid, data FROM logbook WHERE kind='flight'")) {
+      const f = JSON.parse(r.data);
+      const hk = new Map([[f.id, have.get(r.uid + '/' + f.id)]]);
+      if (needsWx(f, SITE_BY_ID, hk, today)) todo.push({ uid: r.uid, f, site: SITE_BY_ID[f.siteId] });
+    }
+    const put = (uid, f, wx) => dbRun('INSERT INTO flight_wx(uid,fid,k,data,at) VALUES(?,?,?,?,?) ON CONFLICT(uid,fid) DO UPDATE SET k=excluded.k, data=excluded.data, at=excluded.at', [uid, f.id, wxKey(f), wx ? JSON.stringify(wx) : null, nowIso()]);
+    const sp = db.prepare('SELECT wind, gust, dir FROM site_pred WHERE site_id=? AND target=?');
+    let own = 0;
+    const rest = [];
+    for (const j of todo) { const wx = wxFromSitePred(j.f, (sid, t) => sp.get(sid, t)); if (wx) { put(j.uid, j.f, wx); own++; } else rest.push(j); }
+    let res = { wx: new Map(), calls: 0, errors: [] };
+    if (rest.length && !openMeteoBlocked() && process.env.AFC_FLIGHT_WX !== '0') {
+      res = await fetchFlightWx(planWxCalls(rest), { hist: HIST_URL(), maxCalls, pause: Number(process.env.AFC_FLIGHT_WX_PAUSE_MS ?? 1200), getJson: async url => (await httpGet(url, { accept: 'application/json', timeoutMs: 30000, retries: 1 })).json() });
+      // Was das Archiv nicht hat (Lücke, zu alt), als «ohne Wetter» merken, damit es nicht jedes Mal neu abgefragt wird
+      const tried = new Set(planWxCalls(rest).slice(0, res.calls).flatMap(c => c.jobs.map(j => j.f.id)));
+      for (const j of rest) if (res.wx.has(j.f.id)) put(j.uid, j.f, res.wx.get(j.f.id)); else if (tried.has(j.f.id) && !res.errors.length) put(j.uid, j.f, null);
+    }
+    flightWx.last = { at: nowIso(), todo: todo.length, own, archiv: res.wx.size, calls: res.calls, errors: res.errors.slice(0, 3) };
+    if (own || res.wx.size) { personalMemo.clear(); invalidate(); }
+    if (todo.length) console.log(`Flugwetter: ${todo.length} Flüge ohne Wetter, ${own} aus AFC, ${res.wx.size} aus dem Archiv (${res.calls} Abrufe)${res.errors.length ? ', Fehler: ' + res.errors[0] : ''}`);
+    return flightWx.last;
+  } finally { flightWx.running = false; }
+}
+let flightWxT = null;
+function collectFlightWxSoon() { clearTimeout(flightWxT); flightWxT = setTimeout(() => collectFlightWx().catch(e => console.warn('Flugwetter', errMsg(e))), 60000); flightWxT.unref?.(); }
+
+/** Flüge eines Piloten mit dem nachgeholten Wetter (wx), nur wenn Datum, Startplatz und Startzeit noch stimmen. */
+function flightsWithWx(uid) {
+  const wx = new Map(dbAll('SELECT fid, k, data FROM flight_wx WHERE uid=?', [uid]).map(r => [r.fid, r]));
+  return dbAll("SELECT data FROM logbook WHERE uid=? AND kind='flight'", [uid]).map(r => {
+    const f = JSON.parse(r.data), w = wx.get(f.id);
+    if (w?.data && w.k === wxKey(f)) f.wx = JSON.parse(w.data);
+    return f;
+  });
+}
+/** Persönliches Profil eines Piloten für eine Stufe (zwischengespeichert, bis sich Flugbuch, Profil oder der Tag ändern). */
+const personalMemo = new Map();
+function personalFor(uid, level) {
+  if (!uid) return null;
+  const u = dbGet('SELECT profile, prefs FROM users WHERE id=?', [uid]);
+  if (!u) return null;
+  const prefs = cleanUserPrefs(JSON.parse(u.prefs || '{}'));
+  const st = dbGet("SELECT MAX(updated) m, COUNT(*) n FROM logbook WHERE uid=? AND kind='flight'", [uid]);
+  const wst = dbGet('SELECT MAX(at) m, COUNT(*) n FROM flight_wx WHERE uid=?', [uid]);
+  const nf = dbGet("SELECT COUNT(*) n, MAX(at) m FROM feedback WHERE uid=? AND kind='nofly'", [uid]);
+  const stamp = [level, st.m, st.n, wst.m, wst.n, nf.n, nf.m, u.profile, u.prefs, zurichDay()].join('|');
+  const hit = personalMemo.get(uid + '|' + level);
+  if (hit?.stamp === stamp) return hit.r;
+  const nofly = dbAll("SELECT at, data FROM feedback WHERE kind='nofly' AND uid=?", [uid]).map(r => ({ date: r.at.slice(0, 10), reason: JSON.parse(r.data).reason }));
+  const p = learnPersonal({ flights: flightsWithWx(uid), nofly, profile: cleanProfile(JSON.parse(u.profile || '{}')), pilot: prefs.pilot || {}, level, now: Date.now() });
+  const r = { on: prefs.personal !== false, p };
+  personalMemo.set(uid + '|' + level, { stamp, r });
+  if (personalMemo.size > 500) personalMemo.delete(personalMemo.keys().next().value);
+  return r;
+}
+/** Stufe für die Bewertung: persönlich, wenn eingeschaltet und AFC genug weiss, sonst die Stufe. */
+function levelFor(uid, level) {
+  const r = personalFor(uid, level);
+  return r?.on && r.p.active ? personalLevel(r.p) : level;
+}
+/** Für die App: was AFC über dich gelernt hat, in Sätzen. */
+function personalPayload(uid, level) {
+  const r = personalFor(uid, level);
+  if (!r) return { ok: false };
+  const p = r.p;
+  return {
+    ok: true, on: r.on, active: p.active, level: p.level, paused: p.paused, sinceLast: p.sinceLast, n: p.n,
+    changes: p.changes.map(c => ({ ...c, label: KEY_TEXT[c.k] })), base: p.base, lv: p.lv,
+    style: p.style ? { ...p.style, text: Object.entries(STYLE_TEXT).map(([k, t]) => ({ k, t, share: p.style[k] })).sort((a, b) => b.share - a.share) } : null,
+    pref: p.pref, climb: p.climb, sites: Object.keys(p.sites).length, next: p.next, min: { wx: PERS.minWx, days: PERS.minStrongDays },
+    wx: flightWx.last ? { at: flightWx.last.at } : null
+  };
+}
+
 /** Testphase nach Pilotentyp: je Flugstil und Stufe Piloten, Flüge, Urteile, Gründe fürs Nicht-Starten, Rückmeldungen. */
 function pilotGroups(users) {
   const LV = { careful: 'Vorsichtig', normal: 'Normal', expert: 'Erfahren' };
@@ -1858,6 +1947,17 @@ async function accountRoute(req, res, p, u) {
     if (b.profile) dbRun('UPDATE users SET profile=? WHERE id=?', [JSON.stringify(cleanProfile(b.profile, areaIdSet)), me.id]);
     if (b.prefs) dbRun('UPDATE users SET prefs=? WHERE id=?', [JSON.stringify(cleanUserPrefs({ ...JSON.parse(me.prefs || '{}'), ...b.prefs })), me.id]);
     return sendJson(req, res, 200, meResponse(dbGet('SELECT * FROM users WHERE id=?', [me.id])));
+  }
+  // Persönlicher Score: was AFC gelernt hat, und ein/aus (lib/personal.js)
+  if (p === '/api/me/personal' && req.method === 'GET') {
+    const lvl = LEVELS[u.searchParams.get('level')] ? u.searchParams.get('level') : (cleanUserPrefs(JSON.parse(me.prefs || '{}')).level || DEFAULT_LEVEL);
+    return sendJson(req, res, 200, personalPayload(me.id, lvl));
+  }
+  if (p === '/api/me/personal' && req.method === 'POST') {
+    const b = await body(1024);
+    dbRun('UPDATE users SET prefs=? WHERE id=?', [JSON.stringify(cleanUserPrefs({ ...JSON.parse(me.prefs || '{}'), personal: b.on !== false })), me.id]);
+    personalMemo.clear(); invalidate();
+    return sendJson(req, res, 200, { ok: true, on: b.on !== false });
   }
   if (p === '/api/me/photo' && (req.method === 'PUT' || req.method === 'DELETE')) {
     if (req.method === 'DELETE') { dbRun('DELETE FROM photos WHERE uid=?', [me.id]); dbRun('UPDATE users SET photo_at=NULL WHERE id=?', [me.id]); }
@@ -2276,7 +2376,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && p === '/api/plan') {
         const level = validLevel(u);
         if (!level) return sendJson(req, res, 400, { error: 'level muss careful, normal oder expert sein' });
-        const pk = planResponse(level);
+        const pk = planResponse(levelFor(uidOf(req), level));
         if (!pk) return sendJson(req, res, 202, { warming: true, message: 'Daten werden gerade geladen', sources: ingest });
         return sendPacked(req, res, pk);
       }
@@ -2285,7 +2385,7 @@ const server = http.createServer(async (req, res) => {
         const level = validLevel(u);
         if (!level) return sendJson(req, res, 400, { error: 'level ungültig' });
         if (!SITE_IDS.has(m[1])) return sendJson(req, res, 404, { error: 'Startplatz unbekannt' });
-        const pk = siteResponse(m[1], level);
+        const pk = siteResponse(m[1], levelFor(uidOf(req), level));
         if (!pk) return sendJson(req, res, 202, { warming: true });
         return sendPacked(req, res, pk);
       }
@@ -2594,7 +2694,7 @@ const server = http.createServer(async (req, res) => {
             if (b.settings && !has.has('settings/main')) put('settings', 'main', b.settings);
             db.exec('COMMIT');
           } catch (e) { db.exec('ROLLBACK'); throw e; }
-          backupLogbookSoon();
+          backupLogbookSoon(); collectFlightWxSoon();
           return sendJson(req, res, 200, { ok: true, ...n });
         }
         const lm = p.match(/^\/api\/logbook\/(flight|gear|settings)\/([\w-]{1,40})$/);
@@ -2609,6 +2709,7 @@ const server = http.createServer(async (req, res) => {
           if (!item) return sendJson(req, res, 400, { error: kind === 'flight' ? 'Datum fehlt' : 'Art der Ausrüstung fehlt' });
           dbRun('INSERT INTO logbook(uid,kind,id,data,updated) VALUES(?,?,?,?,?) ON CONFLICT(uid,kind,id) DO UPDATE SET data=excluded.data, updated=excluded.updated', [uid, kind, kind === 'settings' ? 'main' : lid, JSON.stringify(item), nowIso()]);
           backupLogbookSoon();
+          if (kind === 'flight') collectFlightWxSoon();
           return sendJson(req, res, 200, { ok: true, item });
         }
         return sendJson(req, res, 405, { error: 'Methode nicht erlaubt' });
@@ -2777,7 +2878,8 @@ async function pushTick(phase = pushPhase()) {
   const testLeft = tp && !tp.done ? tp.left : null;
   for (const row of subs) {
     const prefs = cleanPrefs(JSON.parse(row.prefs));
-    const plan = plans[prefs.level] ||= model.planPayload(prefs.level);
+    const lvP = row.uid ? levelFor(row.uid, prefs.level) : prefs.level;
+    const plan = plans[typeof lvP === 'object' ? lvP.id : lvP] ||= model.planPayload(lvP);
     const lb = lbs[row.uid] ||= logbookData(row.uid);   // Ausrüstung und Flüge des Piloten, dem das Gerät gehört
     const noflyToday = phase === 'evening' && !!dbGet("SELECT 1 x FROM feedback WHERE kind='nofly' AND uid=? AND at>=?", [row.uid, plan?.dates?.[0] || '9999']);
     for (const n of buildNotices({ phase, plan, prefs, gear: lb.gear, flights: lb.flights, testLeft, noflyToday })) {
@@ -2835,9 +2937,10 @@ async function watchTick(now = Date.now(), hourOverride = null) {
   const subs = PUSH_ON ? dbAll('SELECT * FROM push_subs') : [];
   let sent = 0;
   for (const w of rows) {
-    const detail = model.siteDetail(w.site_id, w.level);
+    const lvW = w.uid ? levelFor(w.uid, w.level || DEFAULT_LEVEL) : w.level;
+    const detail = model.siteDetail(w.site_id, lvW);
     if (!detail) continue;
-    const { state, alerts } = watchCheck(detail, w.level, JSON.parse(w.state || '{}'), h, now);
+    const { state, alerts } = watchCheck(detail, lvW, JSON.parse(w.state || '{}'), h, now);
     dbRun('UPDATE watch SET state=? WHERE site_id=? AND uid=?', [JSON.stringify(state), w.site_id, w.uid]);
     for (const a of alerts) for (const row of subs.filter(x => x.uid === w.uid)) {
       const r = await pushTo(row, { title: a.title, body: a.body, tag: `watch-${w.site_id}-${a.type}`, url: '/?site=' + encodeURIComponent(w.site_id) });
@@ -3018,6 +3121,7 @@ async function maintenance() {
   } catch (e) { console.warn('Wartung', errMsg(e)); }
   await backupLogbook().catch(e => console.warn('Flugbuch-Sicherung', errMsg(e)));
   if (BACKFILL_ON) await backfillRegional().catch(e => console.warn('Nachlernen', errMsg(e)));
+  if (BACKFILL_ON) await collectFlightWx().catch(e => console.warn('Flugwetter', errMsg(e)));
 }
 
 const timers = [];
@@ -3041,6 +3145,7 @@ async function start() {
     await tick('obst', collectObstacles);
     if (BAHNEN_LIVE) await tick('bahnen', collectBahnen);
     if (BACKFILL_ON) await backfillRegional().catch(e => console.warn('Nachlernen', errMsg(e)));
+    if (BACKFILL_ON) await collectFlightWx().catch(e => console.warn('Flugwetter', errMsg(e)));
   })().catch(e => console.error('Start', errMsg(e)));
   timers.push(setInterval(() => tick('obs', collectObservations), OBS_EVERY_MS));
   timers.push(setInterval(() => planTick(), 5 * 60000));   // Prognose, Windraster, Varianten: nach Tagesplan
