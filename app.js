@@ -1785,6 +1785,7 @@ function applyDeepLink(url) {
   try { q = new URL(url, location.href).searchParams; } catch { return; }
   const tab = q.get('tab'), site = q.get('site'), flight = q.get('flight'), brief = q.get('brief');
   if (/^\d{1,12}$/.test(brief || '')) { setTab('group'); schoolBrief(brief); }
+  if (/^\d{1,9}$/.test(q.get('grp') || '')) grpGo(q.get('grp'));
   if (q.get('quick')) { const go = (n = 0) => (S.plan && LB.data ? quickRate() : n < 30 && setTimeout(() => go(n + 1), 400)); go(); }
   if (tab && $('#v-' + tab)) setTab(tab);
   if (flight) lbLoad().then(d => { if (d.flights.some(x => x.id === flight)) flightForm(flight); }).catch(() => {});
@@ -4759,7 +4760,9 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'delacc': deleteAccount(); break;
-    case 'schnew': schoolNewDlg(); break;
+    case 'schnew': schoolNewDlg(b.dataset.v || 'school'); break;
+    case 'grpview': grpGo(b.dataset.v); break;
+    case 'grpnew': if (SC.data?.teacher) grpNewChoose(); else schoolNewDlg('group'); break;
     case 'schset': schoolSetDlg(id, b.dataset.v); break;
     case 'schday': SC.day[id] = b.dataset.v; renderGroup(); break;
     case 'schsend': schoolSendDlg(b.dataset.c, id, b.dataset.d); break;
@@ -4772,8 +4775,8 @@ document.addEventListener('click', async e => {
     case 'schshare': navigator.share?.({ title: 'AFC Klasse', text: SC.share }).catch(() => {}); break;
     case 'schcopy': try { await navigator.clipboard.writeText(SC.share); toast('Text kopiert'); } catch { prompt('Kopieren:', SC.share); } break;
     case 'schkick': if (await ask({ title: `${b.dataset.v} aus der Klasse entfernen?`, text: 'Die Person sieht deine Briefings dann nicht mehr. Ihr Konto bleibt.', ok: 'Entfernen', danger: true })) { try { const j = await jsonPost(`/api/schule/class/${b.dataset.c}/member/${id}`, undefined, 'DELETE'); schoolSet(j); schoolSetDlg(b.dataset.c); } catch (err) { toast(errTxt(err)); } } break;
-    case 'schdel': if (await ask({ title: 'Klasse löschen?', text: 'Alle Briefings und Quiz-Antworten dieser Klasse werden gelöscht. Die Konten der Schüler bleiben.', ok: 'Klasse löschen', danger: true })) { try { schoolSet(await jsonPost('/api/schule/class/' + id, undefined, 'DELETE')); closeDlg($('#siteDlg')); toast('Klasse gelöscht'); } catch (err) { toast(errTxt(err)); } } break;
-    case 'schleave': if (await ask({ title: 'Klasse verlassen?', text: 'Du siehst die Briefings dieser Klasse dann nicht mehr.', ok: 'Verlassen', danger: true })) { try { schoolSet(await jsonPost('/api/schule/leave', { classId: Number(id) })); closeDlg($('#siteDlg')); } catch (err) { toast(errTxt(err)); } } break;
+    case 'schdel': if (await ask(SC.data?.classes.find(x => x.id === Number(id))?.kind === 'group' ? { title: 'Gruppe löschen?', text: 'Alle Beiträge dieser Gruppe werden gelöscht. Die Konten der Mitglieder bleiben.', ok: 'Gruppe löschen', danger: true } : { title: 'Klasse löschen?', text: 'Alle Briefings, Quiz-Antworten und Beiträge dieser Klasse werden gelöscht. Die Konten der Schüler bleiben.', ok: 'Klasse löschen', danger: true })) { try { schoolSet(await jsonPost('/api/schule/class/' + id, undefined, 'DELETE')); closeDlg($('#siteDlg')); grpGo('pub'); toast('Gelöscht'); } catch (err) { toast(errTxt(err)); } } break;
+    case 'schleave': if (await ask({ title: 'Verlassen?', text: 'Du siehst die Beiträge und Briefings dann nicht mehr. Mit dem Link kommst du wieder hinein.', ok: 'Verlassen', danger: true })) { try { schoolSet(await jsonPost('/api/schule/leave', { classId: Number(id) })); closeDlg($('#siteDlg')); grpGo('pub'); } catch (err) { toast(errTxt(err)); } } break;
     case 'admteach': try { await jsonPost('/api/admin/teacher', { uid: id, on: b.dataset.v === '1' }); await adminLoad(); dlg('#siteDlg', adminHtml()); toast(b.dataset.v === '1' ? 'Freigeschaltet: kann jetzt in «Gruppe» eine Klasse einrichten' : 'Fluglehrer-Recht entzogen'); } catch (err) { toast(errTxt(err)); } break;
     case 'feedback': closeDlg($('#siteDlg')); feedbackForm(b.dataset.v || 'idea'); break;
     case 'nofly': closeDlg($('#siteDlg')); noflyForm(id || [...S.fav][0]); break;
@@ -7377,17 +7380,21 @@ function recapDraw(dt) {
 }
 
 /* ------------------------------------------------------------------ Austausch unter den Piloten */
-const G = { data: null, date: null, req: null, form: store.get('grpForm', null) };
+const G = { data: null, date: null, req: null, form: store.get('grpForm', null), view: store.get('grpView', 'pub') || 'pub' };
+/** Welche Stufe: 'pub' (alle) oder die Nummer einer eigenen Gruppe/Klasse. */
+const grpId = () => (G.view === 'pub' ? null : Number(G.view));
 async function groupLoad(date = G.date) {
   if (!ME.user) return null;
   schoolLoad().catch(() => {});
-  const r = await fetch('/api/community' + (date ? '?date=' + date : ''), { headers: { 'X-AFC-Client': clientId } });
+  const q = [date ? 'date=' + date : '', grpId() ? 'grp=' + grpId() : ''].filter(Boolean).join('&');
+  const r = await fetch('/api/community' + (q ? '?' + q : ''), { headers: { 'X-AFC-Client': clientId } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Fehler ' + r.status);
   groupSet(j);
   return j;
 }
 function groupSet(j) {
+  if ((j.grp ?? null) !== grpId()) { if (grpId() && j.grp == null && SC.data && !SC.data.classes.some(c => c.id === grpId())) { G.view = 'pub'; store.set('grpView', 'pub'); } else return; }   // Antwort für eine andere Stufe
   G.data = j; G.date = j.date === j.today ? null : j.date;
   if (S.tab === 'group') { store.set('grpSeen', new Date().toISOString()); renderGroup(); }
   groupDot();
@@ -7448,26 +7455,44 @@ function groupLineFor(siteId) {
   const t = [x?.flights ? `${x.flights} ${x.flights === 1 ? 'Flug' : 'Flüge'}${x.rating ? `, ${x.rating} von 5 Sternen` : ''}` : '', x?.noflyN ? `${x.noflyN}× nicht gestartet` : '', n ? `${n} ${n === 1 ? 'Beitrag' : 'Beiträge'}` : ''].filter(Boolean).join(' · ');
   return `<p class="grp-line"><button class="linkbtn" type="button" data-act="tab" data-tab="group">Heute in der Gruppe: ${esc(t)}</button></p>`;
 }
+/** Oben im Reiter: Öffentlich oder eine eigene Gruppe/Klasse, dazu «+ Gruppe». */
+function grpSwitchHtml() {
+  const cs = SC.data?.classes || [], unseen = new Set(schoolUnseen().map(b => b.classId));
+  return `<nav class="grp-switch" aria-label="Gruppen"><button type="button" class="grp-chip${G.view === 'pub' ? ' on' : ''}" data-act="grpview" data-v="pub" aria-pressed="${G.view === 'pub'}">Alle Piloten</button>
+    ${cs.map(c => `<button type="button" class="grp-chip${grpId() === c.id ? ' on' : ''}" data-act="grpview" data-v="${c.id}" aria-pressed="${grpId() === c.id}">${c.kind === 'school' ? '<span class="grp-chip-k" aria-hidden="true">🎓</span>' : ''}${esc(c.name)}${unseen.has(c.id) ? '<i class="grp-chip-dot" aria-label="neues Briefing"></i>' : ''}</button>`).join('')}
+    <button type="button" class="grp-chip add" data-act="grpnew" aria-label="Neue Gruppe erstellen">+ Gruppe</button></nav>`;
+}
 function renderGroup() {
   const el = $('#v-group');
   if (!ME.user) { el.innerHTML = `<div class="panel empty-scene">${sceneSvg(3)}<h3>Fliegt ihr zusammen?</h3><p>Hier siehst du, wer wo fliegen will und wie es am Startplatz war. Dafür braucht es ein Konto: Lars nimmt dich mit einem Einladungslink dazu.</p></div>`; return; }
+  const c = grpId() ? SC.data?.classes.find(x => x.id === grpId()) : null;
+  if (grpId() && SC.data && !c) { G.view = 'pub'; store.set('grpView', 'pub'); G.data = null; }
   if (!G.data) {
-    el.innerHTML = '<div class="warm"><div class="spinner"></div>Austausch wird geladen …</div>';
+    el.innerHTML = `${SC.data ? grpSwitchHtml() : ''}<div class="warm"><div class="spinner"></div>Austausch wird geladen …</div>`;
     if (!G.req) G.req = groupLoad().catch(err => { el.innerHTML = `<div class="empty">${esc(errTxt(err))}</div>`; }).finally(() => { G.req = null; });
     return;
   }
   const d = G.data, t = d.today, y = new Date(Date.parse(t) - 86400000).toISOString().slice(0, 10);
   const plans = d.posts.filter(p => p.kind === 'plan' && p.date >= t).sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
   const feed = d.posts.filter(p => !(p.kind === 'plan' && p.date >= t));
-  el.innerHTML = `${schoolHtml()}
-    <div class="panel"><div class="grp-top"><h3>${d.date === t ? 'Heute' : d.date === y ? 'Gestern' : esc(dayWord(d.date))} an den Startplätzen</h3>
+  const top = c ? (c.kind === 'school' ? (c.role === 'teacher' ? schoolTeacherHtml(c) : schoolStudentHtml(c)) : groupOwnHtml(c))
+    : `<div class="panel"><div class="grp-top"><h3>${d.date === t ? 'Heute' : d.date === y ? 'Gestern' : esc(dayWord(d.date))} an den Startplätzen</h3>
       <div class="seg" role="group" aria-label="Tag"><button type="button" aria-pressed="${d.date === t}" data-act="grpday" data-v="">Heute</button><button type="button" aria-pressed="${d.date === y}" data-act="grpday" data-v="${y}">Gestern</button></div></div>
       ${d.sites.length ? `<div class="grp-sites">${d.sites.map(x => groupSiteHtml(x, d.reasons)).join('')}</div>` : `<p class="fine" style="margin:0">${d.date === t ? 'Heute hat noch niemand einen Flug oder «nicht gestartet» eingetragen.' : 'An diesem Tag hat niemand etwas eingetragen.'}</p>`}
-      <p class="fine" style="margin:8px 0 0">Aus den Flugbüchern und «nicht gestartet» aller ${d.pilots} Piloten. Namen nur von denen, die es erlauben. <label class="grp-share"><input type="checkbox" data-act="grpshare" ${d.shareName ? 'checked' : ''}> Meinen Namen bei meinen Flügen zeigen</label></p></div>
+      <p class="fine" style="margin:8px 0 0">Aus den Flugbüchern und «nicht gestartet» aller ${d.pilots} Piloten. Namen nur von denen, die es erlauben. <label class="grp-share"><input type="checkbox" data-act="grpshare" ${d.shareName ? 'checked' : ''}> Meinen Namen bei meinen Flügen zeigen</label></p></div>`;
+  const where = c ? (c.kind === 'school' ? 'in der Klasse' : 'in der Gruppe') : 'mit allen Piloten';
+  el.innerHTML = `${grpSwitchHtml()}${top}
     ${plans.length ? `<div class="panel"><h3>Wer geht fliegen?</h3>${plans.map(groupPostHtml).join('')}</div>` : ''}
-    <div class="panel"><h3>Teilen</h3>${groupFormHtml()}</div>
-    <div class="grp-feed">${feed.length ? feed.map(groupPostHtml).join('') : '<div class="panel"><p class="fine" style="margin:0">Noch keine Beiträge. Schreib, wie dein Flug war, wo die Thermik ging oder wann du fliegen gehst.</p></div>'}</div>
-    <p class="fine" style="text-align:center">Beiträge bleiben 14 Tage sichtbar und nur für Piloten mit einem AFC-Konto.</p>`;
+    <div class="panel"><h3>Teilen ${esc(where)}</h3>${groupFormHtml()}</div>
+    <div class="grp-feed">${feed.length ? feed.map(groupPostHtml).join('') : `<div class="panel"><p class="fine" style="margin:0">${c ? `Noch keine Beiträge ${esc(where)}. Was hier steht, sehen nur die ${c.students + c.teachers.length} Mitglieder.` : 'Noch keine Beiträge. Schreib, wie dein Flug war, wo die Thermik ging oder wann du fliegen gehst.'}</p></div>`}</div>
+    <p class="fine" style="text-align:center">${c ? `Nur für Mitglieder von «${esc(c.name)}». ` : 'Für alle Piloten mit einem AFC-Konto. '}Beiträge bleiben 14 Tage sichtbar.</p>`;
+}
+/** Kopf einer eigenen Gruppe (Freunde, Verein): wer drin ist, Link zum Einladen. */
+function groupOwnHtml(c) {
+  const lead = c.role === 'teacher';
+  return `<div class="panel sch"><div class="sch-head"><div><span class="sch-kicker">Eigene Gruppe</span><h3>${esc(c.name)}</h3><small>${c.students + c.teachers.length} Mitglieder · erstellt von ${esc(c.teachers.map(x => x.name).join(', '))}</small></div>
+    ${lead ? `<button class="btn sec sm" type="button" data-act="schset" data-id="${c.id}" aria-label="Gruppe ${esc(c.name)} verwalten">Gruppe</button>` : `<button class="btn sec sm" type="button" data-act="schleave" data-id="${c.id}">Verlassen</button>`}</div>
+    ${lead && !c.students ? `<p class="sch-alert">Noch niemand dabei. <button type="button" class="linkbtn" data-act="schlink" data-id="${c.id}">Gruppen-Link teilen</button></p>` : ''}</div>`;
 }
 /* ------------------------------------------------------------------ Flugschul-Modus (12.24)
    Fluglehrer: Morgenblick (wo ist es heute für Schüler sicher?), Briefing an die Klasse, sehen wer es gelesen und
@@ -7487,17 +7512,14 @@ function schoolSet(j) {
 }
 /** Neue Briefings, die ich als Schüler noch nicht geöffnet habe (für den roten Punkt am Reiter). */
 const schoolUnseen = () => (SC.data?.classes || []).filter(c => c.role === 'student').flatMap(c => c.briefs).filter(b => !b.seen && b.date >= (SC.data.today || todayKey()));
+function grpGo(v) {
+  G.view = v == null || v === 'pub' ? 'pub' : String(v); store.set('grpView', G.view);
+  G.data = null; G.date = null;
+  if (S.tab === 'group') renderGroup(); else setTab('group');
+  window.scrollTo({ top: 0, behavior: noMotion() ? 'auto' : 'smooth' });
+}
 const schDay = date => { const t = todayKey(); return date === t ? 'heute' : dayWord(date); };
 const schVcls = k => (k === 'go' ? 'v-go' : k === 'check' ? 'v-check' : 'v-no');
-function schoolHtml() {
-  const d = SC.data;
-  if (!d) return '';
-  const cs = d.classes || [];
-  if (!cs.length) return d.teacher ? `<div class="panel sch sch-empty"><div class="sch-head"><div><span class="sch-kicker">Flugschule</span><h3>Klasse einrichten</h3></div></div>
-    <p class="fine" style="margin:0 0 10px">Am Morgen auf einen Blick sehen, wo es für Schüler sicher ist, das Briefing an die Klasse senden und sehen, wer es gelesen hat. Zu jedem Briefing bekommt jeder Schüler ein kurzes Quiz zum Tag.</p>
-    <div class="btn-row" style="justify-content:flex-start"><button class="btn" type="button" data-act="schnew">Klasse einrichten</button></div></div>` : '';
-  return cs.map(c => c.role === 'teacher' ? schoolTeacherHtml(c) : schoolStudentHtml(c)).join('');
-}
 function schHead(c) {
   const who = c.role === 'teacher' ? `${c.students} ${c.students === 1 ? 'Schüler' : 'Schüler'}` : `Fluglehrer: ${c.teachers.map(t => t.name).join(', ')}`;
   return `<div class="sch-head"><div><span class="sch-kicker">${esc(c.school || 'Flugschule')}</span><h3>${esc(c.name)}</h3><small>${esc(who)}</small></div>
@@ -7645,44 +7667,51 @@ async function schoolQuiz(form) {
   } catch (e) { err.textContent = errTxt(e); form.querySelector('[type=submit]').disabled = false; }
 }
 /* ---- Klasse einrichten und verwalten */
-function schoolNewDlg() {
-  dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">Klasse einrichten</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
-    <form id="schNewForm" class="prof-form"><label class="fld"><span>Name der Klasse</span><input type="text" name="name" maxlength="60" required placeholder="z.B. Grundkurs Frühling 2027"></label>
-    <label class="fld"><span>Flugschule (freiwillig)</span><input type="text" name="school" maxlength="80" placeholder="z.B. Flugschule Interlaken"></label>
-    <p class="fine" style="margin:0">Danach bekommst du einen Klassen-Link. Wer ihn öffnet, ist in der Klasse. Neue Schüler legen damit gleich ihr Konto an.</p>
-    <p class="gate-err" role="alert"></p><div class="btn-row"><button class="btn sec" type="button" data-act="closemsg">Abbrechen</button><button class="btn" type="submit">Einrichten</button></div></form></div>`);
+function grpNewChoose() {
+  dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">Neue Gruppe</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
+    <div class="grp-kinds"><button type="button" class="grp-kind-btn" data-act="schnew" data-v="group"><b>Eigene Gruppe</b><span>Für Freunde, Fluggruppe oder Verein: gemeinsam planen und austauschen, nur unter euch.</span></button>
+    <button type="button" class="grp-kind-btn" data-act="schnew" data-v="school"><b>🎓 Flugschul-Klasse</b><span>Morgenblick für Schüler, Briefing an die Klasse, sehen wer es gelesen hat, Tagesquiz.</span></button></div></div>`);
+}
+function schoolNewDlg(kind = 'school') {
+  const g = kind === 'group';
+  dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">${g ? 'Eigene Gruppe erstellen' : 'Klasse einrichten'}</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
+    <form id="schNewForm" class="prof-form" data-kind="${kind}"><label class="fld"><span>${g ? 'Name der Gruppe' : 'Name der Klasse'}</span><input type="text" name="name" maxlength="60" required placeholder="${g ? 'z.B. Thermik-Crew Thun' : 'z.B. Grundkurs Frühling 2027'}"></label>
+    ${g ? '' : '<label class="fld"><span>Flugschule (freiwillig)</span><input type="text" name="school" maxlength="80" placeholder="z.B. Flugschule Interlaken"></label>'}
+    <p class="fine" style="margin:0">${g ? 'Danach bekommst du einen Link für die Gruppe. Wer ein AFC-Konto hat und ihn öffnet, ist dabei. Was ihr hier teilt, sehen nur die Mitglieder.' : 'Danach bekommst du einen Klassen-Link. Wer ihn öffnet, ist in der Klasse. Neue Schüler legen damit gleich ihr Konto an.'}</p>
+    <p class="gate-err" role="alert"></p><div class="btn-row"><button class="btn sec" type="button" data-act="closemsg">Abbrechen</button><button class="btn" type="submit">${g ? 'Erstellen' : 'Einrichten'}</button></div></form></div>`);
 }
 async function schoolNew(form) {
   const f = Object.fromEntries(new FormData(form)), err = form.querySelector('.gate-err');
-  try { const j = await jsonPost('/api/schule/class', f); schoolSet(j); closeDlg($('#msgDlg')); setTimeout(() => schoolLinkDlg(j.created, true), 250); }
+  try { const j = await jsonPost('/api/schule/class', { ...f, kind: form.dataset.kind }); schoolSet(j); closeDlg($('#msgDlg')); grpGo(j.created); setTimeout(() => schoolLinkDlg(j.created, true), 250); }
   catch (e) { err.textContent = errTxt(e); }
 }
 const schoolUrl = code => `${location.origin}/?klasse=${code}`;
 function schoolLinkDlg(classId, fresh = false) {
   const c = SC.data?.classes.find(x => x.id === Number(classId));
   if (!c?.code) return;
-  const url = schoolUrl(c.code), text = `Hoi zäme! Hier ist der Link zu unserer Klasse «${c.name}» in AFC. Damit seht ihr meine Briefings und das Tagesquiz: ${url}`;
+  const g = c.kind === 'group', url = schoolUrl(c.code), text = g ? `Hoi zäme! Hier ist der Link zu unserer Gruppe «${c.name}» in AFC: ${url}` : `Hoi zäme! Hier ist der Link zu unserer Klasse «${c.name}» in AFC. Damit seht ihr meine Briefings und das Tagesquiz: ${url}`;
   SC.share = text;
-  dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">${fresh ? 'Klasse eingerichtet' : 'Klassen-Link'}</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
-    <p>Schick diesen Link deinen Schülern, am besten in den Klassenchat. Wer schon ein AFC-Konto hat, ist nach einem Tipp in der Klasse, neue Schüler legen damit ihr Konto an (höchstens ${c.max} Schüler).</p>
+  dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">${fresh ? (g ? 'Gruppe erstellt' : 'Klasse eingerichtet') : g ? 'Gruppen-Link' : 'Klassen-Link'}</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
+    <p>${g ? `Schick diesen Link deinen Kollegen, zum Beispiel in den WhatsApp-Chat. Wer ein AFC-Konto hat, ist nach einem Tipp dabei (höchstens ${c.max}).` : `Schick diesen Link deinen Schülern, am besten in den Klassenchat. Wer schon ein AFC-Konto hat, ist nach einem Tipp in der Klasse, neue Schüler legen damit ihr Konto an (höchstens ${c.max} Schüler).`}</p>
     <p class="sch-link"><code>${esc(url)}</code></p>
     <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap">${navigator.share ? '<button class="btn" type="button" data-act="schshare">Teilen …</button>' : ''}<button class="btn ${navigator.share ? 'sec' : ''}" type="button" data-act="schcopy">Text kopieren</button><button class="btn sec" type="button" data-act="closemsg">Fertig</button></div></div>`);
 }
 function schoolSetHtml(c, focus) {
+  const g = c.kind === 'group';
   const sites = new Set(c.sites || []);
   const areas = (S.plan?.areas || []).map(a => ({ a, list: a.sites.map(siteById).filter(s => s && !s.blocked) })).filter(x => x.list.length);
-  const members = c.members.map(m => `<li>${avatarHtml(m, 'grp-av sm')}<span class="sch-sn"><b>${esc(m.name)}${m.me ? ' (du)' : ''}</b><small>${m.role === 'teacher' ? 'Fluglehrer' : 'Schüler'} · zuletzt ${esc(agoTxt(m.lastSeen))}</small></span>${m.role === 'student' ? `<button class="linkbtn" type="button" data-act="schkick" data-id="${esc(m.uid)}" data-c="${c.id}" data-v="${esc(m.name)}">Entfernen</button>` : ''}</li>`).join('');
-  return `<div class="dlg-in sch-dlg"><div class="dlg-h"><div><span class="sch-kicker">${esc(c.school || 'Flugschule')}</span><h2 id="siteDlgT">${esc(c.name)}</h2></div><button class="x-btn" type="button" data-act="closesite" aria-label="Schliessen">×</button></div>
-    <section><h3>Schüler einladen</h3><p class="fine" style="margin:0 0 8px">${c.students} von höchstens ${c.max} Schülern. Neuer Link: der alte gilt dann nicht mehr, wer schon drin ist, bleibt.</p>
-      <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" data-act="schlink" data-id="${c.id}">Klassen-Link teilen</button><button class="btn sec" type="button" data-act="schcode" data-id="${c.id}">Neuen Link erstellen</button></div></section>
-    <section id="schSites"><h3>Startplätze der Klasse</h3><p class="fine" style="margin:0 0 8px">Diese Startplätze zeigt der Morgenblick. Ohne Auswahl: deine Favoriten, sonst die besten des Tages.</p>
+  const members = c.members.map(m => `<li>${avatarHtml(m, 'grp-av sm')}<span class="sch-sn"><b>${esc(m.name)}${m.me ? ' (du)' : ''}</b><small>${m.role === 'teacher' ? (g ? 'Erstellt die Gruppe' : 'Fluglehrer') : g ? 'Mitglied' : 'Schüler'} · zuletzt ${esc(agoTxt(m.lastSeen))}</small></span>${m.role === 'student' ? `<button class="linkbtn" type="button" data-act="schkick" data-id="${esc(m.uid)}" data-c="${c.id}" data-v="${esc(m.name)}">Entfernen</button>` : ''}</li>`).join('');
+  return `<div class="dlg-in sch-dlg"><div class="dlg-h"><div><span class="sch-kicker">${g ? 'Eigene Gruppe' : esc(c.school || 'Flugschule')}</span><h2 id="siteDlgT">${esc(c.name)}</h2></div><button class="x-btn" type="button" data-act="closesite" aria-label="Schliessen">×</button></div>
+    <section><h3>${g ? 'Kollegen einladen' : 'Schüler einladen'}</h3><p class="fine" style="margin:0 0 8px">${c.students} von höchstens ${c.max} ${g ? 'Mitgliedern' : 'Schülern'}. Neuer Link: der alte gilt dann nicht mehr, wer schon drin ist, bleibt.</p>
+      <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" data-act="schlink" data-id="${c.id}">${g ? 'Gruppen-Link teilen' : 'Klassen-Link teilen'}</button><button class="btn sec" type="button" data-act="schcode" data-id="${c.id}">Neuen Link erstellen</button></div></section>
+    ${g ? '' : `<section id="schSites"><h3>Startplätze der Klasse</h3><p class="fine" style="margin:0 0 8px">Diese Startplätze zeigt der Morgenblick. Ohne Auswahl: deine Favoriten, sonst die besten des Tages.</p>
       <form id="schSitesForm" data-c="${c.id}"><div class="sch-sites">${areas.map(x => `<fieldset><legend>${esc(x.a.name)}</legend>${x.list.map(s => `<label class="sch-opt"><input type="checkbox" name="s" value="${esc(s.id)}" ${sites.has(s.id) ? 'checked' : ''}><span>${esc(s.short || s.name)}</span></label>`).join('')}</fieldset>`).join('')}</div>
-      <div class="btn-row" style="justify-content:flex-start"><button class="btn" type="submit">Startplätze speichern</button></div></form></section>
-    <section><h3>Name</h3><form id="schClassForm" class="prof-form" data-c="${c.id}"><div class="fld-pair"><label class="fld"><span>Klasse</span><input type="text" name="name" maxlength="60" required value="${esc(c.name)}"></label><label class="fld"><span>Flugschule</span><input type="text" name="school" maxlength="80" value="${esc(c.school || '')}"></label></div>
+      <div class="btn-row" style="justify-content:flex-start"><button class="btn" type="submit">Startplätze speichern</button></div></form></section>`}
+    <section><h3>Name</h3><form id="schClassForm" class="prof-form" data-c="${c.id}"><div class="fld-pair"><label class="fld"><span>${g ? 'Gruppe' : 'Klasse'}</span><input type="text" name="name" maxlength="60" required value="${esc(c.name)}"></label>${g ? '' : `<label class="fld"><span>Flugschule</span><input type="text" name="school" maxlength="80" value="${esc(c.school || '')}"></label>`}</div>
       <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="submit">Speichern</button></div></form></section>
-    <section><h3>In der Klasse</h3><ul class="sch-who">${members}</ul></section>
-    <section><div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap">${c.owner ? `<button class="btn sec danger-t" type="button" data-act="schdel" data-id="${c.id}">Klasse löschen</button>` : `<button class="btn sec" type="button" data-act="schleave" data-id="${c.id}">Klasse verlassen</button>`}</div>
-      <p class="fine">Eine zweite Fluglehrerin oder ein zweiter Fluglehrer kommt über denselben Klassen-Link dazu, sobald Lars sie freigeschaltet hat.</p></section></div>`;
+    <section><h3>${g ? 'In der Gruppe' : 'In der Klasse'}</h3><ul class="sch-who">${members}</ul></section>
+    <section><div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap">${c.owner ? `<button class="btn sec danger-t" type="button" data-act="schdel" data-id="${c.id}">${g ? 'Gruppe' : 'Klasse'} löschen</button>` : `<button class="btn sec" type="button" data-act="schleave" data-id="${c.id}">${g ? 'Gruppe' : 'Klasse'} verlassen</button>`}</div>
+      ${g ? '' : `<p class="fine">Eine zweite Fluglehrerin oder ein zweiter Fluglehrer kommt über denselben Klassen-Link dazu, sobald Lars sie freigeschaltet hat.</p>`}</section></div>`;
 }
 function schoolSetDlg(id, focus) {
   const c = SC.data?.classes.find(x => x.id === Number(id));
@@ -7703,10 +7732,12 @@ async function schoolSave(form, what) {
 /** Klassen-Link geöffnet: angemeldet gleich beitreten (nach einer Rückfrage). */
 async function schoolJoinAsk(code, info) {
   if (!ME.user || !info?.ok) return;
-  if (info.member) { setTab('group'); return; }
-  const ok = await ask({ title: `Klasse «${info.name}» beitreten?`, text: `${info.teacher ? info.teacher + ' ' : 'Dein Fluglehrer '}${info.school ? '(' + info.school + ') ' : ''}sieht dann, ob du seine Briefings gelesen und das Quiz gelöst hast. Deine Flüge und dein Profil sieht er nicht.`, ok: 'Beitreten', cancel: 'Nein danke' });
+  if (info.member) { const c = SC.data?.classes.find(x => x.name === info.name); grpGo(c?.id ?? 'pub'); return; }
+  const g = info.kind === 'group';
+  const ok = await ask(g ? { title: `Gruppe «${info.name}» beitreten?`, text: `${info.teacher || 'Jemand'} hat dich eingeladen. Beiträge in der Gruppe sehen nur die Mitglieder.`, ok: 'Beitreten', cancel: 'Nein danke' }
+    : { title: `Klasse «${info.name}» beitreten?`, text: `${info.teacher ? info.teacher + ' ' : 'Dein Fluglehrer '}${info.school ? '(' + info.school + ') ' : ''}sieht dann, ob du seine Briefings gelesen und das Quiz gelöst hast. Deine Flüge und dein Profil sieht er nicht.`, ok: 'Beitreten', cancel: 'Nein danke' });
   if (!ok) return;
-  try { const j = await jsonPost('/api/schule/join', { code }); schoolSet(j); setTab('group'); toast(`Du bist in der Klasse «${info.name}»`); } catch (e) { toast(errTxt(e)); }
+  try { const j = await jsonPost('/api/schule/join', { code }); schoolSet(j); grpGo(j.joined); toast(`Du bist in ${g ? 'der Gruppe' : 'der Klasse'} «${info.name}»`); } catch (e) { toast(errTxt(e)); }
 }
 async function groupPost(form) {
   const fd = new FormData(form), err = form.querySelector('.gate-err');
@@ -7715,7 +7746,7 @@ async function groupPost(form) {
   const parent = Number(form.dataset.parent) || undefined, siteId = fd.get('siteId') || null;
   const b = parent ? { text, parent } : { text, kind: fd.get('kind'), siteId, siteName: siteId ? siteById(siteId)?.name : null, date: fd.get('kind') === 'plan' ? fd.get('date') : todayKey() };
   try {
-    groupSet(await jsonPost('/api/community', { ...b, view: G.date || undefined }));
+    groupSet(await jsonPost('/api/community', { ...b, grp: parent ? undefined : grpId() || undefined, view: G.date || undefined }));
     if (!parent) { G.form = null; store.set('grpForm', null); toast('Geteilt'); }
   } catch (e) { if (err) err.textContent = 'Nicht gesendet: ' + errTxt(e); else toast('Nicht gesendet: ' + errTxt(e)); }
 }
@@ -8107,7 +8138,7 @@ async function introFlight() {
   pushInit().then(() => { renderPush(); pushSync(); });
   loadWatch().then(() => { if (S.tab === 'decide') renderDecide(); });
   if (store.get('sort') === 'near') locateNear();
-  if (/[?&](tab|site|quick|brief)=/.test(location.search)) { applyDeepLink(location.href); history.replaceState(null, '', '/'); }
+  if (/[?&](tab|site|quick|brief|grp)=/.test(location.search)) { applyDeepLink(location.href); history.replaceState(null, '', '/'); }
   // Klassen-Link (oder nach Anmeldung/Konto noch offen): beitreten
   { const k = new URLSearchParams(location.search).get('klasse') || store.get('klasse'); if (k && ME.user) { store.del('klasse'); history.replaceState(null, '', '/'); rawFetch('/api/auth/state?klasse=' + encodeURIComponent(k)).then(r => r.json()).then(st => schoolJoinAsk(k, st.klasse)).catch(() => {}); } }
   welcomeToast();

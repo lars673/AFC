@@ -1776,3 +1776,20 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 .sch-sites .sch-opt { min-height: 38px; }
 .sch-disc { text-align: center; margin-top: 16px; }
 @media (prefers-reduced-motion: reduce) { .sch-state.new, .sch-verdict, .sch-quiz.done .sch-q { animation: none; } }
+/* Gruppe in zwei Stufen: alle Piloten oder eine eigene Gruppe/Klasse (Lars 8.12.2026) */
+.grp-switch { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 10px; margin: 0 -2px 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.grp-switch::-webkit-scrollbar { display: none; }
+.grp-chip { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 600; white-space: nowrap; transition: background-color var(--t2) var(--ease), color var(--t2) var(--ease), border-color var(--t2) var(--ease), transform var(--t1) var(--ease); }
+.grp-chip:active { transform: scale(.96); }
+.grp-chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.grp-chip.add { color: var(--accent); border-style: dashed; background: transparent; }
+.grp-chip-k { font-size: 15px; }
+.grp-chip-dot { position: absolute; top: 4px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--no); box-shadow: 0 0 0 2px var(--panel); }
+.grp-kinds { display: grid; gap: 10px; margin-top: 6px; }
+.grp-kind-btn { display: grid; gap: 3px; text-align: left; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: inherit; transition: transform var(--t1) var(--ease), border-color var(--t1) var(--ease); }
+.grp-kind-btn:hover { border-color: var(--accent); }
+.grp-kind-btn:active { transform: scale(.985); }
+.grp-kind-btn b { font: 700 19px var(--f-num); }
+.grp-kind-btn span { color: var(--muted); font-size: 14px; }
+#v-group .grp-switch + .panel, #v-group .grp-switch + .warm { animation: sch-in var(--t2) var(--ease) both; }
+@media (prefers-reduced-motion: reduce) { #v-group .grp-switch + .panel { animation: none; } }
