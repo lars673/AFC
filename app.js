@@ -311,13 +311,13 @@ function render() {
   applyTheme();
   renderStamp();
   renderBanner();
-  $('#daybar').hidden = !S.plan || !['decide', 'map', 'lage'].includes(S.tab);
+  $('#daybar').hidden = !S.plan || !['decide', 'map'].includes(S.tab);
   if (S.plan) renderDaybar();
-  for (const t of ['decide', 'map', 'lage', 'day', 'book', 'group', 'profile']) $('#v-' + t).hidden = S.tab !== t;
+  for (const t of ['decide', 'map', 'learn', 'day', 'book', 'group', 'profile']) $('#v-' + t).hidden = S.tab !== t;
   $$('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   tabMark();
   if (S.tab === 'decide') renderDecide();
-  else if (S.tab === 'lage') renderLage();
+  else if (S.tab === 'learn') window.AFCLearnUI?.render($('#v-learn'));
   else if (S.tab === 'day') renderDay();
   else if (S.tab === 'profile') renderProfile();
   else if (S.tab === 'book') renderBook();
@@ -688,8 +688,12 @@ function renderDecide() {
       <button type="button" class="ico-btn" data-act="week" aria-label="Wochenblick" title="Wochenblick"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button type="button" class="ico-btn" data-act="compare" aria-label="Startplätze vergleichen" title="Vergleichen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div></div>
     ${tops.length ? `<div class="tops">${tops.map(x => areaRow(x, true)).join('')}</div>` : ''}
     ${rest.length || shown.length < areas.length ? `<div class="card alist${tops.length ? ' compact' : ''}">${rest.map(x => areaRow(x)).join('')}${shown.length < areas.length ? `<button type="button" class="alist-more" data-act="allareas">Alle ${areas.length} Gebiete zeigen</button>` : ''}</div>` : ''}
+    <div class="folds lage-in">${fold('lage', 'Lage der Region', 'Stunde für Stunde: Föhn, Bise, Front, Wind, Basis', '<div id="lageBox"></div>')}</div>
     <p class="fine">Der Score ist eine Entscheidungshilfe, keine Freigabe. K.-o.-Kriterien (Kaltfront, Gewitter, Föhn, zu starker Wind, Regen, Wolke am Start, Rückenwind) deckeln den Score. Die Entscheidung trifft immer die Pilotin oder der Pilot vor Ort.</p>`;
+  renderLage();
 }
+// Lage zeichnen, sobald sie aufgeklappt wird
+document.addEventListener('toggle', e => { if (e.target.dataset?.fold === 'lage' && e.target.open) renderLage(); }, true);
 
 /* ---- Wochenblick: bestes Fenster je Favorit und Gebiet für alle Prognosetage */
 function weekHtml() {
@@ -900,7 +904,7 @@ function lcHtml(hours, nowH) {
   </div>`;
 }
 function lcBind() {
-  const box = $('#v-lage .lc'), svg = box?.querySelector('.lc-svg');
+  const box = $('#lageBox .lc'), svg = box?.querySelector('.lc-svg');
   cancelAnimationFrame(LC.raf);
   if (!svg) return;
   const hs = lcHours(S.plan.region.days[S.day]?.hours || []), n = hs.length;
@@ -948,9 +952,10 @@ function lcBind() {
   svg.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); go(Math.round(target) + (e.key === 'ArrowRight' ? 1 : -1)); } });
 }
 
+/** Lage der Region (früher eigener Reiter): aufklappbar im Entscheid, gezeichnet erst beim Aufklappen. */
 function renderLage() {
-  const el = $('#v-lage');
-  if (!S.plan) { el.innerHTML = stateBox(); return; }
+  const el = $('#lageBox');
+  if (!el || !S.plan || !el.closest('details')?.open) return;
   const p = S.plan, day = p.region.days[S.day];
   // Breiter Bildschirm: jede Stunde. Tablet: alle 2 Stunden. Handy: alle 3 Stunden, damit die Tabelle ohne Wischen passt.
   const phone = !matchMedia('(min-width: 560px)').matches;
@@ -985,7 +990,6 @@ function renderLage() {
   const nowS = p.region.now;
   el.innerHTML = `
     <div class="headline ${p.days[S.day].regionStatus === 'danger' ? 'danger' : p.days[S.day].regionStatus === 'warn' ? 'warn' : 'ok'}">
-      <h2>Lage ${isToday() ? 'heute' : dayName(S.day) === 'Morgen' ? 'morgen' : 'am ' + dayName(S.day)}</h2>
       <p>${esc(regionSummary(S.day))}</p>
       ${gwHtml(gwOf(S.day))}
     </div>
@@ -4737,6 +4741,7 @@ document.addEventListener('click', async e => {
   if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
   if (FEATS[a] && a !== 'site') useAdd('feat', a);
+  if (b.closest('#v-learn') && window.AFCLearnUI?.act(a, b, $('#v-learn'))) return;
   switch (a) {
     case 'setup': showGate('setup'); break;
     case 'gate': showGate(b.dataset.v); break;
@@ -5081,7 +5086,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - S.loadedAt > 3 * 60000) loadPlan(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (S.theme === 'auto') applyTheme(); });
-matchMedia('(min-width: 900px)').addEventListener?.('change', () => { if (S.tab === 'lage') renderLage(); });
+matchMedia('(min-width: 900px)').addEventListener?.('change', () => { if (S.tab === 'decide') renderLage(); });
 
 /* ---------------------------------------------------------------- Konten (Testphase) */
 // Der Mac kennt die Piloten. Ohne Konto auf dem Mac (alter Betrieb) läuft alles wie bisher ohne Anmeldung.
@@ -5534,7 +5539,7 @@ async function deleteAccount() {
 }
 
 /* ---- Testphase: Rückmeldungen, «heute nicht gestartet», Umfrage */
-const TAB_NAMES = { decide: 'Entscheid', map: 'Karte', lage: 'Lage', day: 'Flugtag', book: 'Flugbuch', profile: 'Profil' };
+const TAB_NAMES = { decide: 'Entscheid', map: 'Karte', learn: 'Lernen', lage: 'Lage', day: 'Flugtag', book: 'Flugbuch', profile: 'Profil' };
 const FB_KINDS = { idea: ['Idee', 'Was fehlt dir, was würde AFC besser machen?'], bug: ['Fehler', 'Was ist passiert? Was hast du davor angetippt?'], forecast: ['Prognose', 'Wo lag AFC daneben? Startplatz, Tag, Uhrzeit, was war wirklich?'], praise: ['Lob', 'Was gefällt dir?'] };
 function feedbackForm(kind = 'idea') {
   const site = S.detailData?.site && $('#siteDlg').open ? S.detailData.site : null;
@@ -7801,7 +7806,7 @@ async function introFlight() {
 (async function init() {
   opener();
   const t = store.get('tab');
-  if (['decide', 'map', 'lage', 'day', 'book', 'group', 'profile'].includes(t)) S.tab = t;
+  if (['decide', 'map', 'learn', 'day', 'book', 'group', 'profile'].includes(t)) S.tab = t;   // «lage» gibt es nicht mehr: dann Entscheid
   applyTheme();
   renderMe();
   // Konten: zuerst klären, wer da ist (ohne Empfang mit dem gespeicherten Stand weiter)
