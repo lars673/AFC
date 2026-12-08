@@ -1684,7 +1684,7 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 @media (prefers-reduced-motion: reduce) { .bahn-note.zu { animation: none; } }
 
 /* ---- Persönlicher Score (13.0): Hinweis «für dich angepasst», Profil-Karte */
-.pers-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font: 600 12px/1.6 inherit; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); cursor: pointer; transition: background .25s ease; }
+.pers-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; font-family: inherit; font-weight: 600; font-size: 13px; line-height: 1.7; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); cursor: pointer; transition: background .25s ease; }
 .pers-chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 button.pers-chip:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .pers-line { margin: 4px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
