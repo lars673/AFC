@@ -1747,3 +1747,7 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 .lage-in { margin-top: 14px; }
 @media (prefers-reduced-motion: reduce) { .ln-page { animation: none; } .ln-card, .ln-pill { transition: none; } }
 .ln-page .panel p + p { margin-top: 8px; }
+.ln-fig .ln-ridge { fill: color-mix(in srgb, var(--go) 35%, var(--panel)); }
+.ln-fig .ln-flow { stroke: var(--accent); stroke-opacity: .35; stroke-width: 1.5; }
+.ln-fig .ln-rot { stroke: var(--no); stroke-opacity: .6; stroke-width: 1.5; }
+.ln-fig .ln-dot { fill: var(--accent); } .ln-fig .ln-dot.rot { fill: var(--no); }
