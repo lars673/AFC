@@ -292,14 +292,15 @@ void main(){
   }
   /** Lage des Schirms je Rippe: theta (Winkel hinter der Senkrechten), lay (1 = liegt ausgelegt), infl (Füllung), brake. */
   function wingPoints(st, out) {
-    const { hang, theta, lay, infl, brake, lag, roll } = st;
+    const { hang, theta, lay, infl, brake, lag, roll, time = 0 } = st;
     const pos = out.pos, half = W.span / 2, Rarc = half / (W.arcDeg * D2R);
     for (let r = 0; r < NR; r++) {
       const s = r / (NR - 1) * 2 - 1, as = Math.abs(s), phi = s * W.arcDeg * D2R;
       const th = (theta + lag * s * s) * D2R;
       const tipIn = as > 0.88 ? sstep(0.88, 1, as) : 0;
       const c = W.c0 * (0.33 + 0.67 * Math.sqrt(Math.max(0, 1 - s * s * 0.985)));
-      const inflR = clamp(infl - 0.25 * lag / 18 * s * s, 0.08, 1);
+      const inflR = clamp(infl - (0.25 * lag / 18 + 0.45 * (1 - infl)) * s * s, 0.08, 1);
+      const flut = (1 - inflR) * (1 - lay) * 0.05 + 0.006;
       // Mittelpunkt dieser Rippe auf dem Kreis um den Aufhängepunkt
       const Rr = W.R - 0.35 * (1 - Math.cos(phi)) * (1 - lay);
       const base = [hang[0] - Rr * Math.sin(th), hang[1] + Rr * Math.cos(th), hang[2]];
@@ -316,6 +317,7 @@ void main(){
         const tk = thick(u) * c * (0.12 + 0.88 * inflR) * (1 - 0.5 * tipIn);
         let lx = (0.28 - u) * c + sweep + arcL;
         let ly = camber(u) * c * inflR + (side === 0 ? tk * 0.62 + bulge : -tk * 0.38) - arcA;
+        ly += flut * c * Math.sin(time * 13 + s * 9 + u * 4) * sstep(0.55, 1, u);       // Tuch flattert, solange es nicht prall ist
         ly -= brake * (as > 0.15 ? sstep(0.6, 1, u) * (0.1 + 0.18 * as) * c : 0);       // Bremse zieht die Hinterkante
         const lz = spanZ * (1 - 0.04 * tipIn);
         // Schräglage (roll) um die Längsachse
@@ -357,6 +359,19 @@ void main(){
     }
   }
 
+  /** Bein: Oberschenkel- und Kniewinkel (rad) für Gang, Schrittweite, Phase und Sitzen. */
+  function legAng(gait, amp, ph, sit) {
+    const sw = Math.sin(ph), fwd = Math.cos(ph);
+    let th = amp * sw + 5 * D2R * gait, kn = (7 + 8 * gait + (22 + 70 * gait) * Math.max(0, fwd) ** 1.6 * Math.min(1, amp * 4)) * D2R;
+    th = mix(th, 80 * D2R, sit); kn = mix(kn, 84 * D2R, sit);
+    return [th, kn];
+  }
+  /** Wie tief reichen die Füsse unter die Hüfte (Standbein). */
+  function legDrop(gait, amp, ph, sit) {
+    let d = 0;
+    for (const p of [ph, ph + Math.PI]) { const [th, kn] = legAng(gait, amp, p, sit); d = Math.max(d, Math.cos(th) * 0.46 + Math.cos(th - kn) * 0.45); }
+    return d;
+  }
   /* ---------- Pilot */
   const P = {
     jacket: hexc('#2b4f7a'), pants: hexc('#2d3138'), boots: hexc('#6b4a2e'), helmet: hexc('#f4f4f2'), visor: hexc('#1d2228'),
@@ -364,7 +379,7 @@ void main(){
   };
   /** Glieder und Gurtzeug aus Ellipsoiden; liefert Liste {M, col} und wichtige Punkte. */
   function pilotParts(pp) {
-    const { hip, lean, head, gait, phase, sit, handL, handR } = pp;
+    const { hip, lean, head, gait, amp = 0, phase, sit, handL, handR } = pp;
     const parts = [], E = (M, col, spec = 0.05) => parts.push({ M, col, spec });
     const dirAt = (a, l) => [Math.sin(a) * l, Math.cos(a) * l, 0];
     const lam = lean * D2R;
@@ -380,14 +395,12 @@ void main(){
     E(basis(scl(fwd, 0.04), [0, 0.05, 0], [0, 0, 0.1], add(add(headC, scl(fwd, 0.105)), [0, -0.02, 0])), P.visor, 0.8);
     // Beine (Vorwärtskinematik)
     const leg = (zs, ph) => {
-      const run = gait, swing = Math.sin(ph);
-      let th = (run * 38 * swing + 6 * run) * D2R, kn = (12 + run * (48 + 40 * Math.max(0, Math.sin(ph + 1.2)))) * D2R;
-      th = mix(th, (78 + 6 * swing * 0) * D2R, sit); kn = mix(kn, 82 * D2R, sit);
+      const [th, kn] = legAng(gait, amp, ph, sit);
       const h = add(hip, [0, -0.04, zs]), kneeP = add(h, [Math.sin(th) * 0.46, -Math.cos(th) * 0.46, 0]);
       const sa = th - kn, ank = add(kneeP, [Math.sin(sa) * 0.45, -Math.cos(sa) * 0.45, 0]);
       E(segM(h, kneeP, 0.085), P.pants); E(segM(kneeP, ank, 0.065), P.pants);
-      const fa = sa + Math.PI / 2 - 0.15;
-      E(segM(add(ank, [-0.04 * Math.sin(fa), 0, 0]), add(ank, [Math.sin(fa) * 0.2, -Math.cos(fa) * 0.2 * 0 - 0.04, 0]), 0.055, 0.06), P.boots);
+      const fa = mix(Math.PI / 2 - 0.08 + 0.35 * Math.min(0, Math.sin(ph)) * gait, sa + Math.PI / 2 + 0.25, sit);   // Fuss bleibt flach, beim Absitzen gestreckt
+      E(segM(add(ank, [-0.05 * Math.sin(fa), -0.03, 0]), add(ank, [Math.sin(fa) * 0.2, -0.03 - Math.cos(fa) * 0.2, 0]), 0.05, 0.06), P.boots);
       return ank;
     };
     const ankL = leg(-0.1, phase), ankR = leg(0.1, phase + Math.PI);
@@ -419,24 +432,24 @@ void main(){
   const STEPS = [
     { t: 0, h: 'Startcheck', p: 'Gurte zu, Retter, Kappe und Leinen frei, Wind und Luftraum prüfen.' },
     { t: 2.6, h: 'Aufziehen', p: 'A-Gurte in der Hand, Oberkörper vor, gleichmässig losgehen. Die Arme folgen dem Schirm.' },
-    { t: 6.0, h: 'Kontrollieren', p: 'Kontrollblick nach oben: Kappe offen, über dir, Leinen frei. Vorschiessen kurz bremsen.' },
+    { t: 5.3, h: 'Kontrollieren', p: 'Kontrollblick nach oben: Kappe offen, über dir, Leinen frei. Vorschiessen kurz bremsen.' },
     { t: 7.7, h: 'Entscheiden', p: 'Stimmt alles? Nur dann weiter. Sonst abbrechen.' },
     { t: 8.5, h: 'Beschleunigen', p: 'Kräftig laufen, bis du abhebst. Erst in der Luft ins Gurtzeug setzen.' },
     { t: 12.6, h: 'In der Luft', p: 'Sitzen, Bremsen leicht, vom Hang weg fliegen.' },
   ];
   const T_END = 17;
   function buildTimeline() {
-    const hz = 120, n = Math.ceil(T_END * hz) + 1, tl = [];
-    let x = -1.2, y = null, airborne = false, tLift = 0, phase = 0;
+    const hz = 120, n = Math.ceil(T_END * hz) + 1, tl = [], dt = 1 / hz;
+    let x = -1.2, y = null, airborne = false, tLift = 0, phase = 0, th = 97, om = 0, vPrev = 0;
     const speed = t => {
       if (t < 2.6) return 0;
-      if (t < 6.0) return mix(0, 1.15, sstep(2.6, 3.3, t));
-      if (t < 8.5) return mix(1.15, 0.75, sstep(6.0, 6.6, t));
-      if (t < 11.6) return mix(0.75, 5.6, sstep(8.5, 11.2, t));
-      return mix(5.6, 7.4, sstep(11.6, 13.5, t));
+      if (t < 6.0) return mix(0, 1.15, sstep(2.6, 3.4, t));
+      if (t < 8.5) return mix(1.15, 0.75, sstep(5.9, 6.7, t));
+      if (t < 11.6) return mix(0.75, 5.6, sstep(8.4, 11.3, t));
+      return mix(5.6, 7.4, sstep(11.6, 13.6, t));
     };
     for (let i = 0; i < n; i++) {
-      const t = i / hz, v = speed(t), dt = 1 / hz;
+      const t = i / hz, v = speed(t), acc = (v - vPrev) / dt; vPrev = v;
       x += v * dt;
       const gH = G(x, 0) + 0.93;
       if (!airborne && t > 10.4 && v > 4.4) {
@@ -444,26 +457,38 @@ void main(){
         if (yn > G(x, 0) + 0.96) { airborne = true; tLift = t; }
       }
       if (airborne) y = Math.max(G(x, 0) + 0.96, y - 0.115 * v * dt * sstep(tLift, tLift + 1.2, t) - 0.02 * v * dt);
-      else y = gH - 0.03 * Math.abs(Math.sin(phase)) * sstep(0.5, 3, v);
-      phase += dt * (v < 0.1 ? 0 : 2.2 + v * 1.25);
-      // Schirmwinkel
-      let theta;
-      if (t < 2.6) theta = 97;
-      else if (t < 5.95) { const u = clamp((t - 2.6) / 3.35, 0, 1); theta = 97 * (1 - (u * u * u * (u * (6 * u - 15) + 10))); }
-      else if (t < 8.5) { const k = t - 5.95; theta = -13 * Math.sin(Math.PI * Math.min(1, k / 1.15)) * Math.exp(-k * 0.9) + 1.5 * sstep(6.8, 8, t); }
-      else if (!airborne) theta = 1.5 + 4 * sstep(8.5, 9.6, t) - 2 * sstep(10, 11, t);
-      else { const k = t - tLift; theta = 3.5 * Math.exp(-k * 0.8) * Math.cos(k * 2.6) - 1; }
-      const pull = sstep(2.6, 3.0, t) * (1 - sstep(5.6, 6.4, t));
-      const lay = 1 - sstep(2.75, 4.2, t);
-      const infl = mix(0.18, 1, sstep(2.9, 4.9, t));
-      const lag = 16 * Math.sin(Math.PI * clamp((t - 2.7) / 3.4, 0, 1)) ** 1.5;
-      const brake = 0.32 * sstep(6.05, 6.35, t) * (1 - sstep(6.9, 7.6, t)) + 0.12 * sstep(7.2, 8, t) * (1 - sstep(9, 10.5, t)) + 0.1 * sstep(12.6, 13.4, t);
-      const sit = airborne ? sstep(tLift + 0.9, tLift + 2.4, t) : 0;
-      const lean = mix(mix(4, 26, pull) + (t > 6 ? mix(10, 0, sstep(7.5, 8.4, t)) : 0) * (1 - pull) + 24 * sstep(8.5, 9.6, t) * (1 - sstep(tLift || 99, (tLift || 99) + 1.2, t)), -12, sit);
-      const head = -42 * sstep(6.0, 6.3, t) * (1 - sstep(7.2, 7.7, t)) + (t < 2.4 ? -10 * Math.sin(t * 1.3) ** 2 : 0) + mix(0, 8, sit);
-      const gait = airborne ? 0.6 * (1 - sit) : clamp(v / 5.2, 0, 1);
-      const brakeHands = sstep(5.9, 6.4, t);
-      tl.push({ t, x, y, theta, lay, infl, lag, brake, sit, lean, head, gait, phase, pull, brakeHands, airborne });
+      else y = gH;
+      // Schritte: Kadenz und Schrittlänge passen zur Geschwindigkeit, damit die Füsse nicht rutschen
+      const gait = airborne ? 0 : clamp(v / 5.2, 0, 1), steps = mix(1.7, 2.9, gait);
+      phase += dt * (v < 0.05 ? 0 : Math.PI * steps);
+      const stepLen = v / steps, amp = Math.asin(clamp(stepLen / 2 / 0.86, 0, 0.75));
+      // Schirm: gedämpfte Schwingung zu einem Ziel, Reibung am Boden, Trägheit beim Beschleunigen, Bremse dämpft
+      let target = 97, wn = 2.0, zeta = 0.5;
+      const brake = 0.34 * sstep(5.75, 6.05, t) * (1 - sstep(6.7, 7.5, t)) + 0.1 * sstep(7.2, 8, t) * (1 - sstep(9.2, 10.6, t)) + 0.1 * sstep(12.6, 13.6, t);
+      if (t >= 2.65) target = airborne ? 2.5 : (t < 8.5 ? 0 : 3.5);
+      if (t >= 2.65 && t < 5.2) wn = mix(0.8, 1.6, sstep(2.65, 4.4, t));             // Wand füllt sich, dann zieht der Schirm hoch
+      zeta += brake * 1.6;
+      let alp = wn * wn * (target - th) - 2 * zeta * wn * om;
+      if (th > 84 && t > 2.65) alp -= 4 * om;                                       // Hinterkante schleift im Gras
+      alp += clamp(acc, -3, 3) * 2.4;                                               // Pilot beschleunigt: Schirm bleibt kurz zurück
+      if (airborne && t - tLift < dt * 1.5) om += 9;                                 // Abheben: kleiner Pendelschwung
+      om += alp * dt; th += om * dt; if (th > 97) { th = 97; if (om > 0) om = 0; }
+      const pull = sstep(2.6, 3.0, t) * (1 - sstep(5.4, 6.3, t));
+      const lay = 1 - sstep(2.75, 4.3, t);
+      const infl = mix(0.16, 1, sstep(2.85, 5.0, t));
+      const lag = 17 * Math.sin(Math.PI * clamp((t - 2.7) / 3.5, 0, 1)) ** 1.4;
+      const roll = 5 * Math.sin(Math.PI * clamp((t - 3.6) / 3.6, 0, 1)) ** 2 * (t < 7.2 ? 1 : 0);
+      const sit = airborne ? sstep(tLift + 0.7, tLift + 2.6, t) : 0;
+      const lean = mix(4 + 22 * pull + 10 * sstep(5.9, 6.3, t) * (1 - sstep(7.4, 8.4, t)) + 22 * sstep(8.5, 9.8, t) * (airborne ? 1 - sstep(tLift, tLift + 1.4, t) : 1), -12, sit);
+      const head = -40 * sstep(5.95, 6.35, t) * (1 - sstep(7.1, 7.7, t)) + (t < 2.4 ? -14 * Math.sin(t * 1.25) ** 2 : 0) + 8 * sit;
+      const kick = airborne ? (1 - sit) * 0.7 : 0;                                   // Beine laufen nach dem Abheben noch kurz weiter
+      tl.push({ t, x, y, theta: th, lay, infl, lag, brake, sit, lean, head, gait: Math.max(gait, kick), amp: airborne ? 0.5 * (1 - sit) : amp, phase, pull, brakeHands: sstep(5.85, 6.45, t), roll, airborne });
+    }
+    // weich zeichnen (vor- und rückwärts), damit Übergänge ohne Ruck sind
+    for (const k of ['lean', 'head', 'gait', 'amp', 'brakeHands', 'sit', 'brake', 'pull', 'roll']) {
+      const a = 0.06;
+      for (let i = 1; i < tl.length; i++) tl[i][k] = mix(tl[i - 1][k], tl[i][k], a);
+      for (let i = tl.length - 2; i >= 0; i--) tl[i][k] = mix(tl[i + 1][k], tl[i][k], a);
     }
     return { hz, tl };
   }
@@ -541,14 +566,16 @@ void main(){
     function frame() {
       if (dead) return;
       resize();
-      const s = sample(t), hip = [s.x, s.y, 0];
+      const s = sample(t), grounded = s.airborne ? 0 : 1;
+      const hipG = G(s.x, 0) + 0.04 + legDrop(s.gait, s.amp, s.phase, s.sit) + 0.06;
+      const hip = [s.x, grounded ? hipG : Math.max(s.y, hipG), 0];
       // Hände: zuerst an den A-Gurten hinten oben, dann an den Bremsen
       const lam = s.lean * D2R, neck = add(hip, [Math.sin(lam) * 0.56, Math.cos(lam) * 0.56, 0]);
       const handA = z => add(neck, [-0.32, 0.12, z * 0.5]), handB = z => add(neck, [0.18 - 0.1 * s.sit, -0.08 - 0.25 * s.brake, z * 0.42]);
       const hb = s.brakeHands;
-      const pil = pilotParts({ hip, lean: s.lean, head: s.head, gait: s.gait, phase: s.phase, sit: s.sit, handL: lerp3(handA(-1), handB(-1), hb), handR: lerp3(handA(1), handB(1), hb) });
+      const pil = pilotParts({ hip, lean: s.lean, head: s.head, gait: s.gait, amp: s.amp, phase: s.phase, sit: s.sit, handL: lerp3(handA(-1), handB(-1), hb), handR: lerp3(handA(1), handB(1), hb) });
       const hang = scl(add(pil.kL, pil.kR), 0.5);
-      wingPoints({ hang, theta: s.theta, lay: s.lay, infl: s.infl, brake: s.brake, lag: s.lag, roll: 0 }, { pos: wpos });
+      wingPoints({ hang, theta: s.theta, lay: s.lay, infl: s.infl, brake: s.brake, lag: s.lag, roll: s.roll * D2R, time: t }, { pos: wpos });
       const wn = calcNormals(wpos, topo.idx);
       upd(R, wing, { pos: wpos, nrm: wn, col: topo.col, idx: topo.idx });
       // Leinen und Tragegurte
@@ -584,7 +611,7 @@ void main(){
       const az = (auto.az + cam.uAz) * D2R, el2 = clamp(auto.el + cam.uEl, -6, 70) * D2R, dist = auto.dist * cam.uZoom;
       const tgt = add(hip, [1.6 - 1.2 * s.lay + 9 * sstep(11.5, 16, t), mix(2.2, 3.4, 1 - s.lay) - 4 * sstep(11.5, 16, t), 0]);
       const eye = [tgt[0] - Math.cos(az) * Math.cos(el2) * dist, tgt[1] + Math.sin(el2) * dist, tgt[2] + Math.sin(az) * Math.cos(el2) * dist];
-      const gE = G(eye[0], eye[2]) + (eye[0] > 12 ? 26 : 1.6); if (eye[1] < gE) eye[1] = gE;
+      const gE = G(eye[0], eye[2]) + mix(1.6, 7, sstep(8, 40, eye[0])); if (eye[1] < gE) eye[1] = gE;
       const asp = cv.width / Math.max(1, cv.height), V = lookAt(eye, tgt), Pm = persp(50 * D2R, asp, 0.25, 16000);
       const VP = mul(Pm, V);
       gl.viewport(0, 0, cv.width, cv.height);

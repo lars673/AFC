@@ -39,6 +39,8 @@
     const h = b.h ? `<h3>${E(b.h)}</h3>` : '';
     if (b.anim) return `<div class="panel">${h}<div class="ln-fig" data-anim="${E(b.anim)}"><svg viewBox="0 0 320 320" role="img" aria-label="${E(b.h || 'Animation')}"></svg></div>
       <div class="ln-figrow"><span class="ln-cap"></span><b class="ln-var"></b></div><p class="fine">Eigene Animation von AFC. ${E(b.cap || '')}</p></div>`;
+    if (b.anim3d) return `<div class="panel">${h}<div class="ln-3d l3d" data-scene="${E(b.anim3d)}" role="img" aria-label="${E(b.h || '3D-Animation')}"></div>
+      <p class="fine">Eigene 3D-Animation von AFC. ${E(b.cap || '')}</p></div>`;
     if (b.steps) return `<div class="panel">${h}${b.note ? `<p class="fine">${E(b.note)}</p>` : ''}<ol class="ln-steps">${b.steps.map(([a, t]) => `<li><b>${E(a)}</b> ${E(t)}</li>`).join('')}</ol></div>`;
     if (b.list) return `<div class="panel">${h}<ul>${b.list.map(x => `<li>${E(x)}</li>`).join('')}</ul></div>`;
     if (b.p) return `<div class="panel">${h}${b.p.map(x => `<p>${E(x)}</p>`).join('')}</div>`;
@@ -136,13 +138,31 @@
   }
   const ANIMS = { thermal, heli, lee };
 
+  // 3D-Szenen: lernen-3d.js erst laden, wenn eine Seite sie braucht (WebGL, ca. 40 KB).
+  let load3d = null, mounts = [];
+  function need3d() {
+    if (window.AFCLearn3D) return Promise.resolve(window.AFCLearn3D);
+    return load3d ||= new Promise((ok, no) => {
+      const s = document.createElement('script'); s.src = '/lernen-3d.js'; s.async = true;
+      s.onload = () => window.AFCLearn3D ? ok(window.AFCLearn3D) : no(new Error('3D fehlt'));
+      s.onerror = () => { load3d = null; no(new Error('3D lädt nicht')); };
+      document.head.appendChild(s);
+    });
+  }
+  function mount3d(box) {
+    need3d().then(A => { if (box.isConnected) mounts.push(A.mount(box, box.dataset.scene)); })
+      .catch(() => { if (box.isConnected) box.innerHTML = '<p class="l3d-none">Die 3D-Animation lädt gerade nicht. Später nochmals versuchen.</p>'; });
+  }
+
   function render(el) {
     cancelAnimationFrame(st.anim);
+    for (const m of mounts) m.destroy?.(); mounts = [];
     const L = window.AFCLernen;
     if (!L) { el.innerHTML = '<div class="panel"><p>Die Lerninhalte laden noch …</p></div>'; return; }
     const l = st.open && L.lessonById(st.open);
     el.innerHTML = l && L.isReady(l) ? lesson(l) : hub();
     for (const fig of el.querySelectorAll('.ln-fig')) ANIMS[fig.dataset.anim]?.(fig);
+    for (const box of el.querySelectorAll('.ln-3d')) mount3d(box);
   }
 
   /** Klicks im Reiter: gibt true zurück, wenn behandelt. */

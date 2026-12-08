@@ -1732,6 +1732,17 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 .ln-fig .ln-mut { stroke: var(--muted); opacity: .7; }
 .ln-fig .ln-ring { stroke: var(--line); }
 .ln-fig .ln-txt { fill: var(--muted); font: 500 12px var(--f-body); }
+.ln-3d { position: relative; aspect-ratio: 4 / 5; max-height: 520px; margin: 0 auto; border-radius: 12px; overflow: hidden; background: #b9d3ea; }
+@media (min-width: 640px) { .ln-3d { aspect-ratio: 16 / 10; } }
+.l3d .l3d-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.l3d .l3d-cap { position: absolute; left: 12px; top: 10px; right: 12px; display: flex; flex-direction: column; gap: 2px; max-width: 480px; color: #fff; text-shadow: 0 1px 3px #0009; font: 500 14px/1.3 var(--f-body); pointer-events: none; }
+.l3d .l3d-h { font-weight: 700; }
+.l3d .l3d-bar { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; gap: 8px; align-items: center; }
+.l3d .l3d-bar input { flex: 1; accent-color: var(--accent); }
+.l3d .l3d-bar button { border: 0; border-radius: 999px; padding: 7px 12px; min-height: 34px; background: #fffe; color: #123; font: 600 13px var(--f-body); }
+.l3d .l3d-bar button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.l3d .l3d-hint { position: absolute; right: 12px; bottom: 50px; color: #fffd; text-shadow: 0 1px 2px #0008; font-size: 12px; pointer-events: none; }
+.l3d .l3d-none { padding: 24px; text-align: center; color: #123; }
 .ln-figrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; }
 .ln-cap { font-weight: 500; min-height: 2.9em; }
 .ln-var { font: 700 26px/1 var(--f-num); white-space: nowrap; }
