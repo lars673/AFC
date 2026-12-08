@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '12.23';
+const APP_VER = '12.24';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -1783,7 +1783,8 @@ function pushHtml() {
 function applyDeepLink(url) {
   let q;
   try { q = new URL(url, location.href).searchParams; } catch { return; }
-  const tab = q.get('tab'), site = q.get('site'), flight = q.get('flight');
+  const tab = q.get('tab'), site = q.get('site'), flight = q.get('flight'), brief = q.get('brief');
+  if (/^\d{1,12}$/.test(brief || '')) { setTab('group'); schoolBrief(brief); }
   if (q.get('quick')) { const go = (n = 0) => (S.plan && LB.data ? quickRate() : n < 30 && setTimeout(() => go(n + 1), 400)); go(); }
   if (tab && $('#v-' + tab)) setTab(tab);
   if (flight) lbLoad().then(d => { if (d.flights.some(x => x.id === flight)) flightForm(flight); }).catch(() => {});
@@ -4758,6 +4759,22 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'delacc': deleteAccount(); break;
+    case 'schnew': schoolNewDlg(); break;
+    case 'schset': schoolSetDlg(id, b.dataset.v); break;
+    case 'schday': SC.day[id] = b.dataset.v; renderGroup(); break;
+    case 'schsend': schoolSendDlg(b.dataset.c, id, b.dataset.d); break;
+    case 'schbrief': schoolBrief(id); break;
+    case 'schpreview': { const p = $('#schPrev'); if (p) { p.hidden = !p.hidden; b.textContent = p.hidden ? 'Beispiel-Quiz ansehen' : 'Beispiel-Quiz ausblenden'; } break; }
+    case 'schremind': try { b.disabled = true; const j = await jsonPost(`/api/schule/brief/${id}/remind`, {}); toast(j.sent ? `Erinnerung an ${j.sent} ${j.sent === 1 ? 'Gerät' : 'Geräte'} gesendet` : j.open ? 'Erinnert. Wer keine Mitteilungen eingeschaltet hat, sieht es beim nächsten Öffnen von AFC.' : 'Alle haben es schon gesehen'); } catch (err) { toast(errTxt(err)); b.disabled = false; } break;
+    case 'schbdel': if (await ask({ title: 'Briefing löschen?', text: 'Es verschwindet bei allen Schülern, samt den Quiz-Antworten.', ok: 'Löschen', danger: true })) { try { schoolSet(await jsonPost('/api/schule/brief/' + id, undefined, 'DELETE')); SC.morning = {}; closeDlg($('#siteDlg')); renderGroup(); toast('Briefing gelöscht'); } catch (err) { toast(errTxt(err)); } } break;
+    case 'schlink': schoolLinkDlg(id); break;
+    case 'schcode': if (await ask({ title: 'Neuen Klassen-Link erstellen?', text: 'Der bisherige Link funktioniert dann nicht mehr. Wer schon in der Klasse ist, bleibt drin.', ok: 'Neuer Link' })) { try { schoolSet(await jsonPost(`/api/schule/class/${id}/code`, {})); schoolLinkDlg(id); } catch (err) { toast(errTxt(err)); } } break;
+    case 'schshare': navigator.share?.({ title: 'AFC Klasse', text: SC.share }).catch(() => {}); break;
+    case 'schcopy': try { await navigator.clipboard.writeText(SC.share); toast('Text kopiert'); } catch { prompt('Kopieren:', SC.share); } break;
+    case 'schkick': if (await ask({ title: `${b.dataset.v} aus der Klasse entfernen?`, text: 'Die Person sieht deine Briefings dann nicht mehr. Ihr Konto bleibt.', ok: 'Entfernen', danger: true })) { try { const j = await jsonPost(`/api/schule/class/${b.dataset.c}/member/${id}`, undefined, 'DELETE'); schoolSet(j); schoolSetDlg(b.dataset.c); } catch (err) { toast(errTxt(err)); } } break;
+    case 'schdel': if (await ask({ title: 'Klasse löschen?', text: 'Alle Briefings und Quiz-Antworten dieser Klasse werden gelöscht. Die Konten der Schüler bleiben.', ok: 'Klasse löschen', danger: true })) { try { schoolSet(await jsonPost('/api/schule/class/' + id, undefined, 'DELETE')); closeDlg($('#siteDlg')); toast('Klasse gelöscht'); } catch (err) { toast(errTxt(err)); } } break;
+    case 'schleave': if (await ask({ title: 'Klasse verlassen?', text: 'Du siehst die Briefings dieser Klasse dann nicht mehr.', ok: 'Verlassen', danger: true })) { try { schoolSet(await jsonPost('/api/schule/leave', { classId: Number(id) })); closeDlg($('#siteDlg')); } catch (err) { toast(errTxt(err)); } } break;
+    case 'admteach': try { await jsonPost('/api/admin/teacher', { uid: id, on: b.dataset.v === '1' }); await adminLoad(); dlg('#siteDlg', adminHtml()); toast(b.dataset.v === '1' ? 'Freigeschaltet: kann jetzt in «Gruppe» eine Klasse einrichten' : 'Fluglehrer-Recht entzogen'); } catch (err) { toast(errTxt(err)); } break;
     case 'feedback': closeDlg($('#siteDlg')); feedbackForm(b.dataset.v || 'idea'); break;
     case 'nofly': closeDlg($('#siteDlg')); noflyForm(id || [...S.fav][0]); break;
     case 'survey': surveyForm(); break;
@@ -4989,6 +5006,15 @@ document.addEventListener('click', async e => {
 document.addEventListener('submit', e => {
   const fid = e.target.id;
   if (['tfStart', 'tfEnable', 'tfRec', 'tfOff'].includes(fid)) { e.preventDefault(); twofaForm(e.target); }
+  if (['schSendForm', 'schQuiz', 'schNewForm', 'schSitesForm', 'schClassForm'].includes(fid)) {
+    e.preventDefault();
+    if (fid === 'schSendForm') schoolSend(e.target);
+    if (fid === 'schQuiz') schoolQuiz(e.target);
+    if (fid === 'schNewForm') schoolNew(e.target);
+    if (fid === 'schSitesForm') schoolSave(e.target, 'sites');
+    if (fid === 'schClassForm') schoolSave(e.target, 'name');
+    return;
+  }
   if (['gateForm', 'profForm', 'quickForm', 'pwForm', 'fbForm', 'noflyForm', 'surveyForm', 'grpForm'].includes(fid) || e.target.classList?.contains('grp-reply')) e.preventDefault();
   if (fid === 'gateForm') gateSubmit(e.target);
   if (fid === 'profForm') saveProfile(e.target);
@@ -5101,7 +5127,7 @@ function renderMe() {
   const f = $('#fbBtn'); if (f) f.hidden = !ME.user;
 }
 function setMe(j) {
-  ME.user = j.user; ME.twofa = j.twofa || null; ME.profile = j.profile || {}; ME.prefs = j.prefs || {}; ME.stats = j.stats || null; ME.survey = !!j.survey; ME.test = j.test || null; applySrc(j.src);
+  ME.user = j.user; ME.twofa = j.twofa || null; ME.profile = j.profile || {}; ME.prefs = j.prefs || {}; ME.stats = j.stats || null; ME.survey = !!j.survey; ME.test = j.test || null; ME.schule = j.schule || null; applySrc(j.src);
   store.set('me', { user: ME.user, profile: ME.profile, stats: ME.stats });
   renderMe();
 }
@@ -5126,12 +5152,19 @@ function applyServerPrefs(j) {
 }
 /** Beim Start: angemeldet? Einladung im Link? Ohne Verbindung mit dem gespeicherten Stand weiter. */
 async function authInit() {
-  const q = new URLSearchParams(location.search), code = q.get('invite') || q.get('reset');
+  const q = new URLSearchParams(location.search), code = q.get('invite') || q.get('reset'), klasse = q.get('klasse');
   const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 5000);
   try {
-    const r = await rawFetch('/api/auth/state' + (code ? '?invite=' + encodeURIComponent(code) : ''), { cache: 'no-store', signal: ctl.signal });
+    const r = await rawFetch('/api/auth/state' + (code ? '?invite=' + encodeURIComponent(code) : klasse ? '?klasse=' + encodeURIComponent(klasse) : ''), { cache: 'no-store', signal: ctl.signal });
     const st = await r.json();
     ME.state = st;
+    // Klassen-Link ohne Anmeldung: Konto anlegen (oder anmelden und danach beitreten)
+    if (klasse && st.auth && !st.user) {
+      applySrc(st.src);
+      if (st.klasse?.ok && !st.klasse.full) { store.set('klasse', klasse); showGate('register', { klasse, name: st.klasse.teacher, klasseName: st.klasse.name, school: st.klasse.school }); return false; }
+      history.replaceState(null, '', '/');
+      showGate('login', { msg: st.klasse?.full ? 'Diese Klasse ist voll. Bitte den Fluglehrer fragen.' : 'Dieser Klassen-Link ist nicht mehr gültig. Bitte den Fluglehrer um einen neuen.' }); return false;
+    }
     if (code) {
       applySrc(st.src);
       if (st.invite?.ok) { showGate(st.invite.kind === 'reset' ? 'reset' : 'register', { code, name: st.invite.name }); return false; }
@@ -5155,7 +5188,7 @@ function gateHtml(mode, o) {
   const T = {
     login: ['Anmelden', 'Willkommen zurück. Melde dich mit deiner E-Mail und deinem Passwort an.', `${email}${pw('password', 'current-password')}`, 'Anmelden',
       '<p class="fine">Passwort vergessen? Schreib Lars kurz, er schickt dir einen Link für ein neues Passwort.</p><p class="fine">Noch kein Konto? AFC ist in der Testphase. <a href="/start">Auf die Warteliste</a></p>'],
-    register: ['Willkommen bei AFC', `${esc(o?.name || 'Lars')} hat dich zur Testphase eingeladen. Erstelle dein Konto, das dauert eine Minute.`, `${name}${email}${pw('password', 'new-password', 'Passwort (mindestens 8 Zeichen)')}
+    register: ['Willkommen bei AFC', o?.klasse ? `${esc(o.name || 'Dein Fluglehrer')}${o.school ? ' (' + esc(o.school) + ')' : ''} hat dich in die Klasse «${esc(o.klasseName || '')}» eingeladen. Erstelle dein Konto, das dauert eine Minute. Schon ein Konto? Dann unten anmelden, danach bist du in der Klasse.` : `${esc(o?.name || 'Lars')} hat dich zur Testphase eingeladen. Erstelle dein Konto, das dauert eine Minute.`, `${name}${email}${pw('password', 'new-password', 'Passwort (mindestens 8 Zeichen)')}
       <label class="chk gate-chk"><input type="checkbox" name="privacy" required><span>Ich habe die <a href="/privacy" target="_blank" rel="noopener">Datenschutzerklärung</a> gelesen. Deine Daten liegen auf dem AFC-Server und werden nie verkauft.</span></label>`, 'Konto erstellen',
       '<p class="fine">Schon ein Konto? <button type="button" class="linkbtn" data-act="gate" data-v="login">Hier anmelden</button></p>'],
     reset: ['Neues Passwort', `${o.name ? esc(o.name) + ', w' : 'W'}ähle ein neues Passwort. Danach bist du gleich angemeldet.`, pw('password', 'new-password', 'Neues Passwort (mindestens 8 Zeichen)'), 'Passwort speichern', ''],
@@ -5169,7 +5202,7 @@ function gateHtml(mode, o) {
     <div class="gate-brand"><img src="/icon-192.png" alt="" width="56" height="56"><div><b>AFC</b><span>Flugwetter Berner Oberland · Testphase</span></div></div>
     <h1 id="gateT">${T[0]}</h1><p class="gate-lead">${T[1]}</p>
     ${o.msg ? `<p class="gate-msg">${esc(o.msg)}</p>` : ''}
-    <form id="gateForm" data-mode="${mode}" data-code="${esc(o.code || '')}" data-ticket="${esc(o.ticket || '')}" novalidate>${T[2]}
+    <form id="gateForm" data-mode="${mode}" data-code="${esc(o.code || '')}" data-klasse="${esc(o.klasse || '')}" data-ticket="${esc(o.ticket || '')}" novalidate>${T[2]}
       <p class="gate-err" role="alert"></p>
       <button class="btn gate-go" type="submit">${T[3]}</button></form>
     ${T[4]}
@@ -5193,10 +5226,11 @@ async function gateSubmit(form) {
   if (mode === 'register' && !f.privacy) { err.textContent = 'Bitte bestätige, dass du die Datenschutzerklärung gelesen hast.'; return; }
   btn.disabled = true; btn.textContent = 'Einen Moment …';
   try {
-    const j = await jsonPost({ login: '/api/auth/login', register: '/api/auth/register', reset: '/api/auth/reset', setup: '/api/auth/setup' }[mode], { ...f, email: f.email?.trim(), invite: form.dataset.code || undefined, prefs: mode === 'setup' ? prefsLocal() : undefined });
+    const j = await jsonPost({ login: '/api/auth/login', register: '/api/auth/register', reset: '/api/auth/reset', setup: '/api/auth/setup' }[mode], { ...f, email: f.email?.trim(), invite: form.dataset.code || undefined, klasse: mode === 'register' && form.dataset.klasse ? form.dataset.klasse : undefined, prefs: mode === 'setup' ? prefsLocal() : undefined });
     if (j.twofa) { ME.gateNext = mode; showGate('twofa', { ticket: j.ticket }); return; }
     if (mode === 'login' || mode === 'register') for (const k of PERSONAL) store.del(k);   // Gerät könnte vorher jemand anderem gehört haben
     store.set('welcome', mode);
+    if (mode === 'register' && form.dataset.klasse) { store.del('klasse'); location.replace('/?tab=group'); return; }
     location.replace(mode === 'register' || mode === 'setup' ? '/?tab=profile' : '/');
   } catch (e) { err.textContent = errTxt(e); btn.disabled = false; btn.textContent = { login: 'Anmelden', register: 'Konto erstellen', reset: 'Passwort speichern', setup: 'Konto erstellen' }[mode]; }
 }
@@ -7346,6 +7380,7 @@ function recapDraw(dt) {
 const G = { data: null, date: null, req: null, form: store.get('grpForm', null) };
 async function groupLoad(date = G.date) {
   if (!ME.user) return null;
+  schoolLoad().catch(() => {});
   const r = await fetch('/api/community' + (date ? '?date=' + date : ''), { headers: { 'X-AFC-Client': clientId } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Fehler ' + r.status);
@@ -7363,7 +7398,7 @@ function groupDot() {
   if (!b) return;
   const seen = store.get('grpSeen', '') || '';
   const fresh = (G.data?.posts || []).some(p => !p.mine && (p.at > seen || p.replies.some(r => !r.mine && r.at > seen)));
-  b.classList.toggle('has-new', fresh && S.tab !== 'group');
+  b.classList.toggle('has-new', (fresh || schoolUnseen().length > 0) && S.tab !== 'group');
 }
 const GRP_ICON = { report: '🪂', plan: '📅', ask: '💬', warn: '⚠️', brief: '🎬' };
 /** Bester AFC-Score des Tages für einen Startplatz (aus dem geladenen Plan). */
@@ -7424,7 +7459,7 @@ function renderGroup() {
   const d = G.data, t = d.today, y = new Date(Date.parse(t) - 86400000).toISOString().slice(0, 10);
   const plans = d.posts.filter(p => p.kind === 'plan' && p.date >= t).sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at));
   const feed = d.posts.filter(p => !(p.kind === 'plan' && p.date >= t));
-  el.innerHTML = `
+  el.innerHTML = `${schoolHtml()}
     <div class="panel"><div class="grp-top"><h3>${d.date === t ? 'Heute' : d.date === y ? 'Gestern' : esc(dayWord(d.date))} an den Startplätzen</h3>
       <div class="seg" role="group" aria-label="Tag"><button type="button" aria-pressed="${d.date === t}" data-act="grpday" data-v="">Heute</button><button type="button" aria-pressed="${d.date === y}" data-act="grpday" data-v="${y}">Gestern</button></div></div>
       ${d.sites.length ? `<div class="grp-sites">${d.sites.map(x => groupSiteHtml(x, d.reasons)).join('')}</div>` : `<p class="fine" style="margin:0">${d.date === t ? 'Heute hat noch niemand einen Flug oder «nicht gestartet» eingetragen.' : 'An diesem Tag hat niemand etwas eingetragen.'}</p>`}
@@ -7433,6 +7468,245 @@ function renderGroup() {
     <div class="panel"><h3>Teilen</h3>${groupFormHtml()}</div>
     <div class="grp-feed">${feed.length ? feed.map(groupPostHtml).join('') : '<div class="panel"><p class="fine" style="margin:0">Noch keine Beiträge. Schreib, wie dein Flug war, wo die Thermik ging oder wann du fliegen gehst.</p></div>'}</div>
     <p class="fine" style="text-align:center">Beiträge bleiben 14 Tage sichtbar und nur für Piloten mit einem AFC-Konto.</p>`;
+}
+/* ------------------------------------------------------------------ Flugschul-Modus (12.24)
+   Fluglehrer: Morgenblick (wo ist es heute für Schüler sicher?), Briefing an die Klasse, sehen wer es gelesen und
+   das Quiz gelöst hat. Schüler: Briefing ansehen und ein kurzes Quiz zum Tag. Gerechnet wird mit «Vorsichtig». */
+const SC = { data: null, req: null, day: {}, morning: {}, mreq: {}, open: null };
+const SCH_V = { go: 'Für Schüler geeignet', check: 'Nur mit Fluglehrer prüfen', no: 'Nicht für Schüler' };
+async function schoolLoad() {
+  if (!ME.user) return null;
+  const j = await rawFetch('/api/schule', { cache: 'no-store' }).then(async r => { const x = await r.json().catch(() => ({})); if (!r.ok) throw new Error(x.error || 'Fehler ' + r.status); return x; });
+  schoolSet(j);
+  return j;
+}
+function schoolSet(j) {
+  SC.data = j;
+  if (S.tab === 'group' && G.data) renderGroup();
+  groupDot();
+}
+/** Neue Briefings, die ich als Schüler noch nicht geöffnet habe (für den roten Punkt am Reiter). */
+const schoolUnseen = () => (SC.data?.classes || []).filter(c => c.role === 'student').flatMap(c => c.briefs).filter(b => !b.seen && b.date >= (SC.data.today || todayKey()));
+const schDay = date => { const t = todayKey(); return date === t ? 'heute' : dayWord(date); };
+const schVcls = k => (k === 'go' ? 'v-go' : k === 'check' ? 'v-check' : 'v-no');
+function schoolHtml() {
+  const d = SC.data;
+  if (!d) return '';
+  const cs = d.classes || [];
+  if (!cs.length) return d.teacher ? `<div class="panel sch sch-empty"><div class="sch-head"><div><span class="sch-kicker">Flugschule</span><h3>Klasse einrichten</h3></div></div>
+    <p class="fine" style="margin:0 0 10px">Am Morgen auf einen Blick sehen, wo es für Schüler sicher ist, das Briefing an die Klasse senden und sehen, wer es gelesen hat. Zu jedem Briefing bekommt jeder Schüler ein kurzes Quiz zum Tag.</p>
+    <div class="btn-row" style="justify-content:flex-start"><button class="btn" type="button" data-act="schnew">Klasse einrichten</button></div></div>` : '';
+  return cs.map(c => c.role === 'teacher' ? schoolTeacherHtml(c) : schoolStudentHtml(c)).join('');
+}
+function schHead(c) {
+  const who = c.role === 'teacher' ? `${c.students} ${c.students === 1 ? 'Schüler' : 'Schüler'}` : `Fluglehrer: ${c.teachers.map(t => t.name).join(', ')}`;
+  return `<div class="sch-head"><div><span class="sch-kicker">${esc(c.school || 'Flugschule')}</span><h3>${esc(c.name)}</h3><small>${esc(who)}</small></div>
+    ${c.role === 'teacher' ? `<button class="btn sec sm" type="button" data-act="schset" data-id="${c.id}" aria-label="Klasse ${esc(c.name)} verwalten">Klasse</button>` : ''}</div>`;
+}
+function schoolStudentHtml(c) {
+  const t = todayKey();
+  const list = c.briefs.slice().sort((a, b) => (b.date >= t) - (a.date >= t) || (a.date >= t ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)) || b.at.localeCompare(a.at));
+  const card = b => {
+    const st = b.quiz ? `<span class="sch-state done">Quiz ${b.quiz.right}/${b.quiz.total}</span>` : b.seen ? '<span class="sch-state">Quiz offen</span>' : '<span class="sch-state new">Neu</span>';
+    return `<button type="button" class="sch-brief ${schVcls(b.verdict?.k)}${b.date < t ? ' past' : ''}" data-act="schbrief" data-id="${b.id}">
+      <span class="sch-brief-main"><b>${esc(b.siteName)} · ${esc(schDay(b.date))}</b><span class="sch-v">${esc(b.verdict?.label || '')}</span>
+      ${b.meet ? `<small>Treffpunkt: ${esc(b.meet)}</small>` : ''}${b.note ? `<small class="sch-note">${esc(b.note)}</small>` : ''}
+      <small>Briefing von ${esc(b.teacher.name)} · ${esc(whenTxt(b.at))}</small></span>${st}</button>`;
+  };
+  return `<div class="panel sch">${schHead(c)}
+    ${list.length ? `<div class="sch-briefs">${list.map(card).join('')}</div>` : '<p class="fine" style="margin:0">Noch kein Briefing. Sobald dein Fluglehrer eines schickt, steht es hier und du bekommst eine Mitteilung.</p>'}</div>`;
+}
+function schoolTeacherHtml(c) {
+  const t = todayKey(), dates = S.plan?.dates?.slice(0, 3) || [t];
+  const date = SC.day[c.id] && dates.includes(SC.day[c.id]) ? SC.day[c.id] : (new Date().getHours() >= 17 && dates[1] ? dates[1] : dates[0]);
+  SC.day[c.id] = date;
+  const m = SC.morning[c.id];
+  if ((!m || m.date !== date || Date.now() - m.at > 5 * 60000) && !SC.mreq[c.id]) {
+    SC.mreq[c.id] = rawFetch(`/api/schule/morgen?class=${c.id}&date=${date}`, { cache: 'no-store' }).then(r => r.json()).then(j => { SC.morning[c.id] = { date, at: Date.now(), data: j }; })
+      .catch(() => { SC.morning[c.id] = { date, at: Date.now(), data: { ok: false, error: 'Keine Verbindung' } }; }).finally(() => { SC.mreq[c.id] = null; if (S.tab === 'group') renderGroup(); });
+  }
+  const md = m?.date === date ? m.data : null;
+  const row = s => `<div class="sch-row ${schVcls(s.verdict.k)}"><span class="sch-dot" aria-hidden="true"></span>
+      <button type="button" class="sch-row-main" data-act="site" data-id="${esc(s.siteId)}"><b>${esc(s.name)}</b><small><span class="sch-v">${esc(s.verdict.label)}</span>${s.best ? ` · ${s.best.from}–${s.best.to} Uhr` : ''}</small>${s.verdict.why?.[0] && s.verdict.k !== 'go' ? `<small class="sch-why">${esc(s.verdict.why[0].t)}</small>` : ''}</button>
+      ${s.sent ? `<button type="button" class="btn sec sm sch-sent" data-act="schbrief" data-id="${s.sent}">Gesendet ✓</button>` : `<button type="button" class="btn sm" data-act="schsend" data-id="${esc(s.siteId)}" data-c="${c.id}" data-d="${esc(date)}">Senden</button>`}</div>`;
+  const morning = !md ? '<div class="warm sm"><div class="spinner"></div>Morgenblick wird gerechnet …</div>'
+    : !md.ok ? `<p class="fine" style="margin:0">${esc(md.error || 'Gerade nicht verfügbar.')}</p>`
+    : `${md.region || md.conf?.level === 'unsicher' ? `<p class="sch-alert">${md.region ? `Lage in der Region: <b>${esc(md.region)}</b>. ` : ''}${md.conf?.level === 'unsicher' ? `Prognose unsicher: ${esc(md.conf.why[0] || '')}.` : ''}</p>` : ''}
+      <div class="sch-rows">${md.sites.map(row).join('') || '<p class="fine">Keine Startplätze.</p>'}</div>
+      <p class="fine" style="margin:8px 0 0">Gerechnet wie für Schüler (Stufe «Vorsichtig»). ${md.own ? 'Startplätze der Klasse.' : 'Deine Favoriten oder die besten Startplätze.'} <button type="button" class="linkbtn" data-act="schset" data-id="${c.id}" data-v="sites">${md.own ? 'Ändern' : 'Startplätze der Klasse wählen'}</button></p>`;
+  const briefs = c.briefs.slice(0, 8).map(b => {
+    const st = b.status, pct = st?.total ? Math.round(st.seen / st.total * 100) : 0;
+    return `<button type="button" class="sch-sbrief ${schVcls(b.verdict?.k)}" data-act="schbrief" data-id="${b.id}"><span class="sch-sbrief-main"><b>${esc(b.siteName)} · ${esc(schDay(b.date))}</b>
+      <small>${st ? `${st.seen} von ${st.total} gesehen · Quiz ${st.quiz}${st.avg != null ? ` (Ø ${st.avg} %)` : ''}` : ''}</small>
+      <span class="sch-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></span><span class="sch-go" aria-hidden="true">›</span></button>`;
+  }).join('');
+  return `<div class="panel sch">${schHead(c)}
+    <div class="grp-top sch-mtop"><h4>Wo ist es ${esc(schDay(date))} für Schüler sicher?</h4>
+      <div class="seg" role="group" aria-label="Tag">${dates.map(x => `<button type="button" aria-pressed="${x === date}" data-act="schday" data-id="${c.id}" data-v="${x}">${esc(x === t ? 'Heute' : schDay(x).replace(/^./, s => s.toUpperCase()).split(',')[0])}</button>`).join('')}</div></div>
+    ${morning}
+    ${briefs ? `<h4 class="sch-h4">Gesendete Briefings</h4><div class="sch-sbriefs">${briefs}</div>` : ''}
+    ${!c.students ? `<p class="sch-alert">Noch keine Schüler in der Klasse. <button type="button" class="linkbtn" data-act="schlink" data-id="${c.id}">Klassen-Link teilen</button></p>` : ''}</div>`;
+}
+/* ---- Briefing senden */
+function schoolSendDlg(classId, siteId, date) {
+  const c = SC.data?.classes.find(x => x.id === Number(classId)), m = SC.morning[classId]?.data, s = m?.sites?.find(x => x.siteId === siteId);
+  if (!c || !s) return;
+  const sugg = s.verdict.k === 'go' ? 'Wir fliegen. ' : s.verdict.k === 'check' ? 'Wir schauen vor Ort, ob es geht. ' : 'Heute kein Flugtag für euch. ';
+  dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">Briefing an ${esc(c.name)}</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
+    <div class="sch-sum ${schVcls(s.verdict.k)}"><b>${esc(s.name)} · ${esc(schDay(date))}</b><span class="sch-v">${esc(s.verdict.label)}</span>${s.best ? `<small>Bestes Fenster ${s.best.from}–${s.best.to} Uhr, Score ${s.best.score} (Vorsichtig)</small>` : ''}
+      ${(s.verdict.why || []).map(w => `<small class="sch-why l-${esc(w.lvl)}">${esc(w.t)}</small>`).join('')}</div>
+    <form id="schSendForm" class="prof-form" data-c="${c.id}" data-s="${esc(siteId)}" data-d="${esc(date)}">
+      <label class="fld"><span>Treffpunkt und Zeit (freiwillig)</span><input type="text" name="meet" maxlength="80" placeholder="z.B. 9:00 Talstation"></label>
+      <label class="fld"><span>Nachricht an die Klasse</span><textarea name="note" rows="3" maxlength="500" placeholder="z.B. Material kontrollieren, Funk mitnehmen.">${esc(sugg)}</textarea></label>
+      <p class="fine" style="margin:0">${c.students} ${c.students === 1 ? 'Schüler bekommt' : 'Schüler bekommen'} eine Mitteilung und ein kurzes Quiz zum Tag. Du siehst, wer es gelesen hat.</p>
+      <p class="gate-err" role="alert"></p>
+      <div class="btn-row"><button class="btn sec" type="button" data-act="closemsg">Abbrechen</button><button class="btn" type="submit">An Klasse senden</button></div></form></div>`);
+}
+async function schoolSend(form) {
+  const f = Object.fromEntries(new FormData(form)), err = form.querySelector('.gate-err'), btn = form.querySelector('[type=submit]');
+  btn.disabled = true;
+  try {
+    const j = await jsonPost('/api/schule/brief', { classId: Number(form.dataset.c), siteId: form.dataset.s, date: form.dataset.d, note: f.note, meet: f.meet });
+    SC.morning[form.dataset.c] = null; schoolSet(j); closeDlg($('#msgDlg')); toast('Briefing gesendet');
+  } catch (e) { err.textContent = 'Nicht gesendet: ' + errTxt(e); btn.disabled = false; }
+}
+/* ---- Briefing ansehen (Schüler und Fluglehrer) */
+const SCH_FACT = r => [
+  num(r?.speed) ? ['Wind', `${r.speed} km/h${num(r.dir) ? ' aus ' + dirTxt(r.dir) : ''}`] : null,
+  num(r?.gust) ? ['Böen', `${r.gust} km/h`] : null,
+  num(r?.cloudMargin) ? ['Wolkenbasis', `${Math.round(r.cloudMargin / 50) * 50} m über Start`] : null,
+  num(r?.thermalTop) && (r.sun ?? 100) >= 80 ? ['Thermik bis', `ca. ${Math.round(r.thermalTop / 100) * 100} m`] : null,
+  r?.valley && num(r.valley[0]) ? ['Talwind Landeplatz', `${r.valley[0]} km/h, Böen ${r.valley[1] ?? r.valley[0]}`] : null
+].filter(Boolean);
+const dirTxt = d => ['Nord', 'Nordost', 'Ost', 'Südost', 'Süd', 'Südwest', 'West', 'Nordwest'][Math.round((((d % 360) + 360) % 360) / 45) % 8];
+async function schoolBrief(id) {
+  SC.open = Number(id);
+  S.panel = 'schbrief';
+  dlg('#siteDlg', '<div class="dlg-in"><div class="warm"><div class="spinner"></div>Briefing wird geladen …</div></div>');
+  try {
+    const j = await rawFetch('/api/schule/brief/' + id, { cache: 'no-store' }).then(async r => { const x = await r.json().catch(() => ({})); if (!r.ok) throw new Error(x.error || 'Fehler ' + r.status); return x; });
+    if (SC.open !== Number(id) || !isOpen($('#siteDlg'))) return;
+    SC.cur = j;
+    dlg('#siteDlg', schoolBriefHtml(j));
+    if (j.role === 'student') { const b = SC.data?.classes.flatMap(c => c.briefs).find(x => x.id === Number(id)); if (b && !b.seen) { b.seen = new Date().toISOString(); groupDot(); if (S.tab === 'group') renderGroup(); } }
+  } catch (e) { dlg('#siteDlg', `<div class="dlg-in"><div class="dlg-h"><h2>Briefing</h2></div><p>${esc(errTxt(e))}</p></div>`); }
+}
+function schoolBriefHtml(j) {
+  const b = j.brief, s = j.snap, v = s.verdict, r = s.ref;
+  const inPlan = S.plan?.dates.includes(b.date) && siteById(b.siteId);
+  const changed = j.now?.changed ? `<p class="sch-alert"><b>Die Prognose hat sich seit dem Briefing verändert:</b> jetzt «${esc(j.now.verdict.label)}»${j.now.best ? `, Fenster ${j.now.best.from}–${j.now.best.to} Uhr` : ''}. ${j.role === 'teacher' ? 'Vielleicht ein neues Briefing senden.' : 'Im Zweifel beim Fluglehrer nachfragen.'}</p>` : '';
+  const facts = SCH_FACT(r);
+  const head = `<div class="dlg-h"><div><span class="sch-kicker">Briefing von ${esc(b.teacher.name)} · ${esc(whenTxt(b.at))}</span><h2 id="siteDlgT">${esc(s.site.name)} · ${esc(schDay(b.date))}</h2></div><button class="x-btn" type="button" data-act="closesite" aria-label="Schliessen">×</button></div>`;
+  const verdict = `<div class="sch-verdict ${schVcls(v.k)}"><b>${esc(v.label)}</b>${s.best ? `<span>Bestes Fenster ${s.best.from}–${s.best.to} Uhr · Score ${s.best.score} (Vorsichtig)</span>` : ''}
+    <ul>${(v.why || []).map(w => `<li class="l-${esc(w.lvl)}">${esc(w.t)}${num(w.h) ? ` <small>(${w.h} Uhr)</small>` : ''}</li>`).join('')}</ul></div>`;
+  const note = b.note || b.meet ? `<div class="sch-msg">${avatarHtml(b.teacher, 'grp-av sm')}<div>${b.meet ? `<p><b>Treffpunkt:</b> ${esc(b.meet)}</p>` : ''}${b.note ? `<p>${esc(b.note)}</p>` : ''}</div></div>` : '';
+  const factHtml = facts.length ? `<div class="sch-facts" aria-label="Werte um ${r.h} Uhr">${facts.map(([k, x]) => `<div><span>${esc(k)}</span><b>${esc(x)}</b></div>`).join('')}</div><p class="fine" style="margin:4px 0 0">Werte um ${r.h} Uhr, Stand beim Senden.</p>` : '';
+  const acts = inPlan ? `<div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn sec" type="button" data-act="site" data-id="${esc(b.siteId)}">Startplatz ansehen</button><button type="button" class="btn sec brief-btn" data-act="briefpost" data-id="${esc(b.siteId)}" data-d="${esc(b.date)}">${PLAY_SVG} Briefing-Film</button></div>` : '';
+  const foot = '<p class="fine sch-disc">AFC ersetzt nie die Beurteilung durch den Fluglehrer vor Ort. Der Entscheid fällt am Startplatz.</p>';
+  return `<div class="dlg-in sch-dlg">${head}${changed}${verdict}${note}${factHtml}${acts}
+    ${j.role === 'teacher' ? schoolStatusHtml(j) : schoolQuizHtml(j.quiz, b.id)}${foot}</div>`;
+}
+function schoolQuizHtml(q, id) {
+  if (!q) return '';
+  if (q.done) return `<section class="sch-quiz done"><div class="sch-qhead"><h3>Tagesquiz</h3><span class="sch-score">${q.right} von ${q.total} richtig</span></div>
+    ${q.qs.map((x, i) => `<div class="sch-q ${x.pick === x.a ? 'ok' : 'bad'}"><p class="sch-qq"><b>${i + 1}.</b> ${esc(x.q)}</p>
+      <ul class="sch-res">${x.opts.map((o, k) => `<li class="${k === x.a ? 'right' : k === x.pick ? 'wrong' : ''}">${k === x.a ? '✓' : k === x.pick ? '✗' : ''} ${esc(o)}</li>`).join('')}</ul><p class="sch-qwhy">${esc(x.why)}</p></div>`).join('')}</section>`;
+  if (q.preview) return '';
+  return `<section class="sch-quiz"><div class="sch-qhead"><h3>Tagesquiz</h3><span class="fine" style="margin:0">${q.qs.length} kurze Fragen zu diesem Tag</span></div>
+    <form id="schQuiz" data-id="${id}">${q.qs.map((x, i) => `<fieldset class="sch-q"><legend class="sch-qq"><b>${i + 1}.</b> ${esc(x.q)}</legend>
+      ${x.opts.map((o, k) => `<label class="sch-opt"><input type="radio" name="q${i}" value="${k}" required><span>${esc(o)}</span></label>`).join('')}</fieldset>`).join('')}
+      <p class="gate-err" role="alert"></p><div class="btn-row"><button class="btn" type="submit">Antworten abschicken</button></div></form></section>`;
+}
+function schoolStatusHtml(j) {
+  const st = j.status, open = st.list.filter(x => !x.seen).length;
+  const row = x => `<li class="${x.seen ? 'seen' : 'open'}">${avatarHtml(x, 'grp-av sm')}<span class="sch-sn"><b>${esc(x.name)}</b><small>${x.seen ? 'gesehen ' + esc(whenTxt(x.seen)) : 'noch nicht gesehen'}</small></span>
+    <span class="sch-sq">${x.quiz ? `<b>${x.quiz.right}/${x.quiz.total}</b>` : x.seen ? '<small>Quiz offen</small>' : ''}</span></li>`;
+  return `<section class="sch-status"><div class="sch-qhead"><h3>Wer hat es gesehen?</h3><span class="sch-score">${st.seen} von ${st.total}</span></div>
+    ${st.total ? `<ul class="sch-who">${st.list.map(row).join('')}</ul>` : '<p class="fine">Noch keine Schüler in der Klasse.</p>'}
+    ${st.quiz ? `<p class="fine" style="margin:6px 0 0">Quiz gelöst: ${st.quiz} von ${st.total}, im Schnitt ${st.avg} % richtig.</p>` : ''}
+    <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap">${open ? `<button class="btn" type="button" data-act="schremind" data-id="${j.brief.id}">${open === 1 ? 'Eine Person' : open + ' Personen'} erinnern</button>` : ''}
+      <button class="btn sec" type="button" data-act="schpreview">Beispiel-Quiz ansehen</button><button class="btn sec danger-t" type="button" data-act="schbdel" data-id="${j.brief.id}">Briefing löschen</button></div>
+    <div id="schPrev" hidden>${j.quiz?.qs ? `<p class="fine">So sieht ein Quiz aus. Jeder Schüler bekommt seine eigene Auswahl und Reihenfolge.</p>${j.quiz.qs.map((x, i) => `<div class="sch-q"><p class="sch-qq"><b>${i + 1}.</b> ${esc(x.q)}</p><ul class="sch-res">${x.opts.map((o, k) => `<li class="${k === x.a ? 'right' : ''}">${k === x.a ? '✓' : ''} ${esc(o)}</li>`).join('')}</ul><p class="sch-qwhy">${esc(x.why)}</p></div>`).join('')}` : ''}</div></section>`;
+}
+async function schoolQuiz(form) {
+  const err = form.querySelector('.gate-err'), n = form.querySelectorAll('fieldset').length, f = new FormData(form);
+  const answers = Array.from({ length: n }, (_, i) => (f.get('q' + i) == null ? null : Number(f.get('q' + i))));
+  if (answers.some(x => x === null)) { err.textContent = 'Bitte alle Fragen beantworten.'; return; }
+  form.querySelector('[type=submit]').disabled = true;
+  try {
+    const j = await jsonPost(`/api/schule/brief/${form.dataset.id}/quiz`, { answers });
+    SC.cur.quiz = { done: true, right: j.right, total: j.total, qs: j.qs };
+    const sec = form.closest('.sch-quiz');
+    sec.outerHTML = schoolQuizHtml(SC.cur.quiz, form.dataset.id);
+    const b = SC.data?.classes.flatMap(c => c.briefs).find(x => x.id === Number(form.dataset.id)); if (b) b.quiz = { right: j.right, total: j.total };
+    $('#siteDlg .sch-quiz')?.scrollIntoView({ behavior: noMotion() ? 'auto' : 'smooth', block: 'start' });
+    toast(j.right === j.total ? 'Alles richtig!' : `${j.right} von ${j.total} richtig. Die Erklärungen stehen bei jeder Frage.`);
+    if (S.tab === 'group') renderGroup();
+  } catch (e) { err.textContent = errTxt(e); form.querySelector('[type=submit]').disabled = false; }
+}
+/* ---- Klasse einrichten und verwalten */
+function schoolNewDlg() {
+  dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">Klasse einrichten</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
+    <form id="schNewForm" class="prof-form"><label class="fld"><span>Name der Klasse</span><input type="text" name="name" maxlength="60" required placeholder="z.B. Grundkurs Frühling 2027"></label>
+    <label class="fld"><span>Flugschule (freiwillig)</span><input type="text" name="school" maxlength="80" placeholder="z.B. Flugschule Interlaken"></label>
+    <p class="fine" style="margin:0">Danach bekommst du einen Klassen-Link. Wer ihn öffnet, ist in der Klasse. Neue Schüler legen damit gleich ihr Konto an.</p>
+    <p class="gate-err" role="alert"></p><div class="btn-row"><button class="btn sec" type="button" data-act="closemsg">Abbrechen</button><button class="btn" type="submit">Einrichten</button></div></form></div>`);
+}
+async function schoolNew(form) {
+  const f = Object.fromEntries(new FormData(form)), err = form.querySelector('.gate-err');
+  try { const j = await jsonPost('/api/schule/class', f); schoolSet(j); closeDlg($('#msgDlg')); setTimeout(() => schoolLinkDlg(j.created, true), 250); }
+  catch (e) { err.textContent = errTxt(e); }
+}
+const schoolUrl = code => `${location.origin}/?klasse=${code}`;
+function schoolLinkDlg(classId, fresh = false) {
+  const c = SC.data?.classes.find(x => x.id === Number(classId));
+  if (!c?.code) return;
+  const url = schoolUrl(c.code), text = `Hoi zäme! Hier ist der Link zu unserer Klasse «${c.name}» in AFC. Damit seht ihr meine Briefings und das Tagesquiz: ${url}`;
+  SC.share = text;
+  dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">${fresh ? 'Klasse eingerichtet' : 'Klassen-Link'}</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
+    <p>Schick diesen Link deinen Schülern, am besten in den Klassenchat. Wer schon ein AFC-Konto hat, ist nach einem Tipp in der Klasse, neue Schüler legen damit ihr Konto an (höchstens ${c.max} Schüler).</p>
+    <p class="sch-link"><code>${esc(url)}</code></p>
+    <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap">${navigator.share ? '<button class="btn" type="button" data-act="schshare">Teilen …</button>' : ''}<button class="btn ${navigator.share ? 'sec' : ''}" type="button" data-act="schcopy">Text kopieren</button><button class="btn sec" type="button" data-act="closemsg">Fertig</button></div></div>`);
+}
+function schoolSetHtml(c, focus) {
+  const sites = new Set(c.sites || []);
+  const areas = (S.plan?.areas || []).map(a => ({ a, list: a.sites.map(siteById).filter(s => s && !s.blocked) })).filter(x => x.list.length);
+  const members = c.members.map(m => `<li>${avatarHtml(m, 'grp-av sm')}<span class="sch-sn"><b>${esc(m.name)}${m.me ? ' (du)' : ''}</b><small>${m.role === 'teacher' ? 'Fluglehrer' : 'Schüler'} · zuletzt ${esc(agoTxt(m.lastSeen))}</small></span>${m.role === 'student' ? `<button class="linkbtn" type="button" data-act="schkick" data-id="${esc(m.uid)}" data-c="${c.id}" data-v="${esc(m.name)}">Entfernen</button>` : ''}</li>`).join('');
+  return `<div class="dlg-in sch-dlg"><div class="dlg-h"><div><span class="sch-kicker">${esc(c.school || 'Flugschule')}</span><h2 id="siteDlgT">${esc(c.name)}</h2></div><button class="x-btn" type="button" data-act="closesite" aria-label="Schliessen">×</button></div>
+    <section><h3>Schüler einladen</h3><p class="fine" style="margin:0 0 8px">${c.students} von höchstens ${c.max} Schülern. Neuer Link: der alte gilt dann nicht mehr, wer schon drin ist, bleibt.</p>
+      <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" data-act="schlink" data-id="${c.id}">Klassen-Link teilen</button><button class="btn sec" type="button" data-act="schcode" data-id="${c.id}">Neuen Link erstellen</button></div></section>
+    <section id="schSites"><h3>Startplätze der Klasse</h3><p class="fine" style="margin:0 0 8px">Diese Startplätze zeigt der Morgenblick. Ohne Auswahl: deine Favoriten, sonst die besten des Tages.</p>
+      <form id="schSitesForm" data-c="${c.id}"><div class="sch-sites">${areas.map(x => `<fieldset><legend>${esc(x.a.name)}</legend>${x.list.map(s => `<label class="sch-opt"><input type="checkbox" name="s" value="${esc(s.id)}" ${sites.has(s.id) ? 'checked' : ''}><span>${esc(s.short || s.name)}</span></label>`).join('')}</fieldset>`).join('')}</div>
+      <div class="btn-row" style="justify-content:flex-start"><button class="btn" type="submit">Startplätze speichern</button></div></form></section>
+    <section><h3>Name</h3><form id="schClassForm" class="prof-form" data-c="${c.id}"><div class="fld-pair"><label class="fld"><span>Klasse</span><input type="text" name="name" maxlength="60" required value="${esc(c.name)}"></label><label class="fld"><span>Flugschule</span><input type="text" name="school" maxlength="80" value="${esc(c.school || '')}"></label></div>
+      <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="submit">Speichern</button></div></form></section>
+    <section><h3>In der Klasse</h3><ul class="sch-who">${members}</ul></section>
+    <section><div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap">${c.owner ? `<button class="btn sec danger-t" type="button" data-act="schdel" data-id="${c.id}">Klasse löschen</button>` : `<button class="btn sec" type="button" data-act="schleave" data-id="${c.id}">Klasse verlassen</button>`}</div>
+      <p class="fine">Eine zweite Fluglehrerin oder ein zweiter Fluglehrer kommt über denselben Klassen-Link dazu, sobald Lars sie freigeschaltet hat.</p></section></div>`;
+}
+function schoolSetDlg(id, focus) {
+  const c = SC.data?.classes.find(x => x.id === Number(id));
+  if (!c) return;
+  S.panel = 'schset';
+  dlg('#siteDlg', schoolSetHtml(c, focus));
+  if (focus === 'sites') setTimeout(() => $('#schSites')?.scrollIntoView({ behavior: noMotion() ? 'auto' : 'smooth', block: 'start' }), 80);
+}
+async function schoolSave(form, what) {
+  const id = form.dataset.c;
+  try {
+    const body = what === 'sites' ? { sites: [...new FormData(form).getAll('s')] } : Object.fromEntries(new FormData(form));
+    const j = await jsonPost('/api/schule/class/' + id, body, 'PUT');
+    SC.morning[id] = null; schoolSet(j); toast('Gespeichert');
+    if (isOpen($('#siteDlg')) && S.panel === 'schset') dlg('#siteDlg', schoolSetHtml(j.classes.find(x => x.id === Number(id))));
+  } catch (e) { toast(errTxt(e)); }
+}
+/** Klassen-Link geöffnet: angemeldet gleich beitreten (nach einer Rückfrage). */
+async function schoolJoinAsk(code, info) {
+  if (!ME.user || !info?.ok) return;
+  if (info.member) { setTab('group'); return; }
+  const ok = await ask({ title: `Klasse «${info.name}» beitreten?`, text: `${info.teacher ? info.teacher + ' ' : 'Dein Fluglehrer '}${info.school ? '(' + info.school + ') ' : ''}sieht dann, ob du seine Briefings gelesen und das Quiz gelöst hast. Deine Flüge und dein Profil sieht er nicht.`, ok: 'Beitreten', cancel: 'Nein danke' });
+  if (!ok) return;
+  try { const j = await jsonPost('/api/schule/join', { code }); schoolSet(j); setTab('group'); toast(`Du bist in der Klasse «${info.name}»`); } catch (e) { toast(errTxt(e)); }
 }
 async function groupPost(form) {
   const fd = new FormData(form), err = form.querySelector('.gate-err');
@@ -7566,13 +7840,13 @@ function adminHtml() {
   const us = d.usage, byUse = d.users.slice().sort((a, b) => (b.days14 ?? 0) - (a.days14 ?? 0) || String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')));
   if (t === 'users') body = `${us ? `<h3 class="adm-h" style="margin-top:0">Wer nutzt AFC?</h3><div class="pcard-stats" style="margin-bottom:6px"><div><b>${us.today}</b><span>heute</span></div><div><b>${us.week}</b><span>letzte 7 Tage</span></div><div><b>${us.month}</b><span>letzte 30 Tage</span></div><div><b>${us.posts7}</b><span>Beiträge in 7 Tagen</span></div></div>
     <p class="fine" style="margin:0 0 10px">Gezählt wird jeder Tag, an dem jemand AFC geöffnet hat${us.since ? ` (seit ${new Date(us.since).toLocaleDateString('de-CH')})` : ''}. Die Liste ist nach Nutzung sortiert.</p>` : ''}
-    <div class="adm-users">${byUse.map(u => `<div class="adm-u">${avatarHtml(u)}<div><b>${esc(u.name)}</b>${u.role === 'admin' ? ' <small class="tag">Admin</small>' : ''}<small>${esc(u.email)} · zuletzt ${esc(agoTxt(u.lastSeen))}${u.days14 != null ? ` · aktiv an ${u.days14} von 14 Tagen` : ''}</small>
+    <div class="adm-users">${byUse.map(u => `<div class="adm-u">${avatarHtml(u)}<div><b>${esc(u.name)}</b>${u.role === 'admin' ? ' <small class="tag">Admin</small>' : u.teacher ? ' <small class="tag">Fluglehrer</small>' : ''}<small>${esc(u.email)} · zuletzt ${esc(agoTxt(u.lastSeen))}${u.days14 != null ? ` · aktiv an ${u.days14} von 14 Tagen` : ''}</small>
       ${u.invitedBy || u.brought ? `<small>${u.invitedBy ? 'Eingeladen von ' + esc(u.invitedBy) : ''}${u.invitedBy && u.brought ? ' · ' : ''}${u.brought ? `hat ${u.brought} ${u.brought === 1 ? 'Kollegen' : 'Kollegen'} gebracht` : ''}</small>` : ''}
       <small>${u.stats.flights} Flüge (${u.stats.logged} im Flugbuch, ${u.stats.igc} IGC) · ${u.stats.verdicts} bewertet · ${u.feedback} Rückmeldungen · ${u.push ? 'Push an' : 'Push aus'}</small>
       ${u.profile.license ? `<small>${esc(LICENSES[u.profile.license] || '')}${u.profile.since ? ', seit ' + u.profile.since : ''}${u.profile.wing ? ' · ' + esc(u.profile.wing) : ''}</small>` : '<small>Profil noch leer</small>'}
       ${u.profile.styles?.length ? `<small>Fliegt: ${esc(u.profile.styles.map(x => d.styles?.[x] || x).join(', '))}</small>` : ''}
       ${u.profile.emergName ? `<small>Notfall: ${esc(u.profile.emergName)} ${esc(u.profile.emergPhone || '')}</small>` : ''}
-      ${u.role !== 'admin' ? `<span class="adm-act">${u.twofa ? `<button class="linkbtn" type="button" data-act="adm2fa" data-id="${esc(u.id)}" data-v="${esc(u.name)}">2FA zurücksetzen</button>` : ''}<button class="linkbtn" type="button" data-act="admreset" data-id="${esc(u.id)}">Passwort-Link</button><button class="linkbtn" type="button" data-act="admdel" data-id="${esc(u.id)}" data-v="${esc(u.name)}">Entfernen</button></span>` : ''}</div></div>`).join('')}</div>
+      ${u.role !== 'admin' ? `<span class="adm-act"><button class="linkbtn" type="button" data-act="admteach" data-id="${esc(u.id)}" data-v="${u.teacher ? '0' : '1'}">${u.teacher ? 'Fluglehrer entziehen' : 'Als Fluglehrer freischalten'}</button>${u.twofa ? `<button class="linkbtn" type="button" data-act="adm2fa" data-id="${esc(u.id)}" data-v="${esc(u.name)}">2FA zurücksetzen</button>` : ''}<button class="linkbtn" type="button" data-act="admreset" data-id="${esc(u.id)}">Passwort-Link</button><button class="linkbtn" type="button" data-act="admdel" data-id="${esc(u.id)}" data-v="${esc(u.name)}">Entfernen</button></span>` : ''}</div></div>`).join('')}</div>
     ${admTestHtml(d.test)}
     <h3 class="adm-h">Wie lag AFC laut den Piloten?</h3><p>${Object.keys(d.verdicts).length ? Object.entries(d.verdicts).map(([k, n]) => `${esc(LG()?.VERDICTS[k] || k)}: <b>${n}</b>`).join(' · ') : 'Noch keine Bewertungen nach Flügen.'}</p>
     <h3 class="adm-h">Abschluss-Umfrage</h3><p class="fine" style="margin:0 0 6px">Eingeschaltet sehen alle Piloten eine kurze Umfrage, bis sie sie ausgefüllt haben.</p>
@@ -7833,7 +8107,9 @@ async function introFlight() {
   pushInit().then(() => { renderPush(); pushSync(); });
   loadWatch().then(() => { if (S.tab === 'decide') renderDecide(); });
   if (store.get('sort') === 'near') locateNear();
-  if (/[?&](tab|site|quick)=/.test(location.search)) { applyDeepLink(location.href); history.replaceState(null, '', '/'); }
+  if (/[?&](tab|site|quick|brief)=/.test(location.search)) { applyDeepLink(location.href); history.replaceState(null, '', '/'); }
+  // Klassen-Link (oder nach Anmeldung/Konto noch offen): beitreten
+  { const k = new URLSearchParams(location.search).get('klasse') || store.get('klasse'); if (k && ME.user) { store.del('klasse'); history.replaceState(null, '', '/'); rawFetch('/api/auth/state?klasse=' + encodeURIComponent(k)).then(r => r.json()).then(st => schoolJoinAsk(k, st.klasse)).catch(() => {}); } }
   welcomeToast();
   // Alter Betrieb ohne Konten: einmal auf die Testphase hinweisen
   if (ME.state && !ME.state.auth && !store.get('setupAsked') && store.get('intro')) setTimeout(async () => {

@@ -1385,7 +1385,7 @@ setInterval(() => { const n = Date.now(); for (const [k, v] of pendingLogins) if
 const sessionId = tokenHashed => String(tokenHashed).slice(0, 12);
 const REF_MAX = 5, REF_DAYS = 30;   // persönlicher Einladungslink jedes Piloten: 5 Kollegen, 30 Tage, dann neu
 const GROUP_MAX = 50;
-// Flugschul-Modus (13.0, lib/schule.js): Fluglehrer (vom Admin freigeschaltet), Klassen mit Beitrittslink,
+// Flugschul-Modus (12.24, lib/schule.js): Fluglehrer (vom Admin freigeschaltet), Klassen mit Beitrittslink,
 // Briefings an die Klasse mit eingefrorenem Schnappschuss, wer es gesehen hat und das Tagesquiz.
 db.exec(`CREATE TABLE IF NOT EXISTS teachers (uid TEXT PRIMARY KEY, at TEXT, by_uid TEXT);
 CREATE TABLE IF NOT EXISTS classes (id INTEGER PRIMARY KEY, name TEXT NOT NULL, school TEXT, code TEXT UNIQUE NOT NULL, sites TEXT NOT NULL DEFAULT '[]', owner TEXT NOT NULL, created TEXT NOT NULL);
@@ -1394,6 +1394,10 @@ CREATE INDEX IF NOT EXISTS idx_cm_uid ON class_members(uid);
 CREATE TABLE IF NOT EXISTS briefs (id INTEGER PRIMARY KEY, class_id INTEGER NOT NULL, uid TEXT NOT NULL, at TEXT NOT NULL, date TEXT NOT NULL, site_id TEXT NOT NULL, data TEXT NOT NULL, remind_at TEXT, remind_n INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS idx_briefs_class ON briefs(class_id, date);
 CREATE TABLE IF NOT EXISTS brief_views (brief_id INTEGER NOT NULL, uid TEXT NOT NULL, first_at TEXT NOT NULL, last_at TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, quiz TEXT, PRIMARY KEY(brief_id, uid));`);
+if (!dbAll('PRAGMA table_info(classes)').some(c => c.name === 'kind')) db.exec("ALTER TABLE classes ADD COLUMN kind TEXT NOT NULL DEFAULT 'school'");
+// Eigene Gruppen (Lars 8.12.2026): Beiträge gehören entweder allen (grp NULL) oder einer Gruppe/Klasse
+if (!dbAll('PRAGMA table_info(posts)').some(c => c.name === 'grp')) db.exec('ALTER TABLE posts ADD COLUMN grp INTEGER');
+const GROUP_MEMBERS_MAX = 100, GROUPS_OWN_MAX = 5;
 const isTeacher = u => !!u && (u.role === 'admin' || !!dbGet('SELECT 1 x FROM teachers WHERE uid=?', [u.id]));
 const classCode = () => { for (;;) { const c = newCode(8); if (!dbGet('SELECT 1 x FROM classes WHERE code=?', [c])) return c; } };
 const classByCode = code => (/^[a-z0-9]{6,20}$/.test(String(code || '')) ? dbGet('SELECT * FROM classes WHERE code=?', [String(code)]) : null);
@@ -1480,6 +1484,8 @@ function meResponse(u) {
 /* ------------------------------------------------------------------ Flugschul-Modus (lib/schule.js) */
 function dropClass(id) {
   for (const b of dbAll('SELECT id FROM briefs WHERE class_id=?', [id])) dbRun('DELETE FROM brief_views WHERE brief_id=?', [b.id]);
+  for (const r of dbAll('SELECT id FROM posts WHERE grp=?', [id])) dbRun('DELETE FROM post_likes WHERE post_id=?', [r.id]);
+  dbRun('DELETE FROM posts WHERE grp=?', [id]);
   dbRun('DELETE FROM briefs WHERE class_id=?', [id]); dbRun('DELETE FROM class_members WHERE class_id=?', [id]); dbRun('DELETE FROM classes WHERE id=?', [id]);
 }
 const photoOf = x => (x?.photo_at ? `/api/photo/${x.id}?v=${Date.parse(x.photo_at)}` : null);
@@ -1522,11 +1528,11 @@ function schoolData(me) {
   const classes = dbAll('SELECT c.*, m.role FROM class_members m JOIN classes c ON c.id=m.class_id WHERE m.uid=? ORDER BY c.created', [me.id]).map(c => {
     const teach = c.role === 'teacher';
     const members = dbAll('SELECT u.id, u.name, u.photo_at, u.last_seen, m.role, m.joined FROM class_members m JOIN users u ON u.id=m.uid WHERE m.class_id=? ORDER BY m.role DESC, u.name', [c.id]);
-    const briefs = dbAll('SELECT * FROM briefs WHERE class_id=? AND date>=? ORDER BY date DESC, at DESC LIMIT 40', [c.id, since]).map(b => briefView(b, me, c.role, teach));
+    const briefs = c.kind === 'group' ? [] : dbAll('SELECT * FROM briefs WHERE class_id=? AND date>=? ORDER BY date DESC, at DESC LIMIT 40', [c.id, since]).map(b => briefView(b, me, c.role, teach));
     return {
-      id: c.id, name: c.name, school: c.school, role: c.role,
+      id: c.id, kind: c.kind || 'school', name: c.name, school: c.school, role: c.role,
       teachers: members.filter(x => x.role === 'teacher').map(x => ({ name: x.name, photo: photoOf(x) })),
-      students: members.filter(x => x.role === 'student').length, max: CLASS_MAX,
+      students: members.filter(x => x.role === 'student').length, max: c.kind === 'group' ? GROUP_MEMBERS_MAX : CLASS_MAX,
       ...(teach ? { code: c.code, sites: JSON.parse(c.sites || '[]'), owner: c.owner === me.id, members: members.map(x => ({ uid: x.id, name: x.name, photo: photoOf(x), role: x.role, joined: x.joined, lastSeen: x.last_seen, me: x.id === me.id })) } : {}),
       briefs
     };
@@ -1577,24 +1583,27 @@ async function schoolRoute(req, res, p, u, me, body) {
     if (!c) return J(404, { error: 'Diesen Klassen-Link gibt es nicht mehr. Bitte den Fluglehrer um einen neuen.' });
     const role = memberRole(c.id, me.id);
     if (!role) {
-      const asTeacher = isTeacher(me);
-      if (!asTeacher && studentCount(c.id) >= CLASS_MAX) return J(409, { error: `Die Klasse ist voll (${CLASS_MAX} Schüler).` });
+      const asTeacher = c.kind !== 'group' && isTeacher(me), max = c.kind === 'group' ? GROUP_MEMBERS_MAX : CLASS_MAX;
+      if (!asTeacher && studentCount(c.id) >= max) return J(409, { error: c.kind === 'group' ? `Die Gruppe ist voll (${max}).` : `Die Klasse ist voll (${max} Schüler).` });
       dbRun('INSERT INTO class_members(class_id,uid,role,joined) VALUES(?,?,?,?)', [c.id, me.id, asTeacher ? 'teacher' : 'student', nowIso()]);
     }
     return J(200, { ...schoolData(me), joined: c.id });
   }
   if (p === '/api/schule/leave' && req.method === 'POST') {
     const b = await body(), id = Number(b.classId);
-    if (memberRole(id, me.id) === 'teacher' && dbGet("SELECT COUNT(*) n FROM class_members WHERE class_id=? AND role='teacher'", [id]).n <= 1) return J(409, { error: 'Du bist der einzige Fluglehrer. Lösche die Klasse oder nimm zuerst einen zweiten Fluglehrer dazu.' });
+    if (memberRole(id, me.id) === 'teacher' && dbGet("SELECT COUNT(*) n FROM class_members WHERE class_id=? AND role='teacher'", [id]).n <= 1) return J(409, { error: dbGet('SELECT kind FROM classes WHERE id=?', [id])?.kind === 'group' ? 'Du hast die Gruppe erstellt. Lösche sie, wenn sie niemand mehr braucht.' : 'Du bist der einzige Fluglehrer. Lösche die Klasse oder nimm zuerst einen zweiten Fluglehrer dazu.' });
     dbRun('DELETE FROM class_members WHERE class_id=? AND uid=?', [id, me.id]);
     return J(200, schoolData(me));
   }
   if (p === '/api/schule/class' && req.method === 'POST') {
-    if (!isTeacher(me)) return J(403, { error: 'Klassen einrichten können nur freigeschaltete Fluglehrer. Bitte Lars kurz Bescheid geben.' });
-    if (dbGet('SELECT COUNT(*) n FROM classes WHERE owner=?', [me.id]).n >= 10) return J(409, { error: 'Höchstens 10 Klassen je Fluglehrer.' });
-    const c = cleanClass(await body());
-    if (!c.name) return J(400, { error: 'Bitte einen Namen für die Klasse eingeben, z.B. «Grundkurs Frühling».' });
-    const ins = dbRun('INSERT INTO classes(name,school,code,sites,owner,created) VALUES(?,?,?,?,?,?)', [c.name, c.school, classCode(), JSON.stringify(c.sites || []), me.id, nowIso()]);
+    const raw = await body(), kind = raw.kind === 'group' ? 'group' : 'school';
+    // Eigene Gruppe: jeder (höchstens 5); Flugschul-Klasse: nur freigeschaltete Fluglehrer
+    if (kind === 'school' && !isTeacher(me)) return J(403, { error: 'Klassen einrichten können nur freigeschaltete Fluglehrer. Bitte Lars kurz Bescheid geben.' });
+    const own = dbGet('SELECT COUNT(*) n FROM classes WHERE owner=? AND kind=?', [me.id, kind]).n;
+    if (own >= (kind === 'group' ? GROUPS_OWN_MAX : 10)) return J(409, { error: kind === 'group' ? `Höchstens ${GROUPS_OWN_MAX} eigene Gruppen.` : 'Höchstens 10 Klassen je Fluglehrer.' });
+    const c = cleanClass(raw);
+    if (!c.name) return J(400, { error: kind === 'group' ? 'Bitte einen Namen für die Gruppe eingeben, z.B. «Thermik-Crew Thun».' : 'Bitte einen Namen für die Klasse eingeben, z.B. «Grundkurs Frühling».' });
+    const ins = dbRun('INSERT INTO classes(name,school,code,sites,owner,created,kind) VALUES(?,?,?,?,?,?,?)', [c.name, kind === 'group' ? null : c.school, classCode(), JSON.stringify(c.sites || []), me.id, nowIso(), kind]);
     dbRun('INSERT INTO class_members(class_id,uid,role,joined) VALUES(?,?,?,?)', [Number(ins.lastInsertRowid), me.id, 'teacher', nowIso()]);
     return J(200, { ...schoolData(me), created: Number(ins.lastInsertRowid) });
   }
@@ -1618,7 +1627,7 @@ async function schoolRoute(req, res, p, u, me, body) {
   }
   if (p === '/api/schule/morgen' && req.method === 'GET') {
     const id = Number(u.searchParams.get('class')), c = dbGet('SELECT * FROM classes WHERE id=?', [id]);
-    if (!c || memberRole(id, me.id) !== 'teacher') return J(403, { error: 'nur für Fluglehrer dieser Klasse' });
+    if (!c || c.kind === 'group' || memberRole(id, me.id) !== 'teacher') return J(403, { error: 'nur für Fluglehrer dieser Klasse' });
     const date = /^\d{4}-\d{2}-\d{2}$/.test(u.searchParams.get('date') || '') ? u.searchParams.get('date') : zurichDay();
     const m = morningView(c, me, date);
     return J(m.ok ? 200 : 503, m);
@@ -1627,7 +1636,7 @@ async function schoolRoute(req, res, p, u, me, body) {
     if (limited(req, 'schulbrief', 20)) return J(429, { error: 'zu viele Briefings, bitte kurz warten' });
     const b = cleanBrief(await body(16 * 1024), zurichDay());
     if (!b || !b.classId) return J(400, { error: 'Bitte Klasse und Startplatz wählen.' });
-    if (memberRole(b.classId, me.id) !== 'teacher') return J(403, { error: 'nur für Fluglehrer dieser Klasse' });
+    if (memberRole(b.classId, me.id) !== 'teacher' || dbGet('SELECT kind FROM classes WHERE id=?', [b.classId])?.kind === 'group') return J(403, { error: 'nur für Fluglehrer dieser Klasse' });
     const snap = schoolSnap(b.siteId, b.date);
     if (!snap) return J(503, { error: 'Für diesen Startplatz und Tag gibt es gerade keine Prognose.' });
     const ins = dbRun('INSERT INTO briefs(class_id,uid,at,date,site_id,data) VALUES(?,?,?,?,?,?)', [b.classId, me.id, nowIso(), b.date, b.siteId, JSON.stringify({ note: b.note, meet: b.meet, snap })]);
@@ -1705,7 +1714,8 @@ function createUser({ email, name, pw, role }) {
 /** Heutiges Datum in Zürich (JJJJ-MM-TT). */
 const zurichDay = (ms = Date.now()) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
 /** Austausch: Tagesbild je Startplatz und Beiträge der letzten 14 Tage plus kommende «Ich gehe fliegen». */
-function communityData(me, dateIn) {
+function communityData(me, dateIn, grpIn = null) {
+  const grp = Number.isInteger(grpIn) && grpIn > 0 && memberRole(grpIn, me.id) ? grpIn : null;
   const today = zurichDay(), date = /^\d{4}-\d{2}-\d{2}$/.test(dateIn || '') && dateIn <= today ? dateIn : today;
   const users = new Map(dbAll('SELECT id, name, role, prefs, photo_at FROM users').map(x => [x.id, x]));
   const who = id => { const x = users.get(id); return x ? { id: x.id, name: x.name, photo: x.photo_at ? `/api/photo/${x.id}?v=${Date.parse(x.photo_at)}` : null } : { id: null, name: '(gelöscht)', photo: null }; };
@@ -1717,13 +1727,14 @@ function communityData(me, dateIn) {
   const since = new Date(Date.now() - 14 * 86400000).toISOString();
   const likes = new Map(), mine = new Set();
   for (const l of dbAll('SELECT post_id, uid FROM post_likes')) { likes.set(l.post_id, (likes.get(l.post_id) || 0) + 1); if (l.uid === me.id) mine.add(l.post_id); }
-  const rows = dbAll('SELECT id, uid, at, parent, data FROM posts WHERE at>=? OR parent IS NULL ORDER BY at', [since]);
-  const view = r => ({ id: r.id, at: r.at, ...JSON.parse(r.data), who: who(r.uid), mine: r.uid === me.id, canDel: r.uid === me.id || me.role === 'admin', likes: likes.get(r.id) || 0, liked: mine.has(r.id) });
+  const rows = dbAll(`SELECT id, uid, at, parent, data FROM posts WHERE (at>=? OR parent IS NULL) AND ${grp ? 'grp=?' : 'grp IS NULL'} ORDER BY at`, grp ? [since, grp] : [since]);
+  const lead = grp && memberRole(grp, me.id) === 'teacher';
+  const view = r => ({ id: r.id, at: r.at, ...JSON.parse(r.data), who: who(r.uid), mine: r.uid === me.id, canDel: r.uid === me.id || me.role === 'admin' || !!lead, likes: likes.get(r.id) || 0, liked: mine.has(r.id) });
   const tops = rows.filter(r => !r.parent).map(view).filter(x => x.at >= since || (x.kind === 'plan' && x.date >= today));
   const replies = new Map();
   for (const r of rows.filter(r => r.parent)) { if (!replies.has(r.parent)) replies.set(r.parent, []); replies.get(r.parent).push(view(r)); }
   const posts = tops.map(x => ({ ...x, replies: replies.get(x.id) || [] })).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 80);
-  return { ok: true, date, today, kinds: POST_KINDS, reasons: NOFLY_REASONS, sites: siteDay(flights, nofly, date, shared, nameOf), posts, pilots: users.size, shareName: !!shared[me.id] };
+  return { ok: true, date, today, kinds: POST_KINDS, reasons: NOFLY_REASONS, sites: siteDay(flights, nofly, date, shared, nameOf), posts, pilots: users.size, shareName: !!shared[me.id], grp };
 }
 /** Nach richtigem Passwort: mit zweitem Faktor erst ein Ticket für Schritt 2, sonst gleich angemeldet. */
 function finishLogin(req, res, user) {
@@ -1741,7 +1752,7 @@ async function accountRoute(req, res, p, u) {
   if (p === '/api/auth/state' && req.method === 'GET') {
     const inv = u.searchParams.get('invite') ? inviteRow(u.searchParams.get('invite')) : null;
     const kc = u.searchParams.get('klasse') ? classByCode(u.searchParams.get('klasse')) : null;
-    const klasse = kc ? { ok: true, name: kc.name, school: kc.school, teacher: dbGet("SELECT u.name FROM class_members m JOIN users u ON u.id=m.uid WHERE m.class_id=? AND m.role='teacher' ORDER BY m.joined LIMIT 1", [kc.id])?.name || null, full: studentCount(kc.id) >= CLASS_MAX, member: me ? !!memberRole(kc.id, me.id) : false } : u.searchParams.get('klasse') ? { ok: false } : null;
+    const klasse = kc ? { ok: true, kind: kc.kind || 'school', name: kc.name, school: kc.school, teacher: dbGet("SELECT u.name FROM class_members m JOIN users u ON u.id=m.uid WHERE m.class_id=? AND m.role='teacher' ORDER BY m.joined LIMIT 1", [kc.id])?.name || null, full: studentCount(kc.id) >= CLASS_MAX, member: me ? !!memberRole(kc.id, me.id) : false } : u.searchParams.get('klasse') ? { ok: false } : null;
     return sendJson(req, res, 200, { ok: true, src: SRC, auth: authOn(), setup: !authOn(), user: publicUser(me), klasse, invite: inv ? { ok: true, kind: inv.kind, name: inv.kind === 'reset' || inv.kind === 'ref' ? dbGet('SELECT name FROM users WHERE id=?', [inv.uid])?.name : null } : u.searchParams.get('invite') ? { ok: false } : null });
   }
   if (p === '/api/auth/setup' && req.method === 'POST') {
@@ -1764,8 +1775,8 @@ async function accountRoute(req, res, p, u) {
   if (p === '/api/auth/register' && req.method === 'POST') {
     const b = await body();
     // Klassen-Link des Fluglehrers gilt auch als Einladung: neues Konto, gleich als Schüler in der Klasse
-    const kc = !b.invite && b.klasse ? classByCode(b.klasse) : null;
-    if (b.klasse && !b.invite && (!kc || studentCount(kc.id) >= CLASS_MAX)) return sendJson(req, res, 400, { error: kc ? `Die Klasse ist voll (${CLASS_MAX} Schüler). Bitte den Fluglehrer fragen.` : 'Dieser Klassen-Link ist nicht mehr gültig. Bitte den Fluglehrer um einen neuen.' });
+    const kc0 = !b.invite && b.klasse ? classByCode(b.klasse) : null, kc = kc0?.kind === 'group' ? null : kc0;   // eigene Gruppen nehmen nur bestehende Konten auf
+    if (b.klasse && !b.invite && (!kc || studentCount(kc.id) >= CLASS_MAX)) return sendJson(req, res, 400, { error: kc ? `Die Klasse ist voll (${CLASS_MAX} Schüler). Bitte den Fluglehrer fragen.` : kc0 ? 'Für eine Gruppe brauchst du zuerst ein AFC-Konto. Bitte um eine Einladung.' : 'Dieser Klassen-Link ist nicht mehr gültig. Bitte den Fluglehrer um einen neuen.' });
     const inv = kc ? { kind: 'klasse', code: 'klasse:' + kc.id } : inviteRow(b.invite);
     if (!inv || (inv.kind !== 'invite' && inv.kind !== 'group' && inv.kind !== 'ref' && inv.kind !== 'klasse')) return sendJson(req, res, 400, { error: inv?.kind === 'reset' ? 'Dieser Link ist zum Passwort-Setzen.' : 'Dieser Einladungslink ist nicht mehr gültig oder schon von allen benutzt. Bitte Lars um einen neuen.' });
     const email = cleanEmail(b.email), name = cleanName(b.name), bad = passwordProblem(b.password);
@@ -1956,32 +1967,37 @@ async function accountRoute(req, res, p, u) {
   }
 
   // Austausch unter den Piloten (lib/community.js): Beiträge, Antworten, «Daumen hoch», Tagesbild je Startplatz
-  if (p === '/api/community' && req.method === 'GET') return sendJson(req, res, 200, communityData(me, u.searchParams.get('date')));
+  const grpQ = Number(u.searchParams.get('grp')) || null;
+  if (p === '/api/community' && req.method === 'GET') return sendJson(req, res, 200, communityData(me, u.searchParams.get('date'), grpQ));
   if (p === '/api/community' && req.method === 'POST') {
     if (limited(req, 'community', 10)) return sendJson(req, res, 429, { error: 'zu viele Beiträge, bitte kurz warten' });
     const b = await body(8 * 1024);
     const post = cleanPost(b, zurichDay());
     if (!post) return sendJson(req, res, 400, { error: 'Bitte etwas schreiben' });
-    if (post.parent && !dbGet('SELECT 1 x FROM posts WHERE id=? AND parent IS NULL', [post.parent])) return sendJson(req, res, 404, { error: 'Beitrag nicht mehr da' });
+    // In einer eigenen Gruppe nur Mitglieder; Antworten erben die Gruppe des Beitrags
+    let grp = Number.isInteger(b.grp) && b.grp > 0 ? b.grp : null;
+    if (post.parent) { const top = dbGet('SELECT grp FROM posts WHERE id=? AND parent IS NULL', [post.parent]); if (!top) return sendJson(req, res, 404, { error: 'Beitrag nicht mehr da' }); grp = top.grp ?? null; }
+    if (grp && !memberRole(grp, me.id)) return sendJson(req, res, 403, { error: 'Du bist nicht in dieser Gruppe.' });
     const { parent, ...data } = post;
-    const ins = dbRun('INSERT INTO posts(uid,at,parent,data) VALUES(?,?,?,?)', [me.id, nowIso(), parent, JSON.stringify(data)]);
-    groupPush({ id: Number(ins.lastInsertRowid), uid: me.id, parent, name: me.name, ...data }).catch(e => console.warn('Gruppen-Push', errMsg(e)));
-    return sendJson(req, res, 200, communityData(me, b.view));
+    const ins = dbRun('INSERT INTO posts(uid,at,parent,data,grp) VALUES(?,?,?,?,?)', [me.id, nowIso(), parent, JSON.stringify(data), grp]);
+    groupPush({ id: Number(ins.lastInsertRowid), uid: me.id, parent, name: me.name, grp, grpName: grp ? dbGet('SELECT name FROM classes WHERE id=?', [grp])?.name : null, ...data }).catch(e => console.warn('Gruppen-Push', errMsg(e)));
+    return sendJson(req, res, 200, communityData(me, b.view, grp));
   }
   const cm = p.match(/^\/api\/community\/(\d{1,12})(\/like)?$/);
   if (cm && req.method === 'POST' && cm[2]) {
     const id = Number(cm[1]);
-    if (!dbGet('SELECT 1 x FROM posts WHERE id=?', [id])) return sendJson(req, res, 404, { error: 'Beitrag nicht mehr da' });
+    const pr = dbGet('SELECT grp FROM posts WHERE id=?', [id]);
+    if (!pr || (pr.grp && !memberRole(pr.grp, me.id))) return sendJson(req, res, 404, { error: 'Beitrag nicht mehr da' });
     if (dbGet('SELECT 1 x FROM post_likes WHERE post_id=? AND uid=?', [id, me.id])) dbRun('DELETE FROM post_likes WHERE post_id=? AND uid=?', [id, me.id]);
     else dbRun('INSERT INTO post_likes(post_id,uid) VALUES(?,?)', [id, me.id]);
-    return sendJson(req, res, 200, communityData(me, u.searchParams.get('date')));
+    return sendJson(req, res, 200, communityData(me, u.searchParams.get('date'), pr.grp ?? null));
   }
   if (cm && req.method === 'DELETE' && !cm[2]) {
-    const id = Number(cm[1]), row = dbGet('SELECT uid FROM posts WHERE id=?', [id]);
-    if (!row) return sendJson(req, res, 404, { error: 'Beitrag nicht mehr da' });
-    if (row.uid !== me.id && me.role !== 'admin') return sendJson(req, res, 403, { error: 'nur eigene Beiträge' });
+    const id = Number(cm[1]), row = dbGet('SELECT uid, grp FROM posts WHERE id=?', [id]);
+    if (!row || (row.grp && !memberRole(row.grp, me.id))) return sendJson(req, res, 404, { error: 'Beitrag nicht mehr da' });
+    if (row.uid !== me.id && me.role !== 'admin' && !(row.grp && memberRole(row.grp, me.id) === 'teacher')) return sendJson(req, res, 403, { error: 'nur eigene Beiträge' });
     for (const x of [id, ...dbAll('SELECT id FROM posts WHERE parent=?', [id]).map(r => r.id)]) { dbRun('DELETE FROM post_likes WHERE post_id=?', [x]); dbRun('DELETE FROM posts WHERE id=?', [x]); }
-    return sendJson(req, res, 200, communityData(me, u.searchParams.get('date')));
+    return sendJson(req, res, 200, communityData(me, u.searchParams.get('date'), row.grp ?? null));
   }
 
   // Flugschul-Modus: Klassen, Morgenblick, Briefings, Tagesquiz
@@ -2729,7 +2745,7 @@ async function pushTo(row, msg) {
 /** Mitteilung an die Gruppe nach einem neuen Beitrag oder einer Antwort (lib/notify.js groupNotice). */
 async function groupPush(post) {
   if (!PUSH_ON) return 0;
-  const subs = dbAll('SELECT * FROM push_subs WHERE uid<>? AND uid<>\'\'', [post.uid]);
+  const subs = post.grp ? dbAll('SELECT s.* FROM push_subs s JOIN class_members m ON m.uid=s.uid WHERE m.class_id=? AND s.uid<>?', [post.grp, post.uid]) : dbAll('SELECT * FROM push_subs WHERE uid<>? AND uid<>\'\'', [post.uid]);
   if (!subs.length) return 0;
   const root = post.parent || post.id;
   const involved = new Set(dbAll('SELECT uid FROM posts WHERE id=? OR parent=?', [root, root]).map(r => r.uid));

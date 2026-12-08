@@ -227,3 +227,63 @@ test('Flugschul-Ablauf am Server: Fluglehrer, Klasse, Beitritt, Morgenblick, Bri
     assert.equal((await call('GET', '/api/schule', null, S2)).json.classes.length, 0);
   } finally { child.kill(); await mock.close?.(); }
 });
+
+test('Eigene Gruppen: jeder kann eine erstellen, Beiträge nur für Mitglieder, öffentlicher Teil bleibt getrennt', async () => {
+  const mock = await startMock('good');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afc-gruppen-'));
+  const port = 18812, base = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['server.js'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, PORT: String(port), AFC_DATA_DIR: dir, AFC_OPENMETEO_URL: mock.url, AFC_SMN_URL: mock.url, AFC_STATION_META_URL: mock.url + '/meta_stations.csv', AFC_UPDATE_CHECK: '0', AFC_AIRSPACE_URL: mock.url, AFC_OBSTACLE_URL: mock.url + '/ch.bazl.luftfahrthindernis/luftfahrthindernis/luftfahrthindernis_4326.kmz', AFC_BACKUP_DIR: '', AFC_PUSH: '0', XPC_SERVICE_NAME: '', AFC_AUTOSTART: '' }, stdio: 'ignore' });
+  const H = { 'X-AFC-Client': 'testgeraet-12345', 'Content-Type': 'application/json' };
+  const call = async (method, p, body, cookie) => {
+    const r = await fetch(base + p, { method, headers: { ...H, ...(cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const set = r.headers.get('set-cookie');
+    return { status: r.status, json: await r.json().catch(() => null), cookie: set ? set.split(';')[0] : null };
+  };
+  try {
+    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/plan')).status === 200) break; } catch {} await new Promise(r => setTimeout(r, 250)); }
+    const A = (await call('POST', '/api/auth/setup', { name: 'Lars', email: 'lars@test.ch', password: 'Niesen-Soaring' })).cookie;
+    const reg = async (name, mail) => { const inv = await call('POST', '/api/admin/invite', { note: name }, A); return (await call('POST', '/api/auth/register', { invite: inv.json.code, name, email: mail, password: 'Grindelwald-1' })).cookie; };
+    const B = await reg('Beat', 'beat@test.ch'), C = await reg('Cla', 'cla@test.ch'), X = await reg('Xaver', 'x@test.ch');
+    // normaler Pilot: eigene Gruppe ja, Flugschul-Klasse nein
+    assert.equal((await call('POST', '/api/schule/class', { name: 'Klasse' }, B)).status, 403);
+    const cr = await call('POST', '/api/schule/class', { kind: 'group', name: 'Thermik-Crew Thun', school: 'wird ignoriert' }, B);
+    assert.equal(cr.status, 200);
+    const g = cr.json.classes[0];
+    assert.deepEqual([g.kind, g.role, g.school, g.briefs.length], ['group', 'teacher', null, 0]);
+    // Morgenblick und Briefing gibt es nur für Klassen
+    assert.equal((await call('GET', '/api/schule/morgen?class=' + g.id, null, B)).status, 403);
+    // Gruppen-Link nimmt nur bestehende Konten auf
+    assert.equal((await call('GET', '/api/auth/state?klasse=' + g.code)).json.klasse.kind, 'group');
+    assert.equal((await call('POST', '/api/auth/register', { klasse: g.code, name: 'Neu', email: 'neu@test.ch', password: 'Grindelwald-1' })).status, 400);
+    const jn = await call('POST', '/api/schule/join', { code: g.code }, C);
+    assert.equal(jn.json.classes[0].role, 'student');
+    // Beitrag in der Gruppe: Mitglieder sehen ihn, der öffentliche Teil nicht, Fremde nicht
+    assert.equal((await call('POST', '/api/community', { kind: 'plan', text: 'Morgen 10 Uhr Niesen?', grp: g.id }, X)).status, 403);
+    const po = await call('POST', '/api/community', { kind: 'plan', text: 'Morgen 10 Uhr Niesen?', grp: g.id }, C);
+    assert.equal(po.status, 200); assert.equal(po.json.grp, g.id); assert.equal(po.json.posts.length, 1);
+    const pid = po.json.posts[0].id;
+    await call('POST', '/api/community', { kind: 'report', text: 'Öffentlich: schöner Tag' }, X);
+    const pub = (await call('GET', '/api/community', null, C)).json;
+    assert.equal(pub.grp, null); assert.ok(pub.posts.every(x => x.id !== pid)); assert.equal(pub.posts.length, 1);
+    assert.equal((await call('GET', '/api/community?grp=' + g.id, null, B)).json.posts[0].id, pid);
+    const fx = (await call('GET', '/api/community?grp=' + g.id, null, X)).json;
+    assert.equal(fx.grp, null, 'Fremde bekommen den öffentlichen Teil'); assert.ok(fx.posts.every(x => x.id !== pid));
+    // Antwort erbt die Gruppe, Fremde können weder antworten noch liken
+    assert.equal((await call('POST', '/api/community', { text: 'Bin dabei', parent: pid }, X)).status, 403);
+    assert.equal((await call('POST', `/api/community/${pid}/like`, {}, X)).status, 404);
+    const rp = await call('POST', '/api/community', { text: 'Bin dabei', parent: pid }, B);
+    assert.equal(rp.json.posts[0].replies.length, 1);
+    // Gruppenleiter darf Beiträge in seiner Gruppe löschen
+    assert.equal(rp.json.posts[0].canDel, true);
+    assert.equal((await call('DELETE', `/api/community/${pid}`, null, X)).status, 404);
+    assert.equal((await call('DELETE', `/api/community/${pid}`, null, B)).status, 200);
+    // Gruppe löschen: Beiträge weg, Mitglieder draussen
+    await call('POST', '/api/community', { kind: 'ask', text: 'Wer hat Funk?', grp: g.id }, C);
+    assert.equal((await call('POST', '/api/schule/leave', { classId: g.id }, B)).status, 409);
+    assert.equal((await call('DELETE', '/api/schule/class/' + g.id, null, B)).status, 200);
+    assert.equal((await call('GET', '/api/schule', null, C)).json.classes.length, 0);
+    // höchstens 5 eigene Gruppen
+    for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/schule/class', { kind: 'group', name: 'G' + i }, C)).status, 200);
+    assert.equal((await call('POST', '/api/schule/class', { kind: 'group', name: 'G6' }, C)).status, 409);
+  } finally { child.kill(); await mock.close?.(); }
+});
