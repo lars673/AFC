@@ -274,3 +274,11 @@ test('Persönlich: «Startbereit» nur, wenn auch die eigene Stufe startbereit i
   }
   assert.ok(p.lv.windSoft > LEVELS.normal.windSoft);
 });
+
+test('Persönlich: Erfahrungsgrenze zählt den windigsten guten Flug des Tages', () => {
+  // 12 Tage mit je zwei Flügen: morgens 5 km/h, mittags 16 km/h -> Erfahrung bis 16, nicht 5
+  const fl = [];
+  for (let i = 0; i < 12; i++) for (const [h, sp] of [[10, 5], [14, 16]]) fl.push({ id: `d${i}h${h}`, date: day(i + 1), siteId: 'first', durMin: 30, rating: 4, kind: 'abgleiter', afcFc: { h, speed: sp, gust: sp + 5, dir: 180 } });
+  const p = learnPersonal({ flights: fl, level: 'normal', now: NOW });
+  assert.equal(p.lv.windSoft, 20);
+});
