@@ -2917,7 +2917,7 @@ function renderSite(fresh = false) {
   // Persönlicher Score (lib/personal.js): Sätze «Für dich: …» als eigener Punkt oben in «Warum dieser Score»
   const persWhy = (hr?.reasons || []).filter(x => x.startsWith('Für dich: ')).map(x => ({ k: 'Für dich', lvl: /ohne Abzug|kleinem Abzug|noch kein K\.-o\.|zählt mehr/.test(x) ? 'ok' : 'warn', t: x.slice(10, 11).toUpperCase() + x.slice(11) }));
   const persHard = (hr?.hard || []).filter(x => /persönlichen Grenze/.test(x)).map(x => ({ k: 'Für dich', lvl: 'danger', t: x.replace(/^K\.-o\.: /, '') }));
-  const whyList = hr?.why?.length ? [...persHard, ...persWhy, ...hr.why, P()?.pilotHint({ ...store.get('pilot', {}), maxWind: ME.profile?.maxWind, maxGust: ME.profile?.maxGust }, hr)].filter(Boolean).map((f, i) => [f, i]).sort((a, b) => (WHY_ORDER[a[0].lvl] ?? 3) - (WHY_ORDER[b[0].lvl] ?? 3) || a[1] - b[1]).map(([f]) => f) : [];
+  const whyList = hr?.why?.length ? [...persHard, ...persWhy, ...hr.why, (h => (h && d.personal ? { ...h, t: h.t.replace(/\((vorsichtige|normale|erfahrene) Grenzen\)/, '(deine persönlichen Grenzen)') } : h))(P()?.pilotHint({ ...store.get('pilot', {}), maxWind: ME.profile?.maxWind, maxGust: ME.profile?.maxGust }, hr))].filter(Boolean).map((f, i) => [f, i]).sort((a, b) => (WHY_ORDER[a[0].lvl] ?? 3) - (WHY_ORDER[b[0].lvl] ?? 3) || a[1] - b[1]).map(([f]) => f) : [];
   const worst = whyList.find(f => f.lvl !== 'ok'), nWarn = whyList.filter(f => f.lvl !== 'ok').length;
   const headLine = hr ? (hr.cap != null ? `Gedeckelt auf ${hr.cap}: ${worst ? esc(worst.k) : 'K.-o.-Kriterium'}` : worst ? `Beachten: ${esc(worst.k)}${nWarn > 1 ? ` und ${nWarn - 1} weitere${nWarn > 2 ? '' : 's'}` : ''}` : 'Alles im grünen Bereich') : '';
   const detailHtml = hr ? `
@@ -2935,7 +2935,7 @@ function renderSite(fresh = false) {
     </div>` : `<div class="empty">Für diesen Tag gibt es keine Bewertung.</div>${actionsHtml}`;
   const whyHtml = whyList.length ? `<ul class="why">${whyList.map(f => `<li class="why-${f.lvl}"><span class="why-i" aria-label="${f.lvl === 'ok' ? 'in Ordnung' : f.lvl === 'warn' ? 'beachten' : 'nicht fliegbar'}">${f.lvl === 'ok' ? '✓' : f.lvl === 'warn' ? '!' : '✕'}</span><b>${esc(f.k)}</b><span>${esc(f.t)}</span></li>`).join('')}</ul>` : '';
   const reasonsFold = hr ? fold('reasons', 'Warum dieser Score', hr.hard.length ? `${hr.hard.length} K.-o.-${hr.hard.length === 1 ? 'Kriterium' : 'Kriterien'}` : nWarn ? `${nWarn} ${nWarn === 1 ? 'Punkt' : 'Punkte'} beachten` : `${whyList.length || 'alle'} Punkte geprüft, alles gut`,
-    `${whyHtml}${hr.hard.length ? `<ul class="ko">${hr.hard.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${hr.reasons.length ? `<ul class="rs">${hr.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`) : '';
+    `${whyHtml}${hr.hard.length ? `<ul class="ko">${hr.hard.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${hr.reasons.filter(x => !x.startsWith('Für dich: ')).length ? `<ul class="rs">${hr.reasons.filter(x => !x.startsWith('Für dich: ')).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`) : '';
   const windFold = hr ? fold('windkv', 'Wind und Wolken', `${hr.speed ?? '–'} km/h aus ${dirLabel(hr.dir)}, Böen ${hr.gust ?? '–'}${hr.sky ? ', ' + SKY_T[hr.sky].toLowerCase() : ''}`, `<div class="kv">
         <div class="kv-wind"><b>${hr.speed ?? '–'} ${arrow(hr.dir)}</b><span>Wind km/h aus ${dirLabel(hr.dir)} (${hr.dir ?? '–'}°)</span>${sockHtml(hr.speed, hr.gust)}</div>
         <div><b>${hr.gust ?? '–'}</b><span>Böen km/h</span></div>
