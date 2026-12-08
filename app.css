@@ -1793,3 +1793,5 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 .grp-kind-btn span { color: var(--muted); font-size: 14px; }
 #v-group .grp-switch + .panel, #v-group .grp-switch + .warm { animation: sch-in var(--t2) var(--ease) both; }
 @media (prefers-reduced-motion: reduce) { #v-group .grp-switch + .panel { animation: none; } }
+.sch-q legend { float: left; width: 100%; }
+.sch-q legend + * { clear: both; }

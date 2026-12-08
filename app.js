@@ -5230,7 +5230,7 @@ async function gateSubmit(form) {
   btn.disabled = true; btn.textContent = 'Einen Moment …';
   try {
     const j = await jsonPost({ login: '/api/auth/login', register: '/api/auth/register', reset: '/api/auth/reset', setup: '/api/auth/setup' }[mode], { ...f, email: f.email?.trim(), invite: form.dataset.code || undefined, klasse: mode === 'register' && form.dataset.klasse ? form.dataset.klasse : undefined, prefs: mode === 'setup' ? prefsLocal() : undefined });
-    if (j.twofa) { ME.gateNext = mode; showGate('twofa', { ticket: j.ticket }); return; }
+    if (j.twofa === true && j.ticket) { ME.gateNext = mode; showGate('twofa', { ticket: j.ticket }); return; }
     if (mode === 'login' || mode === 'register') for (const k of PERSONAL) store.del(k);   // Gerät könnte vorher jemand anderem gehört haben
     store.set('welcome', mode);
     if (mode === 'register' && form.dataset.klasse) { store.del('klasse'); location.replace('/?tab=group'); return; }
@@ -7506,7 +7506,10 @@ async function schoolLoad() {
   return j;
 }
 function schoolSet(j) {
+  const first = !SC.data;
   SC.data = j;
+  // Neues Briefing, noch nicht gesehen: beim Öffnen gleich die Klasse zeigen
+  if (first && G.view === 'pub') { const u = schoolUnseen()[0]; if (u) { G.view = String(u.classId); store.set('grpView', G.view); G.data = null; } }
   if (S.tab === 'group' && G.data) renderGroup();
   groupDot();
 }
@@ -7549,7 +7552,7 @@ function schoolTeacherHtml(c) {
   }
   const md = m?.date === date ? m.data : null;
   const row = s => `<div class="sch-row ${schVcls(s.verdict.k)}"><span class="sch-dot" aria-hidden="true"></span>
-      <button type="button" class="sch-row-main" data-act="site" data-id="${esc(s.siteId)}"><b>${esc(s.name)}</b><small><span class="sch-v">${esc(s.verdict.label)}</span>${s.best ? ` · ${s.best.from}–${s.best.to} Uhr` : ''}</small>${s.verdict.why?.[0] && s.verdict.k !== 'go' ? `<small class="sch-why">${esc(s.verdict.why[0].t)}</small>` : ''}</button>
+      <button type="button" class="sch-row-main" data-act="site" data-id="${esc(s.siteId)}"><b>${esc(s.name)}</b><small><span class="sch-v">${esc(s.verdict.label)}</span>${s.best ? ` · ${s.best.from}–${s.best.to} Uhr` : ''}</small>${s.verdict.why?.[0] && s.verdict.k !== 'go' ? `<small class="sch-why l-${esc(s.verdict.why[0].lvl)}">${esc(s.verdict.why[0].t)}</small>` : ''}</button>
       ${s.sent ? `<button type="button" class="btn sec sm sch-sent" data-act="schbrief" data-id="${s.sent}">Gesendet ✓</button>` : `<button type="button" class="btn sm" data-act="schsend" data-id="${esc(s.siteId)}" data-c="${c.id}" data-d="${esc(date)}">Senden</button>`}</div>`;
   const morning = !md ? '<div class="warm sm"><div class="spinner"></div>Morgenblick wird gerechnet …</div>'
     : !md.ok ? `<p class="fine" style="margin:0">${esc(md.error || 'Gerade nicht verfügbar.')}</p>`
