@@ -103,6 +103,7 @@
       <g class="ln-mut" fill="none" stroke-width="2"><path d="M160 34 a126 126 0 0 1 112 70"/><path d="M272 104 l-2-13 m2 13 l-12-4"/></g>
       <g class="wg"><path class="wing" d="M60 150 Q160 118 260 150 L260 162 Q160 132 60 162Z"/><path d="M160 116 l-8 12 h16z" fill="#f09b4a"/></g>
       <circle class="pil" cx="160" cy="160" r="6"/><text class="ln-txt" x="160" y="304" text-anchor="middle">Punkt = Pilot · Dreieck = Vorderkante</text>`;
+    const cap = fig.closest('.panel').querySelector('.ln-cap'); if (cap) cap.textContent = 'Der Schirm dreht flach über dir, du sitzt ruhig darunter.';
     const wg = s.querySelector('.wg'); let a = 0, last = performance.now();
     if (noMo()) { wg.setAttribute('transform', 'rotate(25 160 160)'); return; }
     const f = now => { if (!fig.isConnected) return; a += (now - last) / 1000 * 70; last = now; wg.setAttribute('transform', `rotate(${a.toFixed(1)} 160 160)`); st.anim = requestAnimationFrame(f); };
@@ -112,11 +113,12 @@
     const s = fig.querySelector('svg');
     // Stromlinien: im Luv glatt den Hang hinauf, im Lee hinunter, darunter eine Walze (Rotor)
     const lines = ['M0 70 C90 70 120 60 160 52 S240 70 320 78', 'M0 110 C80 110 120 92 160 80 S220 120 320 128', 'M0 150 C70 150 110 128 158 108 C190 128 210 170 320 178'];
-    s.innerHTML = `<path class="ln-ridge" d="M0 300 L0 240 C60 236 110 170 160 112 C185 140 205 200 240 240 C270 262 300 270 320 272 L320 300Z"/>
+    s.innerHTML = `<path class="ln-ridge" d="M0 300 L0 240 C60 236 110 170 160 112 C180 140 192 225 232 262 C260 270 300 272 320 272 L320 300Z"/>
       ${lines.map(d => `<path class="ln-flow" d="${d}" fill="none"/>`).join('')}
-      <ellipse class="ln-rot" cx="228" cy="214" rx="34" ry="20" fill="none" stroke-dasharray="5 6"/>
-      <text class="ln-txt" x="34" y="226">Luv</text><text class="ln-txt" x="250" y="160">Lee</text><text class="ln-txt" x="196" y="252">Rotor</text>
+      <ellipse class="ln-rot" cx="258" cy="230" rx="32" ry="16" fill="none" stroke-dasharray="5 6"/>
+      <text class="ln-txt" x="34" y="226">Luv</text><text class="ln-txt" x="282" y="150">Lee</text><text class="ln-txt" x="240" y="206">Rotor</text>
       <g class="dots"></g>`;
+    const cap = fig.closest('.panel').querySelector('.ln-cap'); if (cap) cap.textContent = 'Im Luv steigt die Luft ruhig, im Lee sinkt sie und dreht sich.';
     const paths = [...s.querySelectorAll('.ln-flow')], g = s.querySelector('.dots');
     const P = []; paths.forEach((p, i) => { const L = p.getTotalLength(); for (let k = 0; k < 6; k++) P.push({ p, L, u: k / 6 + i * 0.05 }); });
     const R = []; for (let k = 0; k < 8; k++) R.push({ a: k / 8 * Math.PI * 2 });
@@ -125,7 +127,7 @@
     let last = performance.now();
     const draw = dt => {
       P.forEach((d, i) => { d.u = (d.u + dt * 0.12) % 1; const pt = d.p.getPointAtLength(d.u * d.L); cs[i].setAttribute('cx', pt.x.toFixed(1)); cs[i].setAttribute('cy', pt.y.toFixed(1)); });
-      R.forEach((d, i) => { d.a -= dt * 2.2; const c = cs[P.length + i]; c.setAttribute('cx', (228 + 34 * Math.cos(d.a)).toFixed(1)); c.setAttribute('cy', (214 + 20 * Math.sin(d.a)).toFixed(1)); });
+      R.forEach((d, i) => { d.a -= dt * 2.2; const c = cs[P.length + i]; c.setAttribute('cx', (258 + 32 * Math.cos(d.a)).toFixed(1)); c.setAttribute('cy', (230 + 16 * Math.sin(d.a)).toFixed(1)); });
     };
     draw(0);
     if (noMo()) return;
