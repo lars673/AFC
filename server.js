@@ -39,6 +39,7 @@ import { cleanPost, siteDay, POST_KINDS } from './lib/community.js';
 import { parseOpenAir, clipToBox, bboxOf } from './lib/airspace.js';
 import { zipHas, parseObstacleKmz, indexObstacles, obstaclesInBox, obstaclesNear } from './lib/obstacles.js';
 import { httpGet } from './lib/http.js';
+import { createBahnen, bahnPayload, jungfrauPerioden, jungfrauHeute } from './lib/bahnen.js';
 import { fetchEnsemble, ensembleCheck, pairDiff, ENS_MIN } from './lib/ensemble.js';
 import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
 import { accuracyData, accuracyHtml } from './lib/genau.js';
@@ -73,6 +74,8 @@ const DATA = process.env.AFC_DATA_DIR ? path.resolve(process.env.AFC_DATA_DIR) :
 
 const SITES_FILE = JSON.parse(await fs.readFile(path.join(ROOT, 'lib', 'sites.json'), 'utf8'));
 const SITES = SITES_FILE.sites;
+// Bahn-Hinweis (12.23): Betriebszeiten der Bahnen zu den Startplätzen, nur Bemerkung, nie im Score
+const BAHNEN = createBahnen(JSON.parse(await fs.readFile(path.join(ROOT, 'lib', 'bahnen.json'), 'utf8')));
 const SITE_GROUP = Object.fromEntries(SITES.map(x => [x.id, x.group || x.area || null]));
 const RANKED = SITES.filter(isRanked);
 const SITE_IDS = new Set(RANKED.map(s => s.id));
@@ -246,7 +249,8 @@ const ingest = {
   obstacles: { ok: false, at: null, error: null, count: 0, dataAt: null },
   iconch: { ok: false, at: null, error: null, run: null, places: 0, secs: null },
   kenda: { ok: false, at: null, error: null, time: null },
-  sonde: { ok: false, at: null, error: null, time: null }
+  sonde: { ok: false, at: null, error: null, time: null },
+  bahnen: { ok: false, at: null, error: null, live: 0 }
 };
 const state = {
   raw: null, windgrid: null, obs: {}, foehnIndex: {}, regional: null, trend: null,
@@ -847,6 +851,44 @@ async function collectObstacles() {
   if (!state.obstacles && err) console.log('Hindernisse nicht verfügbar: ' + err);
   ingest.obstacles = { ok: !!state.obstacles, at: nowIso(), error: err, count: state.obstacles?.items.length || 0, dataAt: state.obstaclesAt || null };
 }
+/* Bahn-Hinweis (12.23): Jungfraubahnen live (Zustand heute alle 20 min, Saison- und Revisionsplan alle 12 h).
+   Fällt die Quelle aus, gelten die Fahrpläne aus lib/bahnen.json. Zählt nie zum Score. */
+const JUNGFRAU_URL = () => (process.env.AFC_JUNGFRAU_URL || 'https://www.jungfrau.ch').replace(/\/$/, '');
+const BAHNEN_LIVE = process.env.AFC_BAHNEN_LIVE !== '0';
+const bahnPlanAt = new Map();
+async function collectBahnen() {
+  const pois = BAHNEN.livePois();
+  if (!pois.length) return;
+  const errs = [];
+  let n = 0;
+  try {
+    const r = await httpGet(`${JUNGFRAU_URL()}/api/live-data/pois/batch?ids=${pois.map(p => p.poi).join(',')}&locale=de`, { accept: 'application/json', timeoutMs: 20000 });
+    const j = await r.json();
+    for (const p of pois) { const h = jungfrauHeute(j?.[p.poi]); if (h) { BAHNEN.setLive(p.id, { heute: h, at: Date.now() }); n++; } }
+  } catch (e) { errs.push('heute: ' + errMsg(e)); }
+  for (const p of pois) {
+    if (Date.now() - (bahnPlanAt.get(p.id) || 0) < 12 * 3600000) continue;
+    try {
+      const r = await httpGet(`${JUNGFRAU_URL()}/api/live-data/pois/${p.poi}/operatingData?locale=de`, { accept: 'application/json', timeoutMs: 20000 });
+      const per = jungfrauPerioden(await r.json());
+      if (per.length) { BAHNEN.setLive(p.id, { perioden: per }); bahnPlanAt.set(p.id, Date.now()); }
+    } catch (e) { errs.push(p.id + ': ' + errMsg(e)); }
+  }
+  state.bahnPayload = null;
+  ingest.bahnen = { ok: !errs.length, at: nowIso(), error: errs.length ? errs.join('; ').slice(0, 400) : null, live: n, checked: BAHNEN.checked };
+  if (errs.length) console.log('Bahnen (Jungfraubahnen live) teilweise nicht erreichbar, Fahrplan aus bahnen.json gilt: ' + errs[0]);
+}
+/** Bahn-Hinweise für die Prognosetage, 5 min zwischengespeichert. */
+function bahnResponse() {
+  const today = zurichDay();
+  if (state.bahnPayload && Date.now() - state.bahnPayloadAt < 5 * 60000 && state.bahnPayloadDay === today) return state.bahnPayload;
+  const model = currentModel();
+  const dates = model?.dates?.length ? model.dates : Array.from({ length: 10 }, (_, i) => zurichDay(Date.now() + i * 86400000));
+  state.bahnPayload = packJson(bahnPayload(BAHNEN, dates, today));
+  state.bahnPayloadAt = Date.now(); state.bahnPayloadDay = today;
+  return state.bahnPayload;
+}
+
 const obstOut = it => ({ id: it.id, t: it.t, k: it.k, h: it.h, top: it.top, m: it.m, l: it.l, len: it.len, g: it.g, ...(it.d != null ? { d: it.d, deg: it.deg } : {}) });
 
 async function collectWindGrid() {
@@ -1986,6 +2028,7 @@ const server = http.createServer(async (req, res) => {
         if (!pk) return sendJson(req, res, 202, { warming: true });
         return sendPacked(req, res, pk);
       }
+      if (req.method === 'GET' && p === '/api/bahnen') return sendPacked(req, res, bahnResponse());
       if (req.method === 'GET' && p === '/api/wind') {
         const level = u.searchParams.get('level') || '10m';
         const t = Date.parse(u.searchParams.get('t') || '') || Date.now();
@@ -2735,6 +2778,7 @@ async function start() {
     await planTick();
     await tick('air', collectAirspace);
     await tick('obst', collectObstacles);
+    if (BAHNEN_LIVE) await tick('bahnen', collectBahnen);
     if (BACKFILL_ON) await backfillRegional().catch(e => console.warn('Nachlernen', errMsg(e)));
   })().catch(e => console.error('Start', errMsg(e)));
   timers.push(setInterval(() => tick('obs', collectObservations), OBS_EVERY_MS));
@@ -2745,6 +2789,7 @@ async function start() {
   timers.push(setInterval(maintenance, 24 * 3600000));
   timers.push(setInterval(() => tick('air', collectAirspace), 24 * 3600000));
   timers.push(setInterval(() => tick('obst', collectObstacles), 3 * 3600000));   // prüft alle 3 h, lädt höchstens alle 20 h neu
+  if (BAHNEN_LIVE) timers.push(setInterval(() => tick('bahnen', collectBahnen), 20 * 60000));
   setTimeout(maintenance, 60000).unref();
   if (BACKTEST_AUTO) timers.push(setInterval(() => maybeBacktest(), 3600000));
   if (PUSH_ON) timers.push(setInterval(() => tick('push', async () => { await pushTick(); await healthTick(); await watchTick(); }), 10 * 60000));

@@ -1671,3 +1671,14 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 .tf-dev { display: grid; gap: 4px; margin: 8px 0; }
 .tf-dev-r { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
 .tf-dev-r small { display: block; opacity: .7; }
+
+/* Bahn-Hinweis (12.23): nur eine Bemerkung, der Score bleibt gleich */
+.bahn-note { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 8px; font-size: 14px; color: var(--muted); line-height: 1.35; }
+.bahn-note svg { flex: none; margin-top: 1px; opacity: .8; }
+.bahn-note small { display: block; font-size: 12.5px; opacity: .8; margin-top: 2px; }
+.bahn-note a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.bahn-note.zu { padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--wait) 16%, var(--panel)); color: var(--ink); font-weight: 600; animation: bahnIn var(--t3) var(--ease) both; }
+.bahn-note.zu small { font-weight: 400; }
+.bahn-tag { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 1.5; background: color-mix(in srgb, var(--wait) 20%, transparent); }
+@keyframes bahnIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bahn-note.zu { animation: none; } }

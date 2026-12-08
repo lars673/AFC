@@ -1,0 +1,130 @@
+{
+  "meta": {
+    "checked": "2026-12-08",
+    "note": "Betriebszeiten der Bahnen zu den Startplätzen. Nur ein Hinweis, zählt nie zum Score. Perioden: [von, bis, 'o' offen | 'z' geschlossen, {t: Grund, last: letzte Bergfahrt, tage: nur diese Wochentage (0=So)}]. Ohne passende Periode: ganzjaehrig -> offen ohne Hinweis, sonst unbekannt. Jungfraubahnen (live.jungfrau) holt der Server zusätzlich live; die Perioden hier sind der Stand vom 8.12.2026 als Rückfall."
+  },
+  "bahnen": {
+    "jb-first": {
+      "name": "Firstbahn", "betreiber": "Jungfraubahnen", "url": "https://www.jungfrau.ch/de-ch/live/betriebsdaten/",
+      "live": { "src": "jungfrau", "poi": "6KkxnSwVmTX84vz56Vgcbs" },
+      "perioden": [
+        ["2026-11-28", "2026-12-18", "o", { "last": "15:45" }], ["2026-12-19", "2027-01-15", "o", { "last": "15:45" }],
+        ["2027-01-16", "2027-03-29", "o", { "last": "16:15" }], ["2027-03-30", "2027-05-07", "o", { "last": "16:00" }],
+        ["2027-05-08", "2027-10-03", "o", { "last": "17:30" }], ["2027-10-04", "2027-10-24", "o", { "last": "16:30" }],
+        ["2027-10-25", "2027-11-26", "z", { "t": "Revision" }], ["2027-11-27", "2027-12-17", "o", { "last": "15:45" }]
+      ]
+    },
+    "jb-schynige": {
+      "name": "Schynige Platte-Bahn", "betreiber": "Jungfraubahnen", "url": "https://www.jungfrau.ch/de-ch/live/betriebsdaten/",
+      "live": { "src": "jungfrau", "poi": "28ledgGrGgWsGkezOeCR5N" },
+      "perioden": [
+        ["2026-10-25", "2027-06-04", "z", { "t": "Wintersaison" }], ["2027-06-05", "2027-10-24", "o", { "last": "16:45" }]
+      ]
+    },
+    "jb-ggm": {
+      "name": "Gondelbahn Grindelwald–Männlichen", "betreiber": "Jungfraubahnen", "url": "https://www.jungfrau.ch/de-ch/live/betriebsdaten/",
+      "live": { "src": "jungfrau", "poi": "10pZYHVeNk8mR2raBz3F72" },
+      "perioden": [
+        ["2026-10-26", "2026-12-11", "z", { "t": "Revision" }], ["2026-12-12", "2027-01-29", "o", { "last": "16:00" }],
+        ["2027-01-30", "2027-04-04", "o", { "last": "16:30" }], ["2027-04-05", "2027-05-28", "z", { "t": "Revision" }],
+        ["2027-05-29", "2027-07-02", "o", { "last": "16:30" }], ["2027-07-03", "2027-09-12", "o", { "last": "17:00" }],
+        ["2027-09-13", "2027-10-24", "o", { "last": "16:30" }], ["2027-10-25", "2027-12-11", "z", { "t": "Revision" }]
+      ]
+    },
+    "jb-lwm": {
+      "name": "Luftseilbahn Wengen–Männlichen", "betreiber": "Jungfraubahnen", "url": "https://www.jungfrau.ch/de-ch/live/betriebsdaten/",
+      "live": { "src": "jungfrau", "poi": "5awDQjxTfkETlIjOEKXah6" },
+      "perioden": [
+        ["2026-10-26", "2026-12-11", "z", { "t": "Revision" }], ["2026-12-12", "2027-01-29", "o", { "last": "16:15" }],
+        ["2027-01-30", "2027-04-04", "o", { "last": "16:45" }], ["2027-04-05", "2027-05-14", "z", { "t": "Revision" }],
+        ["2027-05-15", "2027-07-02", "o", { "last": "16:50" }], ["2027-07-03", "2027-09-12", "o", { "last": "17:10" }],
+        ["2027-09-13", "2027-10-24", "o", { "last": "16:50" }], ["2027-10-25", "2027-12-11", "z", { "t": "Revision" }]
+      ]
+    },
+    "niederhorn": {
+      "name": "Gondelbahn Beatenberg–Niederhorn", "betreiber": "Niederhornbahn", "url": "https://www.niederhorn.ch/fahrplan-preise/fahrplan",
+      "ganzjaehrig": true,
+      "perioden": [["2026-12-08", "2026-12-18", "z", { "t": "Winterrevision" }]]
+    },
+    "stockhorn": {
+      "name": "Stockhornbahn", "betreiber": "Stockhornbahn", "url": "https://stockhorn.ch/informieren/fahrplan-preise/fahrplan-winter",
+      "perioden": [
+        ["2026-11-23", "2026-12-02", "z", { "t": "Pause zwischen Sommer und Winter" }],
+        ["2026-12-03", "2027-03-21", "o", { "last": "16:20" }]
+      ],
+      "spaeter": "Sommerfahrplan 2027 noch nicht veröffentlicht (2026 ab 11. April)"
+    },
+    "schilthorn": {
+      "name": "Schilthornbahn Mürren–Birg–Schilthorn", "betreiber": "Schilthornbahn", "url": "https://schilthorn.ch/de/Infos/Fahrplan__und__Tarife",
+      "ganzjaehrig": true, "perioden": []
+    },
+    "niesen": {
+      "name": "Niesenbahn", "betreiber": "Niesenbahn", "url": "https://www.niesen.ch/",
+      "perioden": [["2026-12-08", "2027-04-23", "z", { "t": "Winterpause" }], ["2027-04-24", "2027-11-14", "o", {}]]
+    },
+    "pfingstegg": {
+      "name": "Pfingsteggbahn", "betreiber": "Pfingsteggbahn", "url": "https://www.pfingstegg.ch/erleben/luftseilbahn",
+      "perioden": [["2026-10-26", "2027-05-04", "z", { "t": "Winterpause" }], ["2027-05-05", "2027-10-24", "o", {}]]
+    },
+    "oeschinen": {
+      "name": "Gondelbahn Kandersteg–Oeschinensee", "betreiber": "Gondelbahn Kandersteg-Oeschinensee", "url": "https://www.oeschinensee.ch/tarife-fahrplan/",
+      "perioden": [
+        ["2026-12-05", "2027-03-07", "o", {}], ["2027-03-08", "2027-04-23", "z", { "t": "Zwischensaison" }],
+        ["2027-04-24", "2027-11-07", "o", {}]
+      ]
+    },
+    "allmenalp": {
+      "name": "Luftseilbahn Kandersteg–Allmenalp", "betreiber": "Luftseilbahn Kandersteg-Allmenalp", "url": "https://www.allmenalp.ch/de/luftseilbahn/fahrplan.html",
+      "perioden": [["2026-12-08", "2027-05-05", "z", { "t": "Winterpause" }], ["2027-05-06", "2027-10-24", "o", {}]]
+    },
+    "engstligenalp": {
+      "name": "Luftseilbahn Engstligenalp", "betreiber": "Bergbahnen Engstligenalp", "url": "https://engstligenalp.ch/winter/betriebsinfo/",
+      "perioden": [
+        ["2026-11-24", "2027-05-02", "o", {}], ["2027-05-03", "2027-06-11", "z", { "t": "Zwischensaison" }],
+        ["2027-06-12", "2027-10-17", "o", {}]
+      ]
+    },
+    "tschentenalp": {
+      "name": "Gondelbahn Adelboden–Tschentenalp", "betreiber": "Tschentenbahnen", "url": "https://tschentenalp.ch/bahn-preise/oeffnungszeiten/",
+      "perioden": [
+        ["2026-10-19", "2026-12-13", "o", { "last": "16:45" }], ["2026-12-14", "2026-12-17", "z", { "t": "Pause vor der Wintersaison" }],
+        ["2026-12-18", "2027-03-29", "o", { "last": "16:45" }], ["2027-03-30", "2027-05-05", "z", { "t": "Zwischensaison" }],
+        ["2027-05-06", "2027-05-16", "o", { "tage": [4, 5, 6, 0] }], ["2027-05-17", "2027-10-17", "o", {}]
+      ]
+    },
+    "alpentower": {
+      "name": "Gondelbahn Mägisalp–Alpen tower", "betreiber": "Bergbahnen Meiringen-Hasliberg", "url": "https://meiringen-hasliberg.ch/Infos/betriebszeiten",
+      "perioden": [
+        ["2026-12-08", "2026-12-11", "z", { "t": "vor der Wintersaison" }], ["2026-12-12", "2026-12-13", "o", { "last": "16:00" }],
+        ["2026-12-14", "2026-12-18", "z", { "t": "vor der Wintersaison" }], ["2026-12-19", "2027-03-29", "o", { "last": "16:00" }],
+        ["2027-03-30", "2027-07-09", "z", { "t": "Saisonpause und Grossrevision" }], ["2027-07-10", "2027-10-24", "o", { "last": "16:15" }]
+      ]
+    },
+    "wispile": {
+      "name": "Gondelbahn Gstaad–Wispile", "betreiber": "Bergbahnen Destination Gstaad", "url": "https://www.gstaad.ch/live-info",
+      "perioden": []
+    },
+    "ramslauenen": {
+      "name": "Sesselbahn Kiental–Ramslauenen", "betreiber": "Sesselbahn Ramslauenen", "url": "https://snow.myswitzerland.com/snow_reports/kiental-ramslauenen-79/",
+      "perioden": []
+    }
+  },
+  "sites": {
+    "niederhorn-1": { "b": ["niederhorn"] }, "niederhorn-2": { "b": ["niederhorn"] }, "niederhorn-3": { "b": ["niederhorn"] },
+    "schynige-1": { "b": ["jb-schynige"] }, "schynige-2": { "b": ["jb-schynige"] },
+    "first": { "b": ["jb-first"] }, "waldspitz": { "b": ["jb-first"], "weg": "ab der Firstbahn zu Fuss" },
+    "pfingstegg": { "b": ["pfingstegg"] },
+    "maennlichen": { "b": ["jb-ggm", "jb-lwm"], "name": "Männlichenbahnen" },
+    "schilthorn": { "b": ["schilthorn"] },
+    "niesen": { "b": ["niesen"] },
+    "stockhorn-1": { "b": ["stockhorn"] }, "stockhorn-2": { "b": ["stockhorn"] },
+    "ramslauen": { "b": ["ramslauenen"] },
+    "oeschinen-1": { "b": ["oeschinen"] }, "oeschinen-2": { "b": ["oeschinen"] },
+    "bluemlisalp": { "b": ["oeschinen"], "weg": "ab Oeschinensee langer Aufstieg" },
+    "allmenalp": { "b": ["allmenalp"] },
+    "tschenten-1": { "b": ["tschentenalp"] }, "tschenten-2": { "b": ["tschentenalp"] },
+    "engstligen-1": { "b": ["engstligenalp"] }, "engstligen-2": { "b": ["engstligenalp"], "weg": "ab der Bergstation zu Fuss" },
+    "planplatten-1": { "b": ["alpentower"] }, "planplatten-2": { "b": ["alpentower"] },
+    "wispile-1": { "b": ["wispile"] }, "wispile-2": { "b": ["wispile"] }, "wispile-3": { "b": ["wispile"] }
+  }
+}

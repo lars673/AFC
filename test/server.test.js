@@ -13,7 +13,7 @@ async function boot(scenario, port, extraEnv = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afc-test-'));
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(import.meta.dirname, '..'),
-    env: { ...process.env, PORT: String(port), AFC_DATA_DIR: dir, AFC_OPENMETEO_URL: mock.url, AFC_SMN_URL: mock.url, AFC_STATION_META_URL: mock.url + '/meta_stations.csv', AFC_FETCH_TIMEOUT_MS: '5000', AFC_TRUSTED_PROXY_HOPS: '1', AFC_UPDATE_CHECK: '0', AFC_AIRSPACE_URL: mock.url, AFC_OBSTACLE_URL: mock.url + '/ch.bazl.luftfahrthindernis/luftfahrthindernis/luftfahrthindernis_4326.kmz', AFC_RADAR_STAC: mock.url, XPC_SERVICE_NAME: '', AFC_AUTOSTART: '', AFC_BACKUP_DIR: '', ...extraEnv },
+    env: { ...process.env, PORT: String(port), AFC_DATA_DIR: dir, AFC_OPENMETEO_URL: mock.url, AFC_SMN_URL: mock.url, AFC_STATION_META_URL: mock.url + '/meta_stations.csv', AFC_FETCH_TIMEOUT_MS: '5000', AFC_TRUSTED_PROXY_HOPS: '1', AFC_UPDATE_CHECK: '0', AFC_AIRSPACE_URL: mock.url, AFC_OBSTACLE_URL: mock.url + '/ch.bazl.luftfahrthindernis/luftfahrthindernis/luftfahrthindernis_4326.kmz', AFC_RADAR_STAC: mock.url, AFC_JUNGFRAU_URL: mock.url, XPC_SERVICE_NAME: '', AFC_AUTOSTART: '', AFC_BACKUP_DIR: '', ...extraEnv },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   let log = '';
@@ -244,6 +244,31 @@ test('Hindernisse: Server lädt BAZL-KMZ, liefert Ausschnitt und Umkreis', async
     assert.deepEqual(n.items.map(x => x.id), ['TEST-1', 'TEST-3']);
     assert.equal(n.items[0].d, 0);
     assert.equal((await fetch(s.base + '/api/obstacles?b=45,5,48,11')).status, 400, 'zu grosser Ausschnitt');
+  } finally { await s.stop(); }
+});
+
+test('Bahn-Hinweis: Jungfraubahnen live, geschlossene Bahn als Bemerkung, Score unverändert', async () => {
+  const s = await boot('good', 18778);
+  try {
+    let h;
+    for (let i = 0; i < 40; i++) { h = await (await fetch(s.base + '/api/health')).json(); if (h.ingest.bahnen?.at) break; await new Promise(r => setTimeout(r, 250)); }
+    assert.ok(h.ingest.bahnen.at, s.log());
+    assert.equal(h.ingest.bahnen.ok, true, JSON.stringify(h.ingest.bahnen));
+    const p = await (await fetch(s.base + '/api/plan?level=normal')).json();
+    const r = await fetch(s.base + '/api/bahnen');
+    assert.equal(r.status, 200);
+    const b = await r.json();
+    assert.equal(b.ok, true);
+    const today = p.dates[0], m = b.sites.maennlichen;
+    assert.equal(m.days[today].k, 'zu');
+    assert.equal(m.days[today].live, true);
+    assert.match(m.days[today].txt, /Revision/);
+    assert.ok(m.days[today].ab, 'Datum der Wiedereröffnung');
+    assert.equal(b.sites.first.days[today].k, 'offen');   // live: Firstbahn offen, obwohl der Fahrplan aus dem Test zu sagt
+    assert.equal(b.sites['amis-chalet'], undefined);        // Startplatz ohne Bahn: kein Hinweis
+    // der Score kennt die Bahn nicht
+    const site = p.sites.find(x => x.id === 'maennlichen');
+    assert.equal(JSON.stringify(site).includes('bahn'), false);
   } finally { await s.stop(); }
 });
 

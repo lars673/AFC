@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '12.22.1';
+const APP_VER = '12.23';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -113,6 +113,7 @@ async function loadPlan(manual) {
       store.set('plan', { level: S.level, at: Date.now(), plan: p });
       if (manual) toast('Aktualisiert');
       setTimeout(prefetchDetails, 1500);
+      bahnLoad(manual);
     }
   } catch (e) {
     S.offline = true; S.err = errTxt(e);
@@ -586,11 +587,11 @@ function areaRow(a, top = false) {
   const open = S.open.has(a.id), hasFav = sites.some(s => S.fav.has(s.id));
   const best = d && siteById(d.siteId), nowH = nowHourToday();
   const km = S.pos ? Math.round(Math.min(...sites.map(s => haversineKm(S.pos[0], S.pos[1], s.lat, s.lon)))) : null;
-  const sub = d ? `${esc(nm(best))} · ${winText(d.best)}` : (isToday() ? 'Heute kein Flugfenster mehr' : 'Kein auswertbares Fenster');
+  const sub = d ? `${esc(nm(best))} · ${winText(d.best)}${bahnTag(d.siteId)}` : (isToday() ? 'Heute kein Flugfenster mehr' : 'Kein auswertbares Fenster');
   const score = x => (x.blocked ? -1 : x.days[S.day].best?.score ?? -1);
   const srow = (s, inGroup) => {
     const b = s.days[S.day].best;
-    return `<div class="srow${inGroup ? ' in-grp' : ''}"><button type="button" class="srow-main" data-act="site" data-id="${esc(s.id)}" aria-label="${esc(nmFull(s))} öffnen"><span class="srow-name">${esc(inGroup ? shortName(nm(s), inGroup) : nm(s))}${skyIcon(s.days[S.day].sky, 18)}</span><span class="srow-sub">${s.alt} m · ${esc(aspectText(s))} · ${b ? winText(b) : 'kein Fenster'}${s.blocked ? ' · gesperrt' : ''}</span>${ribbon(s.days[S.day].scores, b, { now: nowH })}</button><div style="display:grid;justify-items:center">${starBtn(s.id)}<div class="mini-pill s-${s.blocked ? 'none' : cls(b?.score)}" data-cu="s:${esc(s.id)}">${s.blocked ? '✕' : b ? b.score : '–'}</div></div></div>`;
+    return `<div class="srow${inGroup ? ' in-grp' : ''}"><button type="button" class="srow-main" data-act="site" data-id="${esc(s.id)}" aria-label="${esc(nmFull(s))} öffnen"><span class="srow-name">${esc(inGroup ? shortName(nm(s), inGroup) : nm(s))}${skyIcon(s.days[S.day].sky, 18)}</span><span class="srow-sub">${s.alt} m · ${esc(aspectText(s))} · ${b ? winText(b) : 'kein Fenster'}${s.blocked ? ' · gesperrt' : ''}${bahnTag(s.id)}</span>${ribbon(s.days[S.day].scores, b, { now: nowH })}</button><div style="display:grid;justify-items:center">${starBtn(s.id)}<div class="mini-pill s-${s.blocked ? 'none' : cls(b?.score)}" data-cu="s:${esc(s.id)}">${s.blocked ? '✕' : b ? b.score : '–'}</div></div></div>`;
   };
   // Startplätze am selben Berg (höchstens 1.5 km auseinander) zusammen, beste Richtung zuerst
   const rows = mountainGroups(sites).map(g => g.sites.sort((x, y) => score(y) - score(x)))
@@ -680,7 +681,7 @@ function renderDecide() {
     ${gearAlertHtml(gearAlerts().filter(x => x.level === 'due'))}
     ${favSites.length ? `<div class="sec-row"><h2 class="sec-h">Meine Startplätze</h2><button type="button" class="btn sec brief-btn" data-act="briefall">${PLAY_SVG} Briefing ${esc(dayName(S.day))}</button>${clipBtn}</div><div class="cards"><article class="card"><div class="rows" style="border-top:0">${favSites.map(s => {
       const b = s.days[S.day].best;
-      return `<div class="srow"><button type="button" class="srow-main" data-act="site" data-id="${esc(s.id)}"><span class="srow-name">${esc(nmFull(s))}${skyIcon(s.days[S.day].sky, 18, true)}</span><span class="srow-sub">${s.alt} m · ${b ? winText(b) : 'kein Fenster'}</span>${ribbon(s.days[S.day].scores, b, { now: nowH })}</button><div style="display:grid;justify-items:center">${starBtn(s.id)}<div class="mini-pill s-${cls(b?.score)}" data-cu="f:${esc(s.id)}">${b ? b.score : '–'}</div></div></div>`;
+      return `<div class="srow"><button type="button" class="srow-main" data-act="site" data-id="${esc(s.id)}"><span class="srow-name">${esc(nmFull(s))}${skyIcon(s.days[S.day].sky, 18, true)}</span><span class="srow-sub">${s.alt} m · ${b ? winText(b) : 'kein Fenster'}${bahnTag(s.id)}</span>${ribbon(s.days[S.day].scores, b, { now: nowH })}</button><div style="display:grid;justify-items:center">${starBtn(s.id)}<div class="mini-pill s-${cls(b?.score)}" data-cu="f:${esc(s.id)}">${b ? b.score : '–'}</div></div></div>`;
     }).join('')}</div></article></div>` : ''}
     <div class="sec-row"><h2 class="sec-h">Gebiete ${isToday() ? 'heute' : dayName(S.day) === 'Morgen' ? 'morgen' : 'am ' + dayName(S.day)}</h2>
       <div class="sec-tools">${favSites.length ? '' : clipBtn}<div class="seg seg-sm" role="group" aria-label="Sortierung"><button type="button" data-act="sort" data-v="best" aria-pressed="${!near}">Beste</button><button type="button" data-act="sort" data-v="near" aria-pressed="${!!near}" ${S.locating ? 'disabled' : ''}>${S.locating ? 'Suche …' : 'Nähe'}</button></div>
@@ -2760,6 +2761,39 @@ function liveDraw() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) liveLoad(); });
 
+/* Bahn-Hinweis (12.23): fährt die Bahn zum Startplatz? Nur eine Bemerkung, zählt nie zum Score (Lars, 8.12.2026).
+   Quelle: Fahrpläne der Betreiber, Jungfraubahnen live (lib/bahnen.js). */
+const BAHN = { sites: store.get('bahn')?.sites || {}, at: 0, checked: store.get('bahn')?.checked || null };
+async function bahnLoad(force) {
+  if (!force && Date.now() - BAHN.at < 20 * 60000) return;
+  BAHN.at = Date.now();
+  try {
+    const r = await fetch('/api/bahnen', { cache: 'no-cache' });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (!j.ok) return;
+    BAHN.sites = j.sites || {}; BAHN.checked = j.checked || null;
+    store.set('bahn', { sites: BAHN.sites, checked: BAHN.checked, at: Date.now() });
+    render();
+    if ($('#siteDlg')?.open && S.detailData) renderSite();
+  } catch { /* ohne Empfang bleibt der letzte Stand */ }
+}
+/** Bahn-Zustand eines Startplatzes am gewählten Tag: { k: 'offen' | 'zu' | 'unbekannt', txt, ... } oder null. */
+const bahnDay = (id, d = S.day) => BAHN.sites[id]?.days?.[S.plan?.dates?.[d]] || null;
+const BAHN_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 4l18-2M12 3v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="6" y="7" width="12" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 12h12M9 18v2M15 18v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+/** Kleines Zeichen in Listen, nur wenn die Bahn zu ist. */
+const bahnTag = id => (bahnDay(id)?.k === 'zu' ? ' · <span class="bahn-tag">Bahn zu</span>' : '');
+/** Bemerkung im Startplatz: geschlossen gut sichtbar, offen und unbekannt ruhig. */
+function bahnNoteHtml(id) {
+  const b = BAHN.sites[id], x = bahnDay(id);
+  if (!b || !x) return '';
+  const op = b.b?.[0]?.betreiber || 'Betreiber';
+  const link = b.b?.[0]?.url ? ` <a href="${esc(b.b[0].url)}" target="_blank" rel="noopener">${x.k === 'unbekannt' ? 'Auf der Seite der Bahn prüfen' : 'Seite der Bahn'}</a>` : '';
+  const src = x.live ? `${isToday() ? 'Live' : 'Fahrplan'} von den ${esc(op)}.` : x.k === 'unbekannt' ? '' : BAHN.checked ? `Fahrplan ${esc(op)}, Stand ${BAHN.checked.slice(8)}.${BAHN.checked.slice(5, 7)}.` : '';
+  const weg = b.weg && x.k !== 'zu' ? ` Danach ${esc(b.weg)}.` : '';
+  return `<p class="bahn-note${x.k === 'zu' ? ' zu' : ''}" role="note">${BAHN_SVG}<span>${esc(x.txt)}${x.k === 'zu' ? ' Der Score bleibt gleich, er bewertet nur das Wetter.' : ''}${weg}<small>${src}${link}</small></span></p>`;
+}
+
 /* Webcam-Check (12.14): eine Webcam je Startplatz für alle. Das Bild steht direkt unter den Zahlen, antippen vergrössert es. */
 const CAMS = { map: {}, at: 0 };
 async function camsLoad(force) {
@@ -2888,6 +2922,7 @@ function renderSite(fresh = false) {
   const table = hrs.length ? `<div class="hours-tbl"><table><thead><tr><th>Uhr</th><th><span class="sr">Wetter</span></th><th>Score</th><th>Wind</th><th>Böen</th><th>Dir.</th><th>Basis</th><th>Regen</th></tr></thead><tbody>${hrs.map(h => `<tr class="${h.h === hr?.h ? 'sel' : ''}" data-act="hour" data-h="${h.h}" tabindex="0"><td>${h.h}</td><td>${skyIcon(h.sky ? { k: h.sky, cloud: h.cloud } : null, 22)}</td><td><b class="mini-pill s-${cls(h.score)}" style="display:inline-block">${h.score}</b></td><td>${h.speed ?? '–'}</td><td>${h.gust ?? '–'}</td><td>${arrow(h.dir)} ${dirLabel(h.dir)}</td><td>${h.cloudBase ?? '–'}</td><td>${h.pop ?? '–'} %</td></tr>`).join('')}</tbody></table></div>` : '';
   dlg('#siteDlg', `<div class="dlg-in">
     <div class="dlg-h"><div><h2 id="siteDlgT">${esc(nm(s))}</h2><p class="fine" style="margin:2px 0 0">${siteArea(s) && siteArea(s).name !== nm(s) ? esc(siteArea(s).name) + ' · ' : ''}${s.alt} m · Ausrichtung ${esc(aspectText(s))}${s.status ? ' · ' + esc(s.status) : ''}</p></div><button class="x-btn" type="button" data-act="closesite" aria-label="Schliessen">×</button></div>
+    ${bahnNoteHtml(s.id)}
     ${d._savedAt ? `<div class="saved-note" role="status"><b>Kein Empfang: gespeicherter Stand von ${esc(whenTxt(d._savedAt))}.</b> Nicht für den Startentscheid verwenden, Wind vor Ort prüfen.</div>` : ''}
     ${miniHtml(s)}
     <div><strong>${dayName(S.day)}</strong>${(() => { const sk = siteById(s.id)?.days?.[S.day]?.sky; return sk ? ` ${skyIcon(sk, 20, true)} <span class="fine-i">${esc(sk.t)}</span>` : ''; })()} · <strong>${winText(day?.best)}</strong></div>

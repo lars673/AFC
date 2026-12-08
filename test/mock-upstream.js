@@ -144,6 +144,20 @@ export function startMock(scenario = 'good', port = 0) {
       res.writeHead(200, { 'Content-Type': 'application/x-hdf5' });
       return res.end(mockRzc());
     }
+    // Jungfraubahnen (Bahn-Hinweis 12.23): Männlichen heute wegen Revision zu, Firstbahn offen
+    if (u.pathname === '/api/live-data/pois/batch') {
+      return json({ '10pZYHVeNk8mR2raBz3F72': { state: 'CLOSED', operatingLabel: 'Geschlossen', availabilityLabel: 'öffnet Samstag um 08:00 Uhr', messages: [{ periodTitle: { text: 'Eingestellt aufgrund von Revisionsarbeiten.' }, type: 'PeriodInformation' }] },
+        '6KkxnSwVmTX84vz56Vgcbs': { state: 'OPEN', operatingLabel: 'Geöffnet', availabilityLabel: 'schliesst um 16:15 Uhr', messages: [] } });
+    }
+    const jf = u.pathname.match(/^\/api\/live-data\/pois\/([A-Za-z0-9]+)\/operatingData$/);
+    if (jf) {
+      const day = ms => new Date(ms).toISOString().slice(0, 10), t = Date.now();
+      const open = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'].map(d => ({ day: d, operatingState: 'OPEN', firstAscentTime: '08:00', lastAscentTime: '16:00' }));
+      return json({ operatingData: [
+        { periodTitle: { text: 'Eingestellt aufgrund von Revisionsarbeiten.' }, isSpecialPeriod: false, range: { startDate: day(t - 30 * 864e5), endDate: day(t + 3 * 864e5) }, availability: { type: 'ALWAYS_CLOSED' } },
+        { isSpecialPeriod: false, range: { startDate: day(t + 4 * 864e5), endDate: day(t + 60 * 864e5) }, availability: { type: 'SCHEDULED_RAILWAY', schedules: open } }
+      ] });
+    }
     if (u.pathname === '/downloads/switzerland-airspace-metric.txt') {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=latin1' });
       return res.end(Buffer.from(MOCK_AIR, 'latin1'));
