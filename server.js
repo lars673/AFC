@@ -2252,7 +2252,7 @@ const STATIC = new Map([
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']],
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],
   ['/igc.js', ['lib/igc.js', 'text/javascript; charset=utf-8']],
-  ['/lernen.js', ['lib/lernen.js', 'text/javascript; charset=utf-8']], ['/lernen-ui.js', ['lernen-ui.js', 'text/javascript; charset=utf-8']], ['/lernen-3d.js', ['lernen-3d.js', 'text/javascript; charset=utf-8']],
+  ['/lernen.js', ['lib/lernen.js', 'text/javascript; charset=utf-8']], ['/lernen-ui.js', ['lernen-ui.js', 'text/javascript; charset=utf-8']], ['/lernen-3d.js', ['lernen-3d.js', 'text/javascript; charset=utf-8']], ['/lernen-3d-szenen.js', ['lernen-3d-szenen.js', 'text/javascript; charset=utf-8']],
   ['/terrain-grid.bin', ['lib/terrain-grid.bin', 'application/octet-stream']],
   ['/landcover-grid.bin', ['lib/landcover-grid.bin', 'application/octet-stream']],
   ['/proto/motion', ['proto/motion.html', 'text/html; charset=utf-8']],   // Prototyp: Wind- und Thermik-Motion (nicht verlinkt)

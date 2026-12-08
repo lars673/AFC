@@ -138,16 +138,15 @@
   }
   const ANIMS = { thermal, heli, lee };
 
-  // 3D-Szenen: lernen-3d.js erst laden, wenn eine Seite sie braucht (WebGL, ca. 40 KB).
+  // 3D-Szenen: lernen-3d.js (Engine) und lernen-3d-szenen.js erst laden, wenn eine Seite sie braucht.
   let load3d = null, mounts = [];
   function need3d() {
-    if (window.AFCLearn3D) return Promise.resolve(window.AFCLearn3D);
-    return load3d ||= new Promise((ok, no) => {
-      const s = document.createElement('script'); s.src = '/lernen-3d.js'; s.async = true;
-      s.onload = () => window.AFCLearn3D ? ok(window.AFCLearn3D) : no(new Error('3D fehlt'));
-      s.onerror = () => { load3d = null; no(new Error('3D lädt nicht')); };
-      document.head.appendChild(s);
-    });
+    if (window.AFCLearn3D && window.AFCLearn3D.scene('gurtzeug-retter')) return Promise.resolve(window.AFCLearn3D);
+    const js = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+    return load3d ||= (window.AFCLearn3D ? Promise.resolve() : js('/lernen-3d.js'))
+      .then(() => js('/lernen-3d-szenen.js'))
+      .then(() => { if (!window.AFCLearn3D) throw new Error('3D fehlt'); return window.AFCLearn3D; })
+      .catch(e => { load3d = null; throw e; });
   }
   function mount3d(box) {
     need3d().then(A => { if (box.isConnected) mounts.push(A.mount(box, box.dataset.scene)); })

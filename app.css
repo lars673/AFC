@@ -1743,6 +1743,11 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 .l3d .l3d-bar button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .l3d .l3d-hint { position: absolute; right: 12px; bottom: 50px; color: #fffd; text-shadow: 0 1px 2px #0008; font-size: 12px; pointer-events: none; }
 .l3d .l3d-none { padding: 24px; text-align: center; color: #123; }
+.l3d .l3d-lbls { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.l3d .l3d-lbl { position: absolute; left: 0; top: 0; padding: 2px 7px; border-radius: 9px; background: #0f1b2acc; color: #fff; font: 600 12px/1.35 var(--f-body); white-space: nowrap; will-change: transform; }
+.l3d .l3d-lbl.warn { background: #c0392bdd; }
+.l3d .l3d-lbl.ok { background: #1e8449dd; }
+.l3d .l3d-lbl.info { background: #1f6fb2dd; }
 .ln-figrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; }
 .ln-cap { font-weight: 500; min-height: 2.9em; }
 .ln-var { font: 700 26px/1 var(--f-num); white-space: nowrap; }

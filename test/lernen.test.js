@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { LESSONS, SECTIONS, checkLessons, quizItems, isReady, lessonById } from '../lib/lernen.js';
+import { LESSONS, SECTIONS, ANIM_3D, checkLessons, quizItems, isReady, lessonById } from '../lib/lernen.js';
 
 test('Lernen: alle Lektionen vollständig und eindeutig (Stufe, Gefahr, Warnkasten, Quellen, Quiz)', () => {
   assert.deepEqual(checkLessons(), []);
@@ -34,16 +34,30 @@ test('Lernen: Reiter ersetzt Lage, Lage-Tabelle steckt aufklappbar im Entscheid'
   assert.match(app, /'learn', 'day', 'book', 'group', 'profile'\]\.includes\(t\)/);
 });
 
-test('Lernen 3D: Vorwärtsstart als eigene Szene, Ablauf fest (Spulen, Zeitlupe), Seite und Auslieferung', async () => {
-  const src = fs.readFileSync(new URL('../lernen-3d.js', import.meta.url), 'utf8');
+test('Lernen 3D: jede Seite hat eine eigene Szene, Abläufe fest, Vorwärtsstart wie geprüft, Auslieferung', async () => {
+  const src = fs.readFileSync(new URL('../lernen-3d.js', import.meta.url), 'utf8') + fs.readFileSync(new URL('../lernen-3d-szenen.js', import.meta.url), 'utf8');
   const win = {};
   new Function('window', 'document', src)(win, undefined);
   const A = win.AFCLearn3D;
-  assert.deepEqual(A.scenes, ['start']);
-  const { STEPS, T_END, buildTimeline } = A._test;
-  assert.ok(STEPS.every((s, i) => i === 0 || s.t > STEPS[i - 1].t) && STEPS.at(-1).t < T_END);
-  const { hz, tl: a } = buildTimeline(), b = buildTimeline().tl;
-  assert.deepEqual(a.at(-1), b.at(-1));
+  assert.deepEqual([...A.scenes].sort(), [...ANIM_3D].sort(), 'Szenen und Liste in lib/lernen.js stimmen überein');
+  for (const l of LESSONS) {
+    const ids = l.blocks.filter(b => b.anim3d).map(b => b.anim3d);
+    assert.equal(ids.length, 1, `${l.id}: genau eine 3D-Szene`);
+  }
+  // Jede Szene: Schritte geordnet, alles endlich und bei gleicher Zeit gleich (deterministisch)
+  const env = () => ({ glider: () => 0, wingType: o => ({ ...o }), G: A.U.G, FLOOR: A.U.FLOOR, FIELD: A.U.FIELD, CABLE: A.U.CABLE, LAKE: A.U.LAKE });
+  const finite = v => (Array.isArray(v) ? v.every(finite) : typeof v === 'number' ? Number.isFinite(v) : true);
+  for (const id of A.scenes) {
+    const S = A.scene(id);
+    assert.ok(S.steps.length >= 2 && S.steps.every((s, i) => i === 0 || s.t > S.steps[i - 1].t) && S.steps.at(-1).t < S.dur, `${id}: Schritte`);
+    const a = S.setup(env()), b = S.setup(env());
+    for (const t of [0, S.dur * 0.31, S.dur * 0.62, S.dur - 0.01]) {
+      const pa = a.pose(t), pb = b.pose(t);
+      assert.deepEqual(JSON.stringify(pa), JSON.stringify(pb), `${id}: gleiche Zeit, gleiche Lage`);
+      for (const st of pa) if (st) assert.ok(finite(st.X.o) && finite(st.X.f) && finite(st.X.u), `${id} @${t}: Lage endlich`);
+    }
+  }
+  const st = A.scene('start').setup(env()), a = st.timeline, hz = st.hz;
   const at = t => a[Math.round(t * hz)];
   assert.ok(at(1).theta > 80, 'Schirm liegt zu Beginn am Boden');
   assert.ok(Math.abs(at(7.5).theta) < 15, 'Schirm steht beim Entscheid über dem Piloten');
@@ -53,6 +67,8 @@ test('Lernen 3D: Vorwärtsstart als eigene Szene, Ablauf fest (Spulen, Zeitlupe)
   assert.ok(checkLessons([{ ...l, blocks: [...l.blocks, { anim3d: 'gibtsnicht' }] }]).some(e => /3D-Szene/.test(e)));
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(sw, /'\/lernen-3d\.js'/);
-  assert.match(server, /\['\/lernen-3d\.js', \['lernen-3d\.js'/);
+  const ui = fs.readFileSync(new URL('../lernen-ui.js', import.meta.url), 'utf8');
+  assert.match(sw, /'\/lernen-3d\.js'/); assert.match(sw, /'\/lernen-3d-szenen\.js'/);
+  assert.match(server, /\['\/lernen-3d\.js', \['lernen-3d\.js'/); assert.match(server, /\['\/lernen-3d-szenen\.js', \['lernen-3d-szenen\.js'/);
+  assert.match(ui, /lernen-3d-szenen\.js/);
 });
