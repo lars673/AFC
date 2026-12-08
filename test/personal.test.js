@@ -125,16 +125,24 @@ test('Persönlich: noch nie so viel Wind geflogen -> Erfahrungsgrenze, eigene Gr
   assert.ok(a.score <= 35);
 });
 
-test('Persönlich: Flugstil Abgleiter zählt ruhige Luft mehr (nur an ruhigen Lagen, höchstens 80), Thermik weniger', () => {
+test('Persönlich: Flugstil Abgleiter zählt ruhige Luft mehr (nur an ruhigen Lagen, nie «Startbereit»), Thermik weniger', () => {
   const g = learnPersonal({ flights: flights(20, () => 8, { kind: 'abgleiter', gex: 4 }), level: 'normal', now: NOW });
   assert.ok(g.pref.calm > 0); assert.equal(g.style.glide, 1);
   const lv = personalLevel(g), calm = hour(6, 10, { sun: 0 });
   const a = assessHour(SITE, calm, LEVELS.normal), b = assessHour(SITE, calm, lv);
-  assert.ok(b.score > a.score && b.score <= 80, `${a.score} -> ${b.score}`);
+  assert.ok(b.score > a.score && b.score <= 79, `${a.score} -> ${b.score}`);
   assert.ok(b.reasons.some(r => /ruhige Luft zählt mehr, du fliegst meist Abgleiter \(100 %/.test(r)));
   // nicht an einem Bise-Tag
   const bise = { ...calm, bise: { level: 'warn', why: ['x'] }, biseExposure: 'half' };
   assert.equal(assessHour(SITE, bise, lv).score, assessHour(SITE, bise, LEVELS.normal).score);
+  // Soaring-Piloten: Hangwind zählt mehr, hebt aber keine Stunde von «Prüfen» nach «Startbereit»
+  const so = learnPersonal({ flights: flights(20, () => 18, { kind: 'soaring' }), level: 'normal', now: NOW });
+  assert.ok(so.pref.soar > 0);
+  for (const sp of [10, 14, 18, 22]) for (const sun of [0, 300, 600]) {
+    const h = hour(sp, sp + 6, { sun }), n = assessHour(SITE, h, LEVELS.normal), m = assessHour(SITE, h, personalLevel(so));
+    if (n.score < 80) assert.ok(m.score < 80, `Wind ${sp}, Sonne ${sun}: ${n.score} -> ${m.score}`);
+  }
+  for (const sun of [0, 300, 600]) { const h = hour(6, 10, { sun }); if (assessHour(SITE, h, LEVELS.normal).score < 80) assert.ok(assessHour(SITE, h, lv).score < 80); }
   const t = learnPersonal({ flights: flights(20, () => 10, { kind: 'thermik' }), level: 'normal', now: NOW });
   assert.ok(t.pref.calm < 0);
   assert.ok(assessHour(SITE, calm, personalLevel(t)).score <= a.score);
