@@ -1682,3 +1682,23 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 .bahn-tag { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 1.5; background: color-mix(in srgb, var(--wait) 20%, transparent); }
 @keyframes bahnIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .bahn-note.zu { animation: none; } }
+
+/* ---- Persönlicher Score (13.0): Hinweis «für dich angepasst», Profil-Karte */
+.pers-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font: 600 12px/1.6 inherit; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); cursor: pointer; transition: background .25s ease; }
+.pers-chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+button.pers-chip:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.pers-line { margin: 4px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.pers-kv { margin: 6px 0 10px; }
+.pers-list { list-style: none; margin: 4px 0 10px; padding: 0; display: grid; gap: 8px; }
+.pers-list li { display: grid; gap: 2px; padding: 8px 10px 8px 12px; border-radius: 10px; background: var(--panel2); border-left: 3px solid var(--accent); animation: pers-in .45s ease both; }
+.pers-list li.pers-down { border-left-color: #c98a16; }
+.pers-list li:nth-child(2) { animation-delay: .06s; } .pers-list li:nth-child(3) { animation-delay: .12s; } .pers-list li:nth-child(n+4) { animation-delay: .18s; }
+.pers-style { display: grid; gap: 5px; margin: 4px 0; }
+.pers-style div { display: grid; grid-template-columns: 76px 1fr 44px; align-items: center; gap: 8px; font-size: 14px; }
+.pers-style i { display: block; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--accent) var(--w), var(--line) var(--w)); transition: background .6s ease; }
+.pers-style b { text-align: right; font-variant-numeric: tabular-nums; }
+.pers-note { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, #c98a16 14%, transparent); font-size: 14px; }
+.pers-next { margin: 8px 0 0; padding-left: 18px; }
+.pers-safe { margin-top: 8px; } .pers-safe summary { cursor: pointer; font-size: 14px; color: var(--muted); }
+@keyframes pers-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pers-list li { animation: none; } }
