@@ -154,10 +154,15 @@
       .catch(() => { if (box.isConnected) box.innerHTML = '<p class="l3d-none">Die 3D-Animation lädt gerade nicht. Später nochmals versuchen.</p>'; });
   }
 
-  function render(el) {
+  // Die App ruft render() bei jedem Datenupdate auf. Die Seite nur neu bauen, wenn sich zeigt, was sich ändert:
+  // sonst springen Animationen, die 3D-Szene startet neu und beantwortete Quizfragen wären weg.
+  function render(el, force) {
+    const L = window.AFCLernen;
+    const key = L ? `${st.open}|${st.filt}|${Object.keys(st.done).length}` : 'laden';
+    if (!force && el.dataset.lnKey === key && el.firstElementChild) return;
+    el.dataset.lnKey = key;
     cancelAnimationFrame(st.anim);
     for (const m of mounts) m.destroy?.(); mounts = [];
-    const L = window.AFCLernen;
     if (!L) { el.innerHTML = '<div class="panel"><p>Die Lerninhalte laden noch …</p></div>'; return; }
     const l = st.open && L.lessonById(st.open);
     el.innerHTML = l && L.isReady(l) ? lesson(l) : hub();
@@ -167,9 +172,9 @@
 
   /** Klicks im Reiter: gibt true zurück, wenn behandelt. */
   function act(a, b, el) {
-    if (a === 'lesson') { st.open = b.dataset.id; use('lesson'); render(el); window.scrollTo({ top: 0 }); return true; }
-    if (a === 'learnback') { st.open = null; render(el); window.scrollTo({ top: 0 }); return true; }
-    if (a === 'learnlv') { st.filt = Number(b.dataset.v) || 0; save(); render(el); return true; }
+    if (a === 'lesson') { st.open = b.dataset.id; use('lesson'); render(el, true); window.scrollTo({ top: 0 }); return true; }
+    if (a === 'learnback') { st.open = null; render(el, true); window.scrollTo({ top: 0 }); return true; }
+    if (a === 'learnlv') { st.filt = Number(b.dataset.v) || 0; save(); render(el, true); return true; }
     if (a === 'learnq') {
       const box = b.closest('.ln-q'); if (!box || box.classList.contains('done')) return true;
       box.classList.add('done');

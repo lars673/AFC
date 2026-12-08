@@ -608,11 +608,13 @@ void main(){
 
       // Kamera folgt dem Piloten
       const auto = { az: mix(128, 96, sstep(1, 8, t)) - mix(0, 8, sstep(11, 16, t)), el: mix(8, 14, sstep(3, 9, t)) + 6 * sstep(11.5, 16, t), dist: mix(12.5, 16.5, sstep(2.5, 7, t)) + 14 * sstep(11, 16.5, t) };
-      const az = (auto.az + cam.uAz) * D2R, el2 = clamp(auto.el + cam.uEl, -6, 70) * D2R, dist = auto.dist * cam.uZoom;
-      const tgt = add(hip, [1.6 - 1.2 * s.lay + 9 * sstep(11.5, 16, t), mix(2.2, 3.4, 1 - s.lay) - 4 * sstep(11.5, 16, t), 0]);
+      // Hochformat (Handy): gleich viel Breite zeigen wie im Querformat, halb über den Blickwinkel, halb über Abstand
+      const asp = cv.width / Math.max(1, cv.height), wide = Math.max(1, 1.45 / asp), wFov = Math.min(wide, 1.45);
+      const az = (auto.az + cam.uAz) * D2R, el2 = clamp(auto.el + cam.uEl, -6, 70) * D2R, dist = auto.dist * cam.uZoom * (wide / wFov);
+      const tgt = add(hip, [1.6 - 1.2 * s.lay - 1.6 * (wide - 1) * s.lay + 9 * sstep(11.5, 16, t), mix(2.2, 3.4, 1 - s.lay) - 4 * sstep(11.5, 16, t), 0]);
       const eye = [tgt[0] - Math.cos(az) * Math.cos(el2) * dist, tgt[1] + Math.sin(el2) * dist, tgt[2] + Math.sin(az) * Math.cos(el2) * dist];
       const gE = G(eye[0], eye[2]) + mix(1.6, 7, sstep(8, 40, eye[0])); if (eye[1] < gE) eye[1] = gE;
-      const asp = cv.width / Math.max(1, cv.height), V = lookAt(eye, tgt), Pm = persp(50 * D2R, asp, 0.25, 16000);
+      const V = lookAt(eye, tgt), Pm = persp(2 * Math.atan(Math.tan(25 * D2R) * wFov), asp, 0.25, 16000);
       const VP = mul(Pm, V);
       gl.viewport(0, 0, cv.width, cv.height);
       gl.clearColor(0.85, 0.91, 0.95, 1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
@@ -658,7 +660,8 @@ void main(){
       // Text zum Schritt
       let st = STEPS[0]; for (const x of STEPS) if (t >= x.t) st = x;
       const hEl = $('.l3d-h'), pEl = $('.l3d-p');
-      if (hEl.textContent !== st.h) { hEl.textContent = `${STEPS.indexOf(st) + 1}. ${st.h}`; pEl.textContent = st.p; }
+      const hTxt = `${STEPS.indexOf(st) + 1}. ${st.h}`;
+      if (hEl.textContent !== hTxt) { hEl.textContent = hTxt; pEl.textContent = st.p; }
       if (document.activeElement !== rng) rng.value = Math.round(t * 100);
       el.dataset.step = String(STEPS.indexOf(st));
     }
@@ -666,11 +669,16 @@ void main(){
       if (dead) return;
       if (!el.isConnected) { destroy(); return; }
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      // nicht sichtbar (weggescrollt, anderer Reiter, App im Hintergrund): nicht zeichnen, Zeit steht
+      if (!seen || document.hidden || !el.clientWidth) { raf = requestAnimationFrame(loop); return; }
       if (playing) { t += dt * (slow ? 0.33 : 1); if (t >= T_END) { t = T_END; playing = !!opts.loop; if (opts.loop) t = 0; sync(); } }
       frame();
       raf = requestAnimationFrame(loop);
     }
-    function destroy() { dead = true; cancelAnimationFrame(raf); const ext = gl.getExtension('WEBGL_lose_context'); ext?.loseContext(); }
+    let seen = true;
+    const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver(es => { seen = es.at(-1).isIntersecting; }) : null;
+    io?.observe(el);
+    function destroy() { dead = true; io?.disconnect(); cancelAnimationFrame(raf); const ext = gl.getExtension('WEBGL_lose_context'); ext?.loseContext(); }
     frame(); raf = requestAnimationFrame(loop);
     return { destroy, seek(x) { t = clamp(x, 0, T_END); frame(); }, play() { playing = true; last = performance.now(); sync(); }, pause() { playing = false; sync(); }, get t() { return t; }, steps: STEPS, duration: T_END };
   }
