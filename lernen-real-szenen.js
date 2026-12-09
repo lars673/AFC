@@ -52,6 +52,33 @@ function foehnLines(E) {
   return lines;
 }
 
+// ---------- Talwind: Linien entlang der Täler ----------
+function along(E, path, o) {   // path: [[lat, lon], ...]; Linie mit seitlichem Versatz off (m) und Höhe agl über dem Talboden
+  const { ll, hAt, gAt, W } = E, P = path.map(([a, b]) => ll(a, b)), pts = [];
+  for (let k = 0; k < P.length - 1; k++) {
+    const A = P[k], B = P[k + 1], L = Math.hypot(B.x - A.x, B.z - A.z), nx = -(B.z - A.z) / L, nz = (B.x - A.x) / L;
+    for (let d = 0; d < L; d += 40) {
+      const f = d / L, x = A.x + (B.x - A.x) * f + nx * o.off, z = A.z + (B.z - A.z) * f + nz * o.off;
+      pts.push(x, Math.max(hAt(x, z), Math.min(hAt(x, z) + 400, gAt(W.HS1, x, z) * .25 + hAt(x, z) * .75)) + o.agl, z);
+    }
+  }
+  return pts;
+}
+function rev(pts) { const r = []; for (let i = pts.length - 3; i >= 0; i -= 3) r.push(pts[i], pts[i + 1], pts[i + 2]); return r; }
+function slopeLines(E, box, n, seed) {   // Hangaufwind: kurze Linien bergauf an steilen, sonnigen Hängen
+  const { ll, hAt } = E; let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const a = ll(box[0], box[1]), b = ll(box[2], box[3]), out = [];
+  for (let k = 0; k < n * 8 && out.length < n; k++) {
+    let x = a.x + (b.x - a.x) * rnd(), z = a.z + (b.z - a.z) * rnd();
+    const gx = (hAt(x + 30, z) - hAt(x - 30, z)) / 60, gz = (hAt(x, z + 30) - hAt(x, z - 30)) / 60, g = Math.hypot(gx, gz);
+    if (g < .35 || g > 1.4 || gz > -.1 * g) continue;      // steil genug, Hang schaut nach Süden (steigt nach Norden an)
+    const pts = [];
+    for (let i = 0; i < 28; i++) { pts.push(x, hAt(x, z) + 40, z); const hx = (hAt(x + 30, z) - hAt(x - 30, z)) / 60, hz = (hAt(x, z + 30) - hAt(x, z - 30)) / 60, l = Math.hypot(hx, hz) || 1; x += hx / l * 32; z += hz / l * 32; }
+    out.push({ pts, kind: 1 });
+  }
+  return out;
+}
+
 export const SCENES = {
   foehn: {
     dur: 36, still: 9, sun: { az: 205, el: 18 },
@@ -119,6 +146,114 @@ export const SCENES = {
           const [ta, A] = S[i], [tb, B] = S[i + 1], k = s5(ta, tb, t);
           const pos = A.pos.clone().lerp(B.pos, k), look = A.look.clone().lerp(B.look, Math.min(1, k * 1.08));
           return { pos, look, near: pos.distanceTo(G.pos) < 400 ? .5 : 4 };
+        }
+      };
+    }
+  },
+  talwind: {
+    dur: 36, still: 20, summer: true, snow: 2850, exposure: .66, sun: { az: 70, el: 5 },
+    steps: [
+      { t: 0, h: 'Morgen: Bergwind', p: 'Die Hänge sind noch kalt. Kalte Luft fliesst talabwärts hinaus auf den Bödeli und die Seen.' },
+      { t: 7, h: 'Vormittag: Hangaufwind', p: 'Die Sonne wärmt die Hänge. Die Luft steigt an ihnen auf, über den Gipfeln entstehen die ersten Quellwolken.' },
+      { t: 15, h: 'Nachmittag: Talwind', p: 'Von den Seen strömt Luft talaufwärts nach. Am Landeplatz bläst es jetzt kräftig.' },
+      { t: 18, h: 'Landen im Talwind', p: 'Gegen den Wind anfliegen. Der Schirm kommt am Boden kaum noch vorwärts, darum früh und genug hoch ins Endteil.' },
+      { t: 27, h: 'Abend: der Wind dreht', p: 'Die Hänge kühlen ab. Unten setzt der Bergwind ein, darüber weht noch Talwind.' }
+    ],
+    setup(E) {
+      const { THREE, ll, hAt, V3, ss, s5 } = E;
+      // Lütschentäler: Linien aus dem Geländemodell (fliesst bei Südlage talabwärts), Talwind = umgekehrt.
+      // Seen: gerade entlang der Seeachse (Thunersee nach Südosten, Brienzersee nach Nordosten).
+      const { windAt, gAt, W } = E;
+      const vLine = (x, z, agl) => { const pts = []; for (let i = 0; i < 600; i++) { const ht = hAt(x, z); pts.push(x, Math.max(ht, gAt(W.HS1, x, z) * .2 + ht * .8) + agl, z); const [u, v] = windAt(x, z), l = Math.hypot(u, v); if (l < .05 || ht < 575) break; x += u / l * 35; z -= v / l * 35; } return pts; };
+      let sd = 5; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      const tal = [], berg = [];
+      for (const [la, lo, n] of [[46.624, 8.03, 6], [46.628, 7.99, 5], [46.585, 7.909, 6], [46.612, 7.906, 4], [46.645, 7.888, 4]]) for (let k = 0; k < n; k++) {
+        const p = ll(la + (rnd() - .5) * .004, lo + (rnd() - .5) * .006), down = vLine(p.x, p.z, 40 + rnd() * 140);
+        tal.push({ pts: rev(down), kind: 3 });
+        if (k % 2 === 0) berg.push({ pts: vLine(p.x, p.z, 12 + rnd() * 25), kind: 0 });
+      }
+      const lake = (a, b, n, w, kind, back) => { for (let k = 0; k < n; k++) { const A = ll(...a), B = ll(...b), L = Math.hypot(B.x - A.x, B.z - A.z), nx = -(B.z - A.z) / L, nz = (B.x - A.x) / L, off = (rnd() - .5) * w, pts = [];
+        for (let d = 0; d < L; d += 40) { const x = A.x + (B.x - A.x) * d / L + nx * off, z = A.z + (B.z - A.z) * d / L + nz * off; pts.push(x, Math.max(hAt(x, z), 558) + 30 + rnd() * 3 + (kind ? 60 : 0), z); }
+        (kind === 3 ? tal : berg).push({ pts: back ? rev(pts) : pts, kind }); } };
+      lake([46.735, 7.715], [46.688, 7.845], 9, 1600, 3, false); lake([46.735, 7.715], [46.688, 7.845], 4, 1200, 0, true);
+      lake([46.693, 7.885], [46.748, 8.02], 8, 1400, 3, false); lake([46.693, 7.885], [46.748, 8.02], 4, 1000, 0, true);
+      // Bödeli: vom Thunersee zur Lütschine und zum Brienzersee
+      for (let k = 0; k < 8; k++) { const off = (rnd() - .5) * .006; tal.push({ pts: along(E, [[46.69 + off, 7.84], [46.684 + off, 7.858], [46.672, 7.866 + off * .5], [46.662, 7.869]], { off: 0, agl: 50 + rnd() * 100 }), kind: 3 }); }
+      E.flow(tal); E.flow(berg);
+      E.trees(46.663, 7.869, 2200, 2600, [[ll(46.6632, 7.8688).x, ll(46.6632, 7.8688).z, 180]]);
+      E.flow(slopeLines(E, [46.70, 7.82, 46.60, 8.05], 50, 17));
+      E.flow(slopeLines(E, [46.73, 7.80, 46.685, 8.06], 70, 23));   // Harder und Brienzer Nordufer: Südhänge über dem See
+      { // Windfäden am Landeplatz: Talwind weht nach Süden (talaufwärts)
+        const loc = [], P0 = ll(46.6632, 7.8688), y0 = hAt(P0.x, P0.z);
+        for (let k = 0; k < 45; k++) { const x = P0.x - 80 + rnd() * 160, y = y0 + 2 + rnd() * 25, z0 = P0.z - 180 + rnd() * 60, pts = [];
+          for (let z = z0; z < P0.z + 180; z += 4) pts.push(x + Math.sin(z * .03 + k) * 1.2, Math.max(hAt(x, z) + 1.5, y + Math.sin(z * .02 + k * 2) * 1.5), z); loc.push({ pts, kind: 5 }); }
+        E.flow(loc);
+      }
+      // Landeplatz Wilderswil mit Windsack
+      const LP = ll(46.6632, 7.8688), LY = hAt(LP.x, LP.z);
+      const sock = new THREE.Group(); sock.position.set(LP.x + 22, LY, LP.z - 8);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06, .08, 6, 8), new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: .5 })); pole.position.y = 3; pole.castShadow = true; sock.add(pole);
+      const cone = new THREE.Group(); cone.position.y = 5.9; sock.add(cone);
+      for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.3 - i * .045, .3 - (i + 1) * .045, .55, 14, 1, true), new THREE.MeshStandardMaterial({ color: i % 2 ? 0xffffff : 0xe8541e, roughness: .7, side: THREE.DoubleSide })); m.rotation.x = Math.PI / 2; m.position.z = .3 + i * .55; m.castShadow = true; cone.add(m); }
+      E.scene.add(sock);
+      const glider = E.glider({ top: '#2a7a4a', accent: '#f2c230' });
+      // Uhrzeit und Sonnenstand (Sommertag): Zeitraffer, während der Landung steht die Uhr
+      const clock = t => t < 17 ? 6.5 + (t / 17) * 8.5 : t < 27 ? 15 : 15 + (t - 27) / 9 * 5.5;
+      const SUN = [[6.5, 70, 5], [9, 100, 30], [12, 145, 60], [13.5, 185, 64], [15, 225, 55], [18, 270, 25], [20.5, 300, 1]];
+      const sunAt = h => { let i = 0; while (i < SUN.length - 2 && h > SUN[i + 1][0]) i++; const [h0, a0, e0] = SUN[i], [h1, a1, e1] = SUN[i + 1], k = Math.min(1, Math.max(0, (h - h0) / (h1 - h0))); return { az: a0 + (a1 - a0) * k, el: e0 + (e1 - e0) * k }; };
+      const CU = [[46.66, 7.965, 2900, 900], [46.714, 7.95, 2600, 800], [46.615, 7.945, 2850, 800], [46.648, 8.02, 3000, 1000], [46.69, 8.00, 2750, 700], [46.625, 7.86, 2800, 700]].map(([a, b, base, r]) => ({ ...ll(a, b), base, r }));
+      // Endanflug gegen den Talwind (Wind weht nach Süden, Schirm fliegt nach Norden)
+      const gPos = t => {
+        const k = Math.min(1, Math.max(0, (t - 17.5) / 8.5)), e = 1 - Math.pow(1 - k, 1.4);
+        return new THREE.Vector3(LP.x - 3 + Math.sin(t * .8) * .6, LY + 1.1 + Math.max(0, 22 * (1 - e)) , LP.z + 70 * (1 - e));
+      };
+      return {
+        labels: [
+          { txt: 'Bergwind fliesst talabwärts', at: () => V3(46.662, 7.873, hAt(ll(46.662, 7.873).x, ll(46.662, 7.873).z) + 160), t0: 1.5, t1: 7, cls: 'info' },
+          { txt: 'Hangaufwind an sonnigen Hängen', at: () => V3(46.700, 7.875, 1350), t0: 8.5, t1: 15 },
+          { txt: 'Erste Quellwolken', at: () => V3(46.714, 7.95, 3350), t0: 11, t1: 15.5 },
+          { txt: 'Talwind talaufwärts', at: () => V3(46.676, 7.863, 760), t0: 14.5, t1: 18 },
+          { txt: 'Windsack gestreckt: kräftiger Talwind', at: () => new THREE.Vector3(LP.x + 22, LY + 7.5, LP.z - 8), t0: 18.2, t1: 21.8 },
+          { txt: 'Gegen den Wind landen', at: st => st.gp.clone().add(new THREE.Vector3(0, 9, 0)), t0: 22, t1: 26.5 },
+          { txt: 'Unten Bergwind, darüber Talwind', at: () => V3(46.668, 7.869, 900), t0: 30, t1: 36 }
+        ],
+        at(t) {
+          const h = clock(t), sun = sunAt(h);
+          const berg = Math.max(1 - ss(4, 8, t), ss(29, 33, t)), slope = ss(7.5, 10, t) * (1 - ss(26.5, 30, t)), tal = ss(11, 16, t) * (1 - .6 * ss(29, 35, t));
+          const grow = ss(9, 20, t) * (1 - ss(28, 34, t));
+          const cu = CU.map((c, i) => ({ x: c.x, z: c.z, base: c.base, r: c.r, top: c.base + 900 + i * 120, a: Math.max(0, Math.min(1, grow * 1.25 - i * .06)) }));
+          // Windsack: hängt am Morgen, gestreckt im Talwind (zeigt nach Süden = Windrichtung)
+          const wsp = Math.max(tal, berg * .35), dirS = tal >= berg * .35 ? 0 : Math.PI;
+          sock.rotation.y = dirS + Math.sin(t * 1.7) * .08 * wsp; cone.rotation.x = (1 - wsp) * 1.25 + Math.sin(t * 6.1) * .05 * wsp;
+          const gp = gPos(t), vis = t > 16.8 && t < 28.5;
+          glider.visible = vis;
+          if (vis) {
+            const k = Math.min(1, Math.max(0, (t - 17.5) / 8.5));
+            glider.position.copy(gp); glider.rotation.set(0, Math.PI + Math.sin(t * 1.3) * .05, 0, 'YXZ'); glider.rotateZ(Math.sin(t * 2.1) * .05);
+            const flare = ss(.78, .95, k);
+            glider.userData.wing.rotation.set(-.05 - flare * .12, 0, 0);
+            glider.userData.update({ brakeL: .15 + flare * .75, brakeR: .15 + flare * .75, flutter: .3, time: t });
+          }
+          return { gp, sun, cu, grow: 0, cloudTime: t * 6, show: [berg * .9, slope * .8, 0, tal * .9], local: vis ? tal * .7 : 0 };
+        },
+        cam(t, st) {
+          const g = st.gp;
+          const S = [
+            [0, { pos: V3(46.716, 7.80, 1950), look: V3(46.655, 7.885, 900) }],
+            [7, { pos: V3(46.650, 7.852, 1450), look: V3(46.700, 7.885, 1250) }],
+            [12, { pos: V3(46.643, 7.848, 2150), look: V3(46.700, 7.892, 1450) }],
+            [13.3, { pos: V3(46.672, 7.832, 2800), look: V3(46.668, 7.868, 700) }],
+            [14.8, { pos: V3(46.69, 7.855, 2000), look: V3(46.645, 7.90, 1200) }],
+            [17.5, { pos: new THREE.Vector3(LP.x - 95, LY + 55, LP.z + 150), look: new THREE.Vector3(LP.x, LY + 12, LP.z + 40) }],
+            [22, { pos: new THREE.Vector3(g.x - 55, g.y + 22, g.z + 30), look: new THREE.Vector3(g.x + 5, g.y + 1, g.z - 10) }],
+            [26.5, { pos: new THREE.Vector3(LP.x - 45, LY + 18, LP.z - 50), look: new THREE.Vector3(LP.x + 5, LY + 3, LP.z + 5) }],
+            [29.5, { pos: V3(46.675, 7.85, 1000), look: V3(46.655, 7.875, 700) }],
+            [36, { pos: V3(46.70, 7.83, 1900), look: V3(46.645, 7.895, 1000) }]
+          ];
+          let i = 0; while (i < S.length - 2 && t > S[i + 1][0]) i++;
+          const [ta, A] = S[i], [tb, B] = S[i + 1], k = s5(ta, tb, t);
+          const pos = A.pos.clone().lerp(B.pos, k), look = A.look.clone().lerp(B.look, k);
+          return { pos, look, near: pos.distanceTo(g) < 300 ? .5 : 4 };
         }
       };
     }

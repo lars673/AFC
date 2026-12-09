@@ -1939,4 +1939,5 @@ button.pers-chip:hover { background: color-mix(in srgb, var(--accent) 20%, trans
 .l3d .l3d-pin.warn b { background: #c0392bdd; }
 .l3d .l3d-pin.info b { background: #1f6fb2dd; }
 .l3d .l3d-load { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 600 14px var(--f-body); text-shadow: 0 1px 3px #0008; background: linear-gradient(#7fa6cf, #b9d3ea); }
-.l3d .l3d-src { position: absolute; left: 12px; bottom: 52px; color: #fffc; font-size: 10px; text-shadow: 0 1px 2px #0009; pointer-events: none; max-width: 60%; }
+.l3d .l3d-src { position: absolute; left: 12px; bottom: 70px; color: #fffc; font-size: 10px; text-shadow: 0 1px 2px #0009; pointer-events: none; max-width: 60%; }
+.l3d-real .l3d-cap { left: 0; right: 0; top: 0; max-width: none; padding: 10px 12px 26px; background: linear-gradient(#0a142299, #0a142200); }
