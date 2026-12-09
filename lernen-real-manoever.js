@@ -328,6 +328,38 @@ function stall(E) {
   };
 }
 
+// Abstiegshilfen: Ohren, B-Stall, Steilspirale (über dem Thunersee)
+function abstieg(E) {
+  const { THREE, ll, ss, s5 } = E;
+  const g = E.glider({ top: '#2f9e5a', accent: '#f4f1e8' });
+  const p0 = ll(46.684, 7.775);
+  const ears = t => ss(.6, 1.8, t) * (1 - ss(7.8, 8.8, t)), bst = t => ss(9.6, 10.8, t) * (1 - ss(15.6, 16.3, t));
+  const rate = t => .6 * ss(17, 19.5, t) + 1.8 * ss(19.5, 23.5, t) - 2.4 * ss(28, 34.5, t);
+  const path = t => flight(THREE, t, { p0: new THREE.Vector3(p0.x, 1650, p0.z), yaw0: 1.2, rate, speed: t => 10 - 1 * ears(t) - 9.4 * bst(t) + rate(t) * 5, sink: t => 1.2 + 2.2 * ears(t) + 6.3 * bst(t) + rate(t) * 5.2 });
+  return {
+    labels: [
+      { txt: 'Ohren: sinkt mehr, fliegt vorwärts', at: lab(THREE, 4.5), t0: 2, t1: 8 },
+      { txt: 'B-Stall: senkrecht sinken', at: lab(THREE, 4.5), t0: 11, t1: 15.5 },
+      { txt: 'Spirale langsam einleiten', at: lab(THREE, 4.5), t0: 17.3, t1: 22.5 },
+      { txt: 'Über 10 m/s Sinken, hohe Fliehkraft', at: lab(THREE, 4.5), t0: 24, t1: 28, cls: 'warn' },
+      { txt: 'Über mehrere Runden ausleiten', at: lab(THREE, 4.5), t0: 28.6, t1: 34 }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), r = rate(t), e = ears(t), b = bst(t);
+      const shoot = Math.sin(Math.max(0, t - 16.2) * 2.4) * Math.exp(-Math.max(0, t - 16.2) * .9) * .3 * ss(16, 16.4, t);
+      const inner = .12 + Math.min(1, r / 1.2) * .35 * (1 - ss(28, 34, t) * .7);
+      pose(g, { p, yaw, roll: Math.min(1.15, r * .5) + Math.sin(t * 1.3) * .02, pitch: r * .08, t, wingPitch: -b * .16 + shoot + Math.sin(t * 2.1) * .02, ears: e, bst: b, brakeL: inner, brakeR: .12, flutter: .3 + b * 1.1 + e * .4, pilotRoll: -Math.min(.5, r * .2) });
+      return { p, ...SKY(ll, t) };
+    },
+    cam(t, st) {
+      const p = st.p, yaw = path(t).yaw;
+      const K = [[0, chase(THREE, p, yaw, -10, 2.5, -14, 3.5)], [8.5, chase(THREE, p, yaw, -14, 3, -6, 3)], [12, chase(THREE, p, yaw, -12, 6, 8, 3)], [17, chase(THREE, p, yaw, 9, 3, -13, 3)],
+        [23, chase(THREE, p, yaw, 10, 1, -9, 3)], [29, chase(THREE, p, yaw, 13, 6, -6, 2)], [36, chase(THREE, p, yaw, -10, 3, -14, 3)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
 export const MANOEUVRES = {
   start: { dur: 17, still: 6, summer: true, snow: 2900, exposure: .7, sun: { az: 150, el: 50 },
     steps: [
@@ -393,4 +425,13 @@ export const MANOEUVRES = {
       { t: 26, h: 'Vorschiessen abfangen', p: 'Nach jedem Abriss schiesst der Schirm vor: dosiert abfangen. Klappt nichts mehr und die Höhe wird knapp: Notschirm.' },
     ],
     setup: stall },
+  abstieg: { dur: 36, still: 25, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Ohren anlegen', p: 'Die äusseren A-Leinen einklappen. Er sinkt mehr und fliegt weiter vorwärts. Mit Beschleuniger auch gegen Wind.' },
+      { t: 9, h: 'B-Stall', p: 'Beide B-Gurte herunterziehen: senkrecht sinken ohne Vorwärtsfahrt. Zügig und symmetrisch freigeben. Handbuch lesen.' },
+      { t: 17, h: 'Steilspirale einleiten', p: 'Innere Bremse schrittweise, Gewicht nach innen. Nicht zu schnell steiler werden.' },
+      { t: 24, h: 'Kontrolliert drehen', p: 'Sinken über 10 m/s, hohe Fliehkraft. Schwindel nimmt schnell zu.' },
+      { t: 28, h: 'Ausleiten', p: 'Gewicht zur Mitte, innere Bremse langsam freigeben, über mehrere Runden. Nicht abrupt, sonst schiesst er hoch.' },
+    ],
+    setup: abstieg },
 };
