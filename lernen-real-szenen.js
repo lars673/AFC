@@ -102,6 +102,77 @@ function slopeLines(E, box, n, seed) {   // Hangaufwind: kurze Linien bergauf an
 
 export const SCENES = {
 
+  // Wolken lesen: Berner Oberland von Interlaken aus. Gute Cumulus, Wolkenstrassen, Warnwolken, Linsen und Kappe, Schleier, Abstand
+  wolken: {
+    dur: 25, still: 10, summer: true, snow: 2900, exposure: .68, sun: { az: 150, el: 55 },
+    steps: [
+      { t: 0, h: 'Gute Zeichen', p: 'Flache Cumulus mit klarer, flacher Basis über Kreten und sonnigen Hängen: Dort lösen die Bärte aus.' },
+      { t: 4.5, h: 'Wolkenstrassen', p: 'Cumulus in Reihen, in Windrichtung: gute Linien für Strecken, aber auch ein Zeichen für Wind.' },
+      { t: 8.5, h: 'Warnwolken', p: 'Hohe Türme mit harten Rändern: Gewitter möglich. Kleine Türmchen am Morgen in mittlerer Höhe: Gewitter am Nachmittag wahrscheinlich.' },
+      { t: 12.5, h: 'Linsen und Wolke am Start', p: 'Glatte Linsen über den Bergen zeigen starken Höhenwind, oft Föhn. Hängt eine Wolke am Startplatz: keine Sicht, nicht starten.' },
+      { t: 16.5, h: 'Wenn die Sonne fehlt', p: 'Hohe Schleier schirmen die Sonne ab. Die Thermik wird schwächer, oft kommt eine Warmfront.' },
+      { t: 20.5, h: 'Abstand halten', p: 'In Wolken fliegen ist verboten. Nahe der Basis kann es dich hineinsaugen: rechtzeitig wegfliegen oder abbauen.' }
+    ],
+    setup(E) {
+      const { THREE, ll, hAt, V3, ss, s5 } = E;
+      const P = (la, lo) => ll(la, lo);
+      const GOOD = [[46.675, 7.97, 700], [46.652, 7.912, 600], [46.613, 7.945, 750], [46.705, 7.862, 550], [46.66, 8.05, 800], [46.63, 7.88, 600]].map(([a, b, r]) => ({ ...P(a, b), r }));
+      const ROWS = []; for (const la of [46.752, 46.722]) for (let k = 0; k < 8; k++) ROWS.push({ ...P(la + Math.sin(k * 1.7) * .003, 7.84 + k * .048 + (la > 46.74 ? .02 : 0)), r: 520 + (k * 37 % 5) * 50 });
+      const TOW = [[46.676, 7.985, 1600, 7000], [46.66, 8.06, 1300, 6200]].map(([a, b, r, top]) => ({ ...P(a, b), r, top }));
+      const CAS = [[46.64, 7.90], [46.645, 7.93], [46.637, 7.96], [46.65, 7.99]].map(([a, b]) => P(a, b));
+      const CAP = P(46.612, 7.942), JF = P(46.548, 7.965), EI = P(46.575, 8.01);
+      const glider = E.glider({ top: '#3a8f6a', accent: '#f4d03f' });
+      const SP = P(46.652, 7.912), GY = 2450;
+      const GP = t => { const u = Math.max(0, t - 20.5), ex = ss(1.5, 4.5, u); return new THREE.Vector3(SP.x + 40 - u * 14 * ex - 30 * (1 - ex) * Math.sin(u), GY + 40 * (1 - ex) * u * .5 - u * 6 * ex, SP.z + Math.cos(u * .8) * 50 * (1 - ex) + u * 18 * ex); };
+      return {
+        labels: [
+          { txt: 'Flache Basis über den Kreten', at: () => new THREE.Vector3(GOOD[0].x, 2650, GOOD[0].z), t0: .8, t1: 4.4 },
+          { txt: 'Wolkenstrasse in Windrichtung', at: () => new THREE.Vector3(ROWS[3].x, 3500, ROWS[3].z), t0: 5.2, t1: 8.4 },
+          { txt: 'Hoher Turm, harte Ränder', at: () => new THREE.Vector3(TOW[0].x, 7100, TOW[0].z), t0: 9.2, t1: 12.4, cls: 'warn' },
+          { txt: 'Türmchen in mittlerer Höhe', at: () => new THREE.Vector3(CAS[1].x, 5200, CAS[1].z), t0: 10, t1: 12.4, cls: 'warn' },
+          { txt: 'Linsen: starker Höhenwind', at: () => new THREE.Vector3(JF.x, 6100, JF.z), t0: 13, t1: 16.4, cls: 'warn' },
+          { txt: 'Wolke am Startplatz: keine Sicht', at: () => new THREE.Vector3(CAP.x, 2650, CAP.z), t0: 13.6, t1: 16.4, cls: 'warn' },
+          { txt: 'Hohe Schleier: Sonne abgeschirmt', at: () => V3(46.62, 7.97, 5200), t0: 17.2, t1: 20.4 },
+          { txt: 'Zu nah an der Basis: wegfliegen', at: st => st.gp.clone().add(new THREE.Vector3(0, 14, 0)), t0: 21, t1: 25, cls: 'warn' }
+        ],
+        at(t) {
+          const good = (1 - ss(4.2, 5.2, t)) + ss(20, 21, t), rows = ss(4.5, 5.6, t) * (1 - ss(8.2, 9, t)), warn = ss(8.5, 10, t) * (1 - ss(12.2, 13, t)), cap = ss(12.6, 13.6, t) * (1 - ss(16.2, 17, t)), veil = ss(16.5, 18, t) * (1 - ss(20.2, 21, t));
+          const cu = [];
+          if (good > .01) GOOD.forEach((c, i) => cu.push({ x: c.x, z: c.z, base: 2700, r: c.r, top: 3250 + (i % 3) * 120, a: good * .95 }));
+          if (rows > .01) ROWS.forEach(c => cu.push({ x: c.x, z: c.z, base: 2600, r: c.r, top: 3150, a: rows }));
+          if (warn > .01) { TOW.forEach(c => cu.push({ x: c.x, z: c.z, base: 2700, r: c.r, top: c.top, a: warn })); CAS.forEach(c => cu.push({ x: c.x, z: c.z, base: 4300, r: 280, top: 5100, a: warn * .9 })); }
+          if (cap > .01) { cu.push({ x: CAP.x, z: CAP.z, base: 1980, r: 1000, top: 2750, a: cap }); }
+          if (veil > .01) GOOD.slice(0, 3).forEach(c => cu.push({ x: c.x, z: c.z, base: 2750, r: c.r * .7, top: 3000, a: .45 * veil }));
+          const gv = t > 20.3; glider.visible = gv;
+          const gp = gv ? fly(glider, GP, t, { bank: 1.5 }) : GP(20.5);
+          return {
+            gp, cu, cloudTime: t * 6, sunK: 1 - .55 * veil,
+            lens: cap > .01 ? [{ x: JF.x, y: 5600, z: JF.z, rx: 5000, ry: 70, rz: 1300, a: cap }, { x: EI.x + 4000, y: 6100, z: EI.z, rx: 4200, ry: 60, rz: 1100, a: cap * .85 }] : [],
+            layers: veil > .01 ? [{ base: 8200, top: 9400, cover: veil, kind: 1 }] : [],
+            show: [0, 0, 0, 0], local: 0
+          };
+        },
+        cam(t, st) {
+          const g = st.gp;
+          const S = [
+            [0, { pos: V3(46.735, 7.79, 3600), look: V3(46.652, 7.955, 2500) }],
+            [4.5, { pos: V3(46.733, 7.785, 3750), look: V3(46.652, 7.955, 2600) }],
+            [6.5, { pos: V3(46.69, 7.835, 3500), look: V3(46.74, 8.0, 2900) }],
+            [8.5, { pos: V3(46.688, 7.84, 3500), look: V3(46.742, 8.02, 2900) }],
+            [10.5, { pos: V3(46.712, 7.82, 2600), look: V3(46.66, 7.97, 4200) }],
+            [13.5, { pos: V3(46.68, 7.86, 2700), look: V3(46.585, 7.95, 3300) }],
+            [16.5, { pos: V3(46.678, 7.865, 2800), look: V3(46.585, 7.95, 3400) }],
+            [18.5, { pos: V3(46.712, 7.81, 2600), look: V3(46.62, 7.96, 3600) }],
+            [21, { pos: new THREE.Vector3(g.x - 160, g.y - 30, g.z + 150), look: new THREE.Vector3(g.x, g.y + 75, g.z) }],
+            [25, { pos: new THREE.Vector3(g.x - 140, g.y - 10, g.z + 190), look: new THREE.Vector3(g.x, g.y + 60, g.z) }]
+          ];
+          const c = keyCam(S, t, s5);
+          return { ...c, near: c.pos.distanceTo(g) < 500 ? .5 : 4, fov: 50 + 12 * E.win(t, 20.6, 25.5, 1) };
+        }
+      };
+    }
+  },
+
   // Gewitter: Quellwolke über dem Brienzersee wächst zum Cumulonimbus, Landung auf der Höhematte, Böenfront
   gewitter: {
     dur: 27, still: 13, summer: true, snow: 2950, exposure: .7, sun: { az: 212, el: 44 }, turbidity: 2.2,
