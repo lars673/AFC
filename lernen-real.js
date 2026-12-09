@@ -613,7 +613,7 @@ function build(el, S, W, opts) {
     _off.copy(C.pos).sub(C.look);
     const r = _off.length() * cam.zoom, yaw = Math.atan2(_off.x, _off.z) + cam.az, pit = clamp(Math.asin(clamp(_off.y / (r / cam.zoom), -1, 1)) + cam.el, -1.3, 1.4);
     camera.position.set(C.look.x + Math.sin(yaw) * Math.cos(pit) * r, C.look.y + Math.sin(pit) * r, C.look.z + Math.cos(yaw) * Math.cos(pit) * r);
-    camera.position.y = Math.max(camera.position.y, hAt(camera.position.x, camera.position.z) + (C.near < 1 ? 25 : 120));
+    camera.position.y = Math.max(camera.position.y, hAt(camera.position.x, camera.position.z) + (C.near < 1 ? 2 : 120));
     camera.near = C.near ?? 4; camera.fov = C.fov ?? 50; camera.updateProjectionMatrix();
     camera.lookAt(C.look); camera.updateMatrixWorld();
     // Wolken und Wind

@@ -54,6 +54,36 @@ function ridgeFlow(E, o) {
   return { lines, crestAt };
 }
 
+
+// wie ridgeFlow, aber für eine beliebige Windrichtung: to = Richtung, in die der Wind weht (Grad, 0 = Nord, 90 = Ost)
+function crossFlow(E, o) {
+  const { ll, hAt, gAt, W } = E, rnd = lcg(o.seed || 4), lines = [];
+  const a = o.to * Math.PI / 180, dx = Math.sin(a), dz = -Math.cos(a), nx = -dz, nz = dx, C = ll(o.lat, o.lon);
+  const P = (s, w) => [C.x + dx * s + nx * w, C.z + dz * s + nz * w];
+  const crest = w => { let bs = 0, bh = -1; for (let s = -900; s <= 900; s += 20) { const [x, z] = P(s, w), h = hAt(x, z); if (h > bh) { bh = h; bs = s; } } return [bs, bh]; };
+  for (let w = -o.span; w <= o.span; w += o.dw) for (const agl of o.agls) {
+    const ww = w + (rnd() - .5) * o.dw * .6, [sc, hc] = crest(ww), up = [], lee = []; let y = 0, first = true;
+    for (let d = -o.len; d <= o.len; d += 30) {
+      const [x, z] = P(sc + d, ww), ht = hAt(x, z), gs = gAt(W.HS1, x, z);
+      let yt;
+      if (d <= 0) yt = Math.max(ht + agl * (.55 + .45 * Math.min(1, -d / 2500)), gs + agl);
+      else if (agl >= o.split) yt = Math.max(ht + 60, hc + agl * .85 - 110 * (1 - Math.exp(-d / 700)));
+      else yt = Math.max(ht + 20, hc + agl - d * .5);
+      y = first ? yt : y + (yt - y) * .3; first = false;
+      (d <= 0 || agl >= o.split ? up : lee).push(x, y, z);
+      if (d > 0 && agl < o.split && y <= ht + 25) break;
+    }
+    lines.push({ pts: up, kind: 1 });
+    if (lee.length > 6) {
+      const r = 110 + agl * .6 + rnd() * 50, cs = sc + (o.rotX || 360), cy = hc - (o.rotY || 240);
+      const lx = lee[lee.length - 3], lz = lee[lee.length - 1], ls = (lx - C.x) * dx + (lz - C.z) * dz; let a0 = Math.atan2(lee[lee.length - 2] - cy, ls - cs);
+      for (let i = 1; i < 90; i++) { const aa = a0 - i * .11, [x, z] = P(cs + Math.cos(aa) * r * 1.3, ww + i * 2), yy = Math.max(hAt(x, z) + 10, cy + Math.sin(aa) * r); lee.push(x, yy, z); }
+      lines.push({ pts: lee, kind: 2 });
+    }
+  }
+  return { lines, P, crest };
+}
+
 // ---------- Föhn: Stromlinien ----------
 // Oben gleichmässige Südströmung; über dem Kamm folgt die Luft dem geglätteten Gelände, im Lee stürzt die unterste
 // Schicht als Fallwind ins Tal, höhere Schichten schwingen als Leewellen. Am Talboden lenkt das Geländemodell
@@ -130,6 +160,72 @@ function slopeLines(E, box, n, seed) {   // Hangaufwind: kurze Linien bergauf an
 }
 
 export const SCENES = {
+
+  // Bise: kalter Nordostwind. Strömung aus dem Geländemodell, Hochnebel im Winter, Startplatz am Südwesthang im Lee
+  bise: {
+    dur: 24, still: 15, snow: 1100, exposure: .72, sun: { az: 165, el: 22 }, wind: 'nordost', fog: [.6, .7, .86],
+    steps: [
+      { t: 0, h: 'Was die Bise ist', p: 'Ein kalter Wind aus Nordost. Hoch im Norden, tieferer Druck im Süden. Die Fäden zeigen, wie die Bise hier über das Gelände fliesst.' },
+      { t: 5, h: 'Der Trichter', p: 'Zwischen Jura und Alpen wird die Luft eingeengt und schneller, darum bläst sie in der Westschweiz am stärksten. Auch Seen und Täler lenken und beschleunigen sie.' },
+      { t: 9.5, h: 'Hochnebel im Winter', p: 'Oft liegt unter der Bise eine kalte, feuchte Schicht mit flacher Obergrenze. An ihrem Rand ist es turbulent.' },
+      { t: 13.5, h: 'Startplatz im Lee', p: 'Hier kommt die Bise über den Kamm hinter dem Start. Südwesthänge liegen so im Lee: ruppig, auch wenn es am Startplatz windstill wirkt.' },
+      { t: 19, h: 'Wann du nicht fliegst', p: 'Windsack dreht und hängt immer wieder schlaff, oben bläst es kräftig: Lee. Nicht starten, einen Hang im Luv suchen oder warten.' }
+    ],
+    setup(E) {
+      const { THREE, ll, hAt, gAt, W, windAt, V3, ss, s5 } = E;
+      const rnd = lcg(23);
+      // Geländewind (Anströmung Nordost) in Bodennähe und gleichmässige Strömung darüber
+      const low = [], high = [];
+      const vLine = (x, z, agl) => { const pts = []; for (let i = 0; i < 500; i++) { const ht = hAt(x, z); pts.push(x, Math.max(ht + agl, gAt(W.HS1, x, z) + agl * .6), z); const [u, v] = windAt(x, z), l = Math.hypot(u, v); if (l < .05) break; x += u / l * 40; z -= v / l * 40; } return pts; };
+      for (let k = 0; k < 110; k++) { const p = ll(46.66 + rnd() * .12, 7.74 + rnd() * .3); low.push({ pts: vLine(p.x, p.z, 60 + rnd() * 160), kind: 0 }); }
+      for (let k = 0; k < 40; k++) { const p = ll(46.72 + rnd() * .06, 7.80 + rnd() * .3), pts = [], y = 2300 + rnd() * 700; for (let i = 0; i < 260; i++) pts.push(p.x - i * 45 * .707, y, p.z + i * 45 * .707); high.push({ pts, kind: 1 }); }
+      E.flow(low); E.flow(high);
+      // Lee am Südwesthang unter dem Kamm (Faulhornkette)
+      const XF = crossFlow(E, { lat: 46.654, lon: 7.981, to: 225, span: 900, dw: 160, agls: [30, 100, 300, 520], split: 250, len: 2200, seed: 31, rotX: 330, rotY: 220 });
+      const leeMesh = E.flow(XF.lines.map(l => ({ ...l, kind: l.kind === 2 ? 2 : 3 })));
+      const LS = ll(46.6515, 7.979), LY = hAt(LS.x, LS.z);
+      const sock = new THREE.Group(); sock.position.set(LS.x, LY, LS.z);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06, .08, 6, 8), new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: .5 })); pole.position.y = 3; sock.add(pole);
+      const cone = new THREE.Group(); cone.position.y = 5.9; sock.add(cone);
+      for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.3 - i * .045, .3 - (i + 1) * .045, .55, 14, 1, true), new THREE.MeshStandardMaterial({ color: i % 2 ? 0xffffff : 0xe8541e, roughness: .7, side: THREE.DoubleSide })); m.rotation.x = Math.PI / 2; m.position.z = .3 + i * .55; cone.add(m); }
+      E.scene.add(sock);
+      const LUV = ll(46.664, 7.995);
+      return {
+        labels: [
+          { txt: 'Bise aus Nordost: kalt', at: () => V3(46.73, 7.95, 2800), t0: .8, t1: 5, cls: 'info' },
+          { txt: 'Über dem See schneller', at: () => V3(46.71, 7.77, 900), t0: 5.5, t1: 9.4, cls: 'info' },
+          { txt: 'Hochnebel mit flacher Obergrenze', at: () => V3(46.72, 7.78, 1350), t0: 10, t1: 13.4 },
+          { txt: 'Am Rand turbulent', at: () => V3(46.705, 7.86, 1350), t0: 11, t1: 13.4, cls: 'warn' },
+          { txt: 'Bise über dem Kamm', at: () => { const [x, z] = XF.P(-400, 0); return new THREE.Vector3(x, hAt(x, z) + 450, z); }, t0: 14, t1: 18.8, cls: 'info' },
+          { txt: 'Lee am Startplatz: Rotor', at: () => new THREE.Vector3(LS.x, LY + 160, LS.z), t0: 14.6, t1: 18.8, cls: 'warn' },
+          { txt: 'Windsack dreht und hängt schlaff', at: () => new THREE.Vector3(LS.x, LY + 8, LS.z), t0: 19.3, t1: 22, cls: 'warn' },
+          { txt: 'Besser: Hang im Luv suchen oder warten', at: () => new THREE.Vector3(LUV.x, hAt(LUV.x, LUV.z) + 150, LUV.z), t0: 21.5, t1: 24 }
+        ],
+        at(t) {
+          const base = ss(9.5, 11.5, t) * (1 - ss(13.5, 15, t));
+          const gusty = Math.max(0, Math.sin(t * 1.3) * Math.sin(t * .47 + 1));
+          sock.rotation.y = Math.sin(t * .9) * 1.6 + Math.sin(t * 2.1) * .5; cone.rotation.x = 1.1 - gusty * .9 + Math.sin(t * 7) * .05 * gusty;
+          return { layers: base > .01 ? [{ base: 750, top: 1250 + 15 * Math.sin(t * .5), cover: base, kind: 0 }] : [], dim: { top: 750, k: .5 * base }, cloudTime: t * 6,
+            show: [(1 - ss(13, 14, t)) * .9, (1 - ss(13, 14, t)) * .8 * ss(.5, 2, t), ss(13.5, 15, t) * .95, ss(13.5, 15, t) * .8], local: 0 };
+        },
+        cam(t) {
+          const S = [
+            [0, { pos: V3(46.80, 7.93, 6200), look: V3(46.70, 7.86, 900) }],
+            [5, { pos: V3(46.79, 7.88, 5200), look: V3(46.70, 7.80, 800) }],
+            [9.5, { pos: V3(46.745, 7.82, 2300), look: V3(46.705, 7.83, 1100) }],
+            [13.5, { pos: V3(46.74, 7.88, 2600), look: V3(46.705, 7.86, 1100) }],
+            [15.5, { pos: new THREE.Vector3(LS.x - 1700, LY + 450, LS.z + 700), look: new THREE.Vector3(LS.x + 200, LY + 150, LS.z - 200) }],
+            [19, { pos: new THREE.Vector3(LS.x - 1500, LY + 380, LS.z + 600), look: new THREE.Vector3(LS.x + 200, LY + 120, LS.z - 200) }],
+            [20.5, { pos: new THREE.Vector3(LS.x + 11, LY + 13, LS.z - 9), look: new THREE.Vector3(LS.x - 4, LY + 3, LS.z + 3) }],
+            [22, { pos: new THREE.Vector3(LS.x + 16, LY + 16, LS.z - 13), look: new THREE.Vector3(LS.x - 5, LY + 2, LS.z + 4) }],
+            [24, { pos: new THREE.Vector3(LS.x - 900, LY + 500, LS.z + 1300), look: new THREE.Vector3(LUV.x, hAt(LUV.x, LUV.z), LUV.z) }]
+          ];
+          const c = keyCam(S, t, s5);
+          return { ...c, near: c.pos.distanceTo(new THREE.Vector3(LS.x, LY, LS.z)) < 200 ? .5 : 4 };
+        }
+      };
+    }
+  },
 
   // Luv und Lee: Westwind über die Krete Männlichen–Lauberhorn. Luv über Wengen, Lee über Grindelwald
   lee: {
