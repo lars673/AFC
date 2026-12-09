@@ -293,7 +293,7 @@
       .catch(e => { load3d = null; throw e; });
   }
   // Szenen in der neuen, realistischen Technik (lernen-real.js, braucht WebGL 2). Sonst die bisherige Szene.
-  const REAL = ['foehn', 'talwind', 'inversion', 'thermik-entsteht', 'gewitter', 'wolken', 'lee', 'bise', 'start', 'start-rueckwaerts', 'landevolte', 'aussenlandung', 'toplanding', 'klapper', 'stall', 'abstieg', 'notschirm', 'siv', 'baum-wasser', 'wingover', 'fullstall', 'heli', 'sat', 'asy-spirale', 'tumbling', 'thermik-1', 'thermik-2', 'thermik-3'];
+  const REAL = ['foehn', 'talwind', 'inversion', 'thermik-entsteht', 'gewitter', 'wolken', 'lee', 'bise', 'start', 'start-rueckwaerts', 'landevolte', 'aussenlandung', 'toplanding', 'klapper', 'stall', 'abstieg', 'notschirm', 'siv', 'baum-wasser', 'wingover', 'fullstall', 'heli', 'sat', 'asy-spirale', 'tumbling', 'thermik-1', 'thermik-2', 'thermik-3', 'strecke-1', 'strecke-2', 'strecke-3'];
   let realOk = null;
   function canReal() { if (realOk === null) { try { realOk = !!document.createElement('canvas').getContext('webgl2'); } catch { realOk = false; } } return realOk; }
   function mount3d(box) {

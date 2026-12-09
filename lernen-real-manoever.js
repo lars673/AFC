@@ -773,6 +773,89 @@ function thermik3(E) {
   };
 }
 
+// ---------- Streckenfliegen ----------
+function strecke1(E) {
+  const { THREE, ll, hAt, V3, ss, s5 } = E;
+  const g = E.glider({ top: '#1f6fd1', accent: '#f2c230' });
+  const A = ll(46.6450, 7.8250), B = ll(46.6620, 7.8090), Cc = ll(46.6830, 7.7980), D = ll(46.7005, 7.7930), F = ll(46.6555, 7.7790);
+  const P = track(THREE, [[0, A.x, 2470, A.z], [5, B.x, 2330, B.z], [11, (B.x + Cc.x) / 2, 2080, (B.z + Cc.z) / 2], [19, D.x, 1560, D.z], [26, D.x + 60, 1600, D.z - 120]]);
+  column(E, D.x + 60, D.z - 90, hAt(D.x, D.z) + 20, 2600, { r: 45, seed: 17 });
+  return {
+    labels: [
+      { txt: 'Hoch abfliegen, nahe der Basis', at: lab(THREE, 4.5), t0: .5, t1: 4.8 },
+      { txt: 'Landefeld im Gleitbereich', at: () => new THREE.Vector3(F.x, hAt(F.x, F.z) + 25, F.z), t0: 5.2, t1: 10.8, cls: 'info' },
+      { txt: 'Talquerung mit viel Höhe', at: lab(THREE, 4.5), t0: 11.2, t1: 18.5 },
+      { txt: 'Sonnenseite: nächste Thermik', at: () => new THREE.Vector3(D.x + 60, hAt(D.x, D.z) + 260, D.z - 90), t0: 13, t1: 19.5, cls: 'warn' },
+      { txt: 'Hoch genug angekommen', at: lab(THREE, 4.5), t0: 19.6, t1: 26 }
+    ],
+    at(t) {
+      const p = fly(g, P, t, { bank: 1.6 });
+      return { p, cu: [{ x: A.x - 100, z: A.z - 150, base: 2620, r: 650, top: 3400, a: .85 * (1 - ss(10, 20, t)) + .3 }, { x: D.x + 80, z: D.z - 260, base: 2650, r: 600, top: 3300, a: .9 }, { ...ll(46.72, 7.86), base: 2680, r: 550, top: 3200, a: .75 }],
+        cloudTime: t * 6, show: [0, 0, 0, .8 * ss(12, 15, t)], local: 0 };
+    },
+    cam(t, st) {
+      const p = st.p, a = P(Math.max(0, t - .5)), yaw = Math.atan2(p.x - a.x, p.z - a.z);
+      const K = [[0, chase(THREE, p, yaw, -12, 3, -14, 3)], [4.5, chase(THREE, p, yaw, -14, 5, 18, 0)], [10.5, chase(THREE, p, yaw, -20, 9, 30, -3)], [13.5, chase(THREE, p, yaw, -30, 8, 40, -5)], [19, chase(THREE, p, yaw, -16, 5, 20, 0)], [26, chase(THREE, p, yaw, -14, 4, -14, 3)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+function strecke2(E) {
+  const { THREE, ll, ss, s5 } = E;
+  const g = E.glider({ top: '#e0662a', accent: '#1d3f7a' });
+  const S0 = ll(46.715, 7.875), S1 = ll(46.755, 7.985), dx = S1.x - S0.x, dz = S1.z - S0.z;
+  const cu = [0, .2, .55, .78, 1].map((u, i) => ({ x: S0.x + dx * u, z: S0.z + dz * u, base: 2760, r: 820 - (i % 2) * 120, top: 3800, a: 1 }));
+  const gap = t => ss(4, 5, t) * (1 - ss(9.5, 10.5, t));
+  const P = track(THREE, [[0, S0.x + dx * .02, 2560, S0.z + dz * .02], [4, S0.x + dx * .22, 2550, S0.z + dz * .22], [10, S0.x + dx * .52, 2380, S0.z + dz * .52], [16, S0.x + dx * .74, 2420, S0.z + dz * .74], [24, S0.x + dx * .98, 2400, S0.z + dz * .98]]);
+  return {
+    labels: [
+      { txt: 'Unter der Wolkenstrasse trägt es', at: lab(THREE, 4.5), t0: .5, t1: 3.8 },
+      { txt: 'Sinken: Beschleuniger treten', at: lab(THREE, 4.5), t0: 4.3, t1: 9.8, cls: 'warn' },
+      { txt: 'Steigen: langsamer gleiten', at: lab(THREE, 4.5), t0: 10.3, t1: 15.8 },
+      { txt: 'Turbulenz: Fuss weg, aktiv fliegen', at: lab(THREE, 4.5), t0: 16.2, t1: 23.5, cls: 'warn' }
+    ],
+    at(t) {
+      const p = fly(g, P, t, { bank: 1.4 }), k = gap(t), turb = ss(16.5, 17, t) * (1 - ss(19, 19.5, t));
+      g.userData.wing.rotation.x = -.04 + k * .09 + Math.sin(t * 3.1) * .05 * turb;
+      g.userData.pilot.rotation.x = -k * .12;
+      g.userData.update({ brakeL: .08 + turb * .2 * (1 + Math.sin(t * 3.1)), brakeR: .08 + turb * .2 * (1 + Math.sin(t * 3.1)), flutter: .3 + turb * .5, time: t });
+      return { p, cu, cloudTime: t * 6, show: [0, 0, 0, 0], local: 0 };
+    },
+    cam(t, st) {
+      const p = st.p, a = P(Math.max(0, t - .5)), yaw = Math.atan2(p.x - a.x, p.z - a.z);
+      const side = (c, k) => ({ pos: new THREE.Vector3(p.x - 300, p.y, p.z + 200), look: new THREE.Vector3(c.x, 3000 - k, c.z) });
+      const K = [[0, side(cu[1], 140)], [3.6, chase(THREE, p, yaw, -14, 3, -12, 3)], [9.6, chase(THREE, p, yaw, -14, 3, -12, 3)], [10.6, side(cu[3], 140)], [14.5, side(cu[3], 220)], [16, chase(THREE, p, yaw, -12, 3, -12, 3)], [24, chase(THREE, p, yaw, -12, 4, 22, 2)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+function strecke3(E) {
+  const { THREE, ll, ss, s5 } = E;
+  const A = ll(46.7110, 7.7760), B = ll(46.7550, 8.0450), C = ll(46.6150, 7.9750), H = 3300;
+  const tri = [];
+  for (const [p, q] of [[A, B], [B, C], [C, A]]) { const pts = []; for (let u = 0; u <= 1.0001; u += .01) pts.push(p.x + (q.x - p.x) * u, H, p.z + (q.z - p.z) * u); tri.push({ pts, kind: 1 }); }
+  E.flow(tri);
+  const SUN = [[0, 160, 50], [5, 160, 50], [7, 100, 26], [11.5, 110, 32], [13, 180, 60], [18, 185, 58], [20, 255, 36], [26, 262, 30]];
+  const sunAt = t => { let i = 0; while (i < SUN.length - 2 && t > SUN[i + 1][0]) i++; const [t0, a0, e0] = SUN[i], [t1, a1, e1] = SUN[i + 1], k = s5(t0, t1, t); return { az: a0 + (a1 - a0) * k, el: e0 + (e1 - e0) * k }; };
+  const mid = (p, q, h) => new THREE.Vector3((p.x + q.x) / 2, h, (p.z + q.z) / 2);
+  return {
+    labels: [
+      { txt: 'Jeder Schenkel mindestens 28 %', at: () => mid(A, B, H + 400), t0: .8, t1: 5.8 },
+      { txt: 'Start', at: () => new THREE.Vector3(A.x, H + 300, A.z), t0: .8, t1: 26, cls: 'info' },
+      { txt: 'Morgens: Osthänge warm', at: () => mid(A, B, H + 400), t0: 6.2, t1: 11.8, cls: 'warn' },
+      { txt: 'Mittags gegen den Wind', at: () => mid(B, C, H + 400), t0: 12.2, t1: 18.8 },
+      { txt: 'Nachmittags mit Rückenwind heim', at: () => mid(C, A, H + 400), t0: 19.2, t1: 26 }
+    ],
+    at(t) {
+      return { p: new THREE.Vector3(A.x, H, A.z), sun: sunAt(t), heat: ss(6, 7, t) * (1 - ss(24, 25.5, t)) * .55, cu: [{ ...ll(46.70, 7.92), base: 2900, r: 900, top: 3600, a: .6 }, { ...ll(46.66, 7.85), base: 2900, r: 800, top: 3500, a: .5 }], cloudTime: t * 10, show: [0, 1, 0, 0], local: 0 };
+    },
+    cam(t) {
+      const c = new THREE.Vector3((A.x + B.x + C.x) / 3, 0, (A.z + B.z + C.z) / 3), a = -.5 + t * .02;
+      return { pos: new THREE.Vector3(c.x + Math.sin(a) * 9000, 13500, c.z + Math.cos(a) * 9000 + 6000), look: new THREE.Vector3(c.x, 1500, c.z), near: 4 };
+    }
+  };
+}
+
 export const MANOEUVRES = {
   start: { dur: 17, still: 6, summer: true, snow: 2900, exposure: .7, sun: { az: 150, el: 50 },
     steps: [
@@ -947,4 +1030,28 @@ export const MANOEUVRES = {
       { t: 19.5, h: 'Zum nächsten Bart', p: 'Weg von der Basis, hin zur wachsenden Wolke. Ruhig bleiben und Reserven behalten.' },
     ],
     setup: thermik3 },
+  'strecke-1': { dur: 26, still: 13, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Hoch abfliegen', p: 'Erst mit guter Höhe weg, möglichst nahe an der Basis. (Zeitraffer)' },
+      { t: 5, h: 'Landefeld im Gleitbereich', p: 'Immer eines erreichbar haben. Rechne vorsichtig: Gegenwind und Sinken kosten Gleitweg.' },
+      { t: 11, h: 'Talquerung', p: 'An der breitesten Stelle mit viel Höhe, dorthin, wo drüben die nächste Thermik zu erwarten ist.' },
+      { t: 19, h: 'Drüben ankommen', p: 'Hoch genug an der Sonnenseite ankommen. Sonst lieber früh und sicher landen.' },
+    ],
+    setup: strecke1 },
+  'strecke-2': { dur: 24, still: 12, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Auf Linien fliegen', p: 'Unter einer Wolkenstrasse trägt es auch im Gleiten. (Zeitraffer)' },
+      { t: 4, h: 'Im Sinken schneller', p: 'Zwischen den Wolken sinkt es: Beschleuniger treten, kürzer in schlechter Luft bleiben.' },
+      { t: 10, h: 'Im Steigen langsamer', p: 'Unter der nächsten Wolke Fuss vom Beschleuniger und langsamer gleiten. Nur gute Bärte kreisen, wenn du hoch bist.' },
+      { t: 16, h: 'Beschleuniger sicher nutzen', p: 'Beschleunigt reagiert der Schirm heftiger. Bei Turbulenz Fuss weg und aktiv fliegen. Nie beschleunigt in Bodennähe.' },
+    ],
+    setup: strecke2 },
+  'strecke-3': { dur: 26, still: 14, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'FAI-Dreieck', p: 'Jeder Schenkel ist mindestens 28 % der ganzen Strecke. So musst du auch gegen den Wind fliegen.' },
+      { t: 6, h: 'Morgens an den Osthängen', p: 'Die Sonne wärmt zuerst die Osthänge. Starte, wenn das Thermikfenster aufgeht.' },
+      { t: 12, h: 'Gegen den Wind in den besten Stunden', p: 'Die schwierigen Schenkel mittags fliegen, wenn es am stärksten trägt.' },
+      { t: 19, h: 'Mit dem Wind nach Hause', p: 'Am Nachmittag die Westseiten, der letzte Schenkel mit Rückenwind. Müde? Die Landung zählt.' },
+    ],
+    setup: strecke3 },
 };
