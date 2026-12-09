@@ -4,6 +4,27 @@
  * cam(t, st) die Kamera { pos, look, near, fov }. E: Gelände (ll, hAt, gAt, crestAt, windAt), Helfer (ss, s5, V3), flow(), glider().
  */
 
+
+// ---------- gemeinsame Helfer ----------
+// Kamera-Schlüsselbilder [[t, {pos, look}], ...] weich verbinden
+function keyCam(S, t, s5) {
+  let i = 0; while (i < S.length - 2 && t > S[i + 1][0]) i++;
+  const [ta, A] = S[i], [tb, B] = S[i + 1], k = s5(ta, tb, t);
+  return { pos: A.pos.clone().lerp(B.pos, k), look: A.look.clone().lerp(B.look, k) };
+}
+// Schirm entlang einer Bahn P(t) ausrichten: Kurs aus der Bewegung, Schräglage aus der Kurvenrate (Pendel)
+function fly(g, P, t, o = {}) {
+  const p = P(t), a = P(t - .25), b = P(t + .25), c = P(t + .5);
+  const yaw = Math.atan2(b.x - a.x, b.z - a.z), yaw2 = Math.atan2(c.x - p.x, c.z - p.z);
+  let dy = yaw2 - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  const roll = Math.max(-.6, Math.min(.6, dy * (o.bank ?? 2.2)));
+  g.position.copy(p); g.rotation.set(0, yaw, 0, 'YXZ'); g.rotateZ(roll + Math.sin(t * 1.7) * (o.wob ?? .03));
+  g.userData.wing.rotation.set(-.04 + Math.sin(t * 2.3) * (o.pitch ?? .02), 0, 0);
+  g.userData.update({ brakeL: (o.brake ?? .12) + Math.max(0, roll) * .5, brakeR: (o.brake ?? .12) + Math.max(0, -roll) * .5, flutter: o.flutter ?? .3, time: t });
+  return p;
+}
+const lcg = seed => { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
+
 // ---------- Föhn: Stromlinien ----------
 // Oben gleichmässige Südströmung; über dem Kamm folgt die Luft dem geglätteten Gelände, im Lee stürzt die unterste
 // Schicht als Fallwind ins Tal, höhere Schichten schwingen als Leewellen. Am Talboden lenkt das Geländemodell
@@ -80,6 +101,90 @@ function slopeLines(E, box, n, seed) {   // Hangaufwind: kurze Linien bergauf an
 }
 
 export const SCENES = {
+
+  // Inversion und Nebelmeer: Thunersee und Bödeli unter Hochnebel, Niederhorn in der Sonne
+  inversion: {
+    dur: 26, still: 7, snow: 950, exposure: .8, sun: { az: 168, el: 24 }, fog: [.62, .72, .88],
+    steps: [
+      { t: 0, h: 'Was eine Inversion ist', p: 'Normalerweise wird es nach oben kälter. In einer Inversion wird es nach oben wärmer: Sie wirkt wie ein Deckel.' },
+      { t: 5, h: 'Nebelmeer', p: 'Im Winter liegt unter einem Hoch kalte, feuchte Luft im Tal. Darunter Hochnebel, darüber Sonne. Von oben sieht das aus wie ein Meer.' },
+      { t: 9.5, h: 'Deckel für die Thermik', p: 'Aufsteigende Luft kommt nicht durch. An der Inversion ist sie nicht mehr wärmer als ihre Umgebung und breitet sich darunter aus.' },
+      { t: 14, h: 'Ruhige Luft darüber', p: 'Über dem Nebelmeer ist die Luft meist ruhig: schöne, gemütliche Abgleiter.' },
+      { t: 19.5, h: 'Nie durch den Nebel', p: 'Liegt der Landeplatz im Nebel, ist er für dich nicht erreichbar. Nur starten, wenn du sicher über dem Nebel landen kannst.' }
+    ],
+    setup(E) {
+      const { THREE, ll, hAt, V3, ss, s5 } = E;
+      const FB = 820, FT = 1080, CAP = 1820;          // Hochnebel 820–1080 m, Deckel der Thermik bei gut 1800 m
+      const rnd = lcg(41);
+      // Thermik am sonnigen Südhang des Niederhorns: steigt bis zum Deckel und fliesst darunter seitlich weg
+      const th = [];
+      for (let k = 0; k < 16; k++) {
+        const c = ll(46.704 + (rnd() - .5) * .006, 7.79 + (rnd() - .5) * .02), pts = []; let y = Math.max(hAt(c.x, c.z), FT) + 20, x = c.x, z = c.z;
+        const dir = rnd() * 6.28, r0 = 25 + rnd() * 30;
+        for (let i = 0; i < 220; i++) {
+          const a = i * .16 + k, flat = ss(CAP - 160, CAP - 10, y);
+          x += Math.cos(a) * r0 * .16 * (1 - flat) + Math.cos(dir) * 9 * flat; z += Math.sin(a) * r0 * .16 * (1 - flat) + Math.sin(dir) * 9 * flat;
+          y += 7 * (1 - flat) + (CAP - 40 - y) * .05 * flat; pts.push(x, y, z);
+        }
+        th.push({ pts, kind: 3 });
+      }
+      E.flow(th);
+      // Deckel: zarte, warme Scheibe auf der Höhe der Inversion (nur als Schema eingeblendet)
+      const capMat = new THREE.ShaderMaterial({ uniforms: { uA: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+        fragmentShader: 'uniform float uA; varying vec2 vP; void main(){ float r = length(vP) / 2600.; float a = (1. - smoothstep(.55, 1., r)) * (.55 + .45 * smoothstep(.3, 1., r)) * uA * .2; gl_FragColor = vec4(1., .78, .52, a); }' });
+      const cap = new THREE.Mesh(new THREE.CircleGeometry(2600, 64), capMat); cap.rotation.x = -Math.PI / 2; const cc = ll(46.703, 7.795); cap.position.set(cc.x, CAP, cc.z); cap.renderOrder = 4; E.scene.add(cap);
+      const glider = E.glider({ top: '#c23b2a', accent: '#f4f1e8' });
+      const A = ll(46.7075, 7.7795), C = ll(46.680, 7.832), D = ll(46.6955, 7.8185), DY = hAt(D.x, D.z) + 1.2;
+      // Abgleiter vom Niederhorn übers Nebelmeer, Kehrtwende vor dem Nebel über Interlaken, Landung über dem Nebel bei Beatenberg
+      const P = t => {
+        const u = Math.max(0, t - 13);
+        if (u < 7.5) { const k = u / 7.5; return new THREE.Vector3(A.x + (C.x - A.x) * k, 1880 - 470 * k, A.z + (C.z - A.z) * k); }
+        // Kehrtwende nach links (Norden), dann Endanflug zum Landeplatz über dem Nebel
+        const k = Math.min(1, (u - 7.5) / 5.5), turn = ss(0, .45, k), fin = ss(.35, 1, k);
+        const dx = C.x - A.x, dz = C.z - A.z, L = Math.hypot(dx, dz), fx = dx / L, fz = dz / L;
+        const a = Math.PI * turn, R = 230;
+        const tx = C.x + fx * Math.sin(a) * R + fz * (1 - Math.cos(a)) * R, tz = C.z + fz * Math.sin(a) * R - fx * (1 - Math.cos(a)) * R;
+        const e = 1 - Math.pow(1 - fin, 1.3);
+        return new THREE.Vector3(tx + (D.x - tx) * e, 1400 + (DY - 1400) * Math.pow(fin, 1.15), tz + (D.z - tz) * e);
+      };
+      return {
+        labels: [
+          { txt: 'Unten kalt: −3 °C, grau', at: () => V3(46.692, 7.83, 700), t0: .6, t1: 3, cls: 'info' },
+          { txt: 'Über dem Nebel: +5 °C, Sonne', at: () => V3(46.70, 7.80, 1400), t0: 4.6, t1: 7.4 },
+          { txt: 'Nebelmeer', at: () => V3(46.70, 7.74, FT + 40), t0: 7.6, t1: 10 },
+          { txt: 'Thermik kommt nicht durch den Deckel', at: () => V3(46.704, 7.79, CAP + 40), t0: 10.3, t1: 14, cls: 'warn' },
+          { txt: 'Ruhige Luft, gemütlicher Abgleiter', at: st => st.gp.clone().add(new THREE.Vector3(0, 14, 0)), t0: 15, t1: 19.3 },
+          { txt: 'Landeplatz im Nebel: nicht erreichbar', at: () => V3(46.688, 7.85, FT + 30), t0: 19.8, t1: 22.6, cls: 'warn' },
+          { txt: 'Umkehren, über dem Nebel landen', at: st => st.gp.clone().add(new THREE.Vector3(0, 12, 0)), t0: 22.8, t1: 26 }
+        ],
+        at(t) {
+          const vis = t > 12.6; capMat.uniforms.uA.value = ss(9.6, 11, t) * (1 - ss(13.5, 15, t));
+          glider.visible = vis;
+          const gp = vis ? fly(glider, P, t, { bank: 3 }) : P(13);
+          return { gp, layers: [{ base: FB, top: FT + 12 * Math.sin(t * .2), cover: 1, kind: 0 }, { base: CAP - 120, top: CAP + 60, cover: .55 * ss(9, 11, t) * (1 - ss(14, 16, t)), kind: 1 }],
+            dim: { top: FB, k: .55 }, cloudTime: t * 3, show: [0, 0, 0, ss(9.5, 11, t) * (1 - ss(14, 15.5, t))], local: 0 };
+        },
+        cam(t, st) {
+          const g = st.gp;
+          const S = [
+            [0, { pos: V3(46.684, 7.858, 640), look: V3(46.70, 7.78, 700) }],
+            [2.4, { pos: V3(46.685, 7.855, 720), look: V3(46.70, 7.78, 800) }],
+            [5.5, { pos: V3(46.680, 7.850, 1500), look: V3(46.705, 7.77, 1250) }],
+            [9.5, { pos: V3(46.690, 7.758, 1760), look: V3(46.704, 7.792, 1700) }],
+            [13, { pos: V3(46.694, 7.765, 1840), look: V3(46.706, 7.788, 1760) }],
+            [15, { pos: new THREE.Vector3(g.x + 70, g.y + 25, g.z - 60), look: g.clone() }],
+            [19, { pos: new THREE.Vector3(g.x + 50, g.y + 35, g.z + 110), look: g.clone() }],
+            [21.5, { pos: V3(46.672, 7.84, 1650), look: V3(46.686, 7.845, 1150) }],
+            [24, { pos: new THREE.Vector3(D.x - 110, DY + 50, D.z + 170), look: new THREE.Vector3(D.x, DY + 15, D.z + 30) }],
+            [26, { pos: new THREE.Vector3(D.x - 45, DY + 14, D.z + 60), look: new THREE.Vector3(D.x, DY + 3, D.z) }]
+          ];
+          const c = keyCam(S, t, s5);
+          return { ...c, near: c.pos.distanceTo(g) < 400 ? .5 : 4 };
+        }
+      };
+    }
+  },
   foehn: {
     dur: 36, still: 9, sun: { az: 205, el: 18 },
     steps: [

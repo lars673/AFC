@@ -124,9 +124,12 @@ test('Lernen realistische 3D-Szenen: Liste in lernen-ui passt zu den Szenen, Dat
     for (let i = 1; i < S.steps.length; i++) assert.ok(S.steps[i].t > S.steps[i - 1].t && S.steps[i].t < S.dur, `${id}: Schritte in Reihenfolge`);
   }
   const meta = JSON.parse(fs.readFileSync(new URL('../lernen-3d/gelaende.json', import.meta.url), 'utf8'));
-  assert.equal(fs.statSync(new URL('../lernen-3d/gelaende.bin', import.meta.url)).size, meta.nx * meta.ny * 2, 'Geländedatei passt zur Beschreibung');
-  assert.equal(fs.statSync(new URL('../lernen-3d/wind-sued.bin', import.meta.url)).size, meta.wind.nx * meta.wind.ny * 2, 'Winddatei passt zur Beschreibung');
   const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.equal(fs.statSync(new URL('../lernen-3d/gelaende.bin', import.meta.url)).size, meta.nx * meta.ny * 2, 'Geländedatei passt zur Beschreibung');
+  for (const w of new Set(['sued', ...Object.values(SCENES).map(s => s.wind).filter(Boolean)])) {
+    assert.equal(fs.statSync(new URL(`../lernen-3d/wind-${w}.bin`, import.meta.url)).size, meta.wind.nx * meta.wind.ny * 2, `Winddatei ${w} passt zur Beschreibung`);
+    assert.ok(server.includes(`'/lernen-3d/wind-${w}.bin'`), `Route für Wind ${w}`);
+  }
   for (const r of ['/lernen-real.js', '/lernen-real-szenen.js', '/lernen-schirm.js', '/vendor/three/three.module.js', '/vendor/three/three.core.js', '/vendor/three/addons/objects/Sky.js', '/lernen-3d/gelaende.bin', '/lernen-3d/wind-sued.bin', '/lernen-3d/gelaende.json'])
     assert.ok(server.includes(`'${r}'`), `Route ${r}`);
   // Module importieren nur eigene Dateien (CSP: script-src 'self', keine Import-Map)

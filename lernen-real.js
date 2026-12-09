@@ -27,19 +27,22 @@ function loadWorld() {
     const NX = M.nx, NY = M.ny, RES = M.res, WM = (NX - 1) * RES, HM = (NY - 1) * RES;
     const d = new Int16Array(hb), H = new Float32Array(NX * NY);
     for (let j = 0; j < NY; j++) { let v = 0; const r = j * NX; for (let i = 0; i < NX; i++) { v += d[r + i]; H[r + i] = v; } }
-    const WI = new Int8Array(wb), WS = M.wind.scale;
+    const WS = M.wind.scale;
     const w = { M, NX, NY, RES, WM, HM, H };
     w.ll = (lat, lon) => ({ x: (lon - M.W) * M.mlon - WM / 2, z: (M.N - lat) * M.mlat - HM / 2 });
     w.hAt = (x, z) => {
       const fx = clamp((x + WM / 2) / RES, 0, NX - 1.001), fz = clamp((z + HM / 2) / RES, 0, NY - 1.001), i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, k = j * NX + i;
       return (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) + (H[k + NX] * (1 - tx) + H[k + NX + 1] * tx) * tz;
     };
-    w.windAt = (x, z) => {
+    const mkWind = wb => { const WI = new Int8Array(wb); return (x, z) => {
       const W = M.wind, fx = clamp((x + WM / 2) / W.res, 0, W.nx - 1.001), fz = clamp((z + HM / 2) / W.res, 0, W.ny - 1.001), i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j;
       const g = (ii, jj, c) => WI[(jj * W.nx + ii) * 2 + c] * WS;
       const b = c => (g(i, j, c) * (1 - tx) + g(i + 1, j, c) * tx) * (1 - tz) + (g(i, j + 1, c) * (1 - tx) + g(i + 1, j + 1, c) * tx) * tz;
       return [b(0), b(1)];
-    };
+    }; };
+    w.windAt = mkWind(wb);
+    const winds = { sued: Promise.resolve(w.windAt) };
+    w.windFor = name => winds[name] ||= get(`/lernen-3d/wind-${name}.bin`).then(mkWind).catch(e => { delete winds[name]; throw e; });
     // 100-m-Raster und geglättete Fassungen
     const CN = 4, CX = Math.floor((NX - 1) / CN) + 1, CY = Math.floor((NY - 1) / CN) + 1, CR = RES * CN, HC = new Float32Array(CX * CY);
     for (let j = 0; j < CY; j++) for (let i = 0; i < CX; i++) HC[j * CX + i] = H[(j * CN) * NX + i * CN];
@@ -133,6 +136,13 @@ const TERRAIN_COLOR = /* glsl */`
   col = mix(col, vec3(.72,.80,.90), smoothstep(2700.,3000.,hh)*smoothstep(.75,.9,up)*.5);
   float lake = step(hh, 566.) * smoothstep(.996,.9995,up);
   col = mix(col, vec3(.012,.04,.055), lake);
+  if (uDim.y > 0.) col *= 1. - uDim.y * smoothstep(uDim.x + 30., uDim.x - 60., hh);   // unter dem Hochnebel: kein direktes Sonnenlicht
+  if (uHeat > 0.) {   // Wärmebild: sonnige Flächen, Fels und Geröll warm, Wald, Wiese im Schatten und See kühl
+    float sunF = clamp(dot(nW, uSunD), 0., 1.);
+    float warm = clamp(sunF * (.55 + .5 * rock - .4 * forest) * (1. - lake) * (1. - snow * .8), 0., 1.);
+    vec3 hc = mix(mix(vec3(.02,.05,.22), vec3(.25,.05,.25), smoothstep(.1,.35,warm)), mix(vec3(.9,.25,.04), vec3(1.,.8,.25), smoothstep(.7,.95,warm)), smoothstep(.3,.7,warm));
+    col = mix(col, hc * .55, uHeat * .7);
+  }
   diffuseColor.rgb = col;
 `;
 
@@ -143,7 +153,7 @@ uniform sampler2D tDepth, tHeight, tCrest; uniform sampler3D tNoise;
 uniform mat4 invPV; uniform vec3 camPos, sunDir; uniform vec2 uSize;
 uniform float uJit, uK, uTime, uGrow, uFogD, uWall, uStepK, uLight; uniform vec3 uFog;
 uniform vec4 uLens[${LENS_N}]; uniform vec4 uLensR[${LENS_N}];
-uniform vec4 uCu[8]; uniform vec4 uCuB[8]; uniform float uCuN;
+uniform vec4 uCu[8]; uniform vec4 uCuB[8]; uniform float uCuN, uY0, uY1; uniform vec4 uLay[2]; uniform vec4 uFlash;
 float hash(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
 vec2 W2U(vec2 xz){ return (xz + uSize*.5)/uSize; }
 float terr(vec2 xz){ return texture2D(tHeight, W2U(xz)).r; }
@@ -199,14 +209,47 @@ float cuShape(vec3 p){
     float top = mix(C.z + 150., B.x, B.y);
     if (p.y < C.z - 60. || p.y > top + 300.) continue;
     float hy = clamp((p.y - C.z) / max(1., top - C.z), 0., 1.);
-    float r = C.w * (.75 + .5 * sin(hy * 3.1) * (1. - hy * .5)) * (.6 + .4 * B.y);
-    float d = length(p.xz - C.xy) / r;
+    float anv = B.z * smoothstep(top - 1700., top - 500., p.y);            // Amboss: oben breit und mit dem Höhenwind versetzt
+    float r = C.w * (.75 + .5 * sin(hy * 3.1) * (1. - hy * .5)) * (.6 + .4 * B.y) * (1. + anv * 2.8);
+    float d = length(p.xz - C.xy - vec2(anv * C.w * 1.8, 0.)) / r;
     float v = (1. - smoothstep(.55, 1., d)) * smoothstep(C.z - 60., C.z + 40., p.y) * (1. - smoothstep(top - 250., top + 250., p.y));
     s = max(s, v);
   }
   return s;
 }
+// Schichtwolken: (Basis, Obergrenze, Bedeckung, Art 0 = Nebel/Hochnebel, 1 = hoher Schleier)
+float layShape(vec3 p, out float kind){
+  float s = 0.; kind = 0.;
+  for (int i = 0; i < 2; i++) {
+    vec4 L = uLay[i]; if (L.z <= 0.) continue;
+    float bump = (texture(tNoise, vec3(p.x / 2600., .53 + float(i) * .2, p.z / 2600. + uTime * .0004)).r - .5) * (L.w > .5 ? 300. : 110.);
+    float v = smoothstep(L.x - 40., L.x + (L.w > .5 ? 250. : 30.), p.y) * (1. - smoothstep(L.y - (L.w > .5 ? 250. : 70.) + bump, L.y + 10. + bump, p.y)) * L.z;
+    if (v > s) { s = v; kind = L.w; }
+  }
+  return s;
+}
+// Niederschlag unter Wolken mit Regen (uCuB.w)
+float rainShape(vec3 p){
+  float s = 0.;
+  for (int i = 0; i < 8; i++) {
+    if (float(i) >= uCuN) break;
+    vec4 C = uCu[i], B = uCuB[i];
+    if (B.w <= 0. || p.y > C.z + 50.) continue;
+    float d = length(p.xz - C.xy - vec2((C.z - p.y) * .18, 0.)) / (C.w * .6);
+    s = max(s, B.w * (1. - smoothstep(.45, 1., d)) * smoothstep(C.z + 50., C.z - 150., p.y));
+  }
+  return s;
+}
 float density(vec3 p, bool fine, out float isLens){
+  float dX = 0.; float lk;
+  float ly = layShape(p, lk);
+  if (ly > .001) {
+    vec3 ql = p + vec3(uTime * 3., 0., uTime * 1.5);
+    if (lk > .5) dX = clamp((ly - (1. - texture(tNoise, vec3(ql.x / 9000., ql.y / 700., ql.z / 2500.)).a) * .7) * 1.4, 0., 1.) * .1;
+    else { float nb = texture(tNoise, ql / 2400.).r; dX = clamp((ly * 1.25 - (1. - nb) * .3) * 2., 0., 1.); if (fine) dX = clamp(dX - (1. - texture(tNoise, ql / 500.).g) * .25 * (1. - dX), 0., 1.); }
+  }
+  float rn = uCuN > 0. ? rainShape(p) : 0.;
+  if (rn > .001) dX = max(dX, rn * (.2 + .55 * texture(tNoise, vec3(p.x / 600., p.y / 6000. + uTime * .03, p.z / 600.)).g) * .3);
   float leeD; float w = wallShape(p, leeD); float l = lensShape(p);
   float cu = uCuN > 0. ? cuShape(p) : 0.;
   if (cu > .001) {
@@ -215,10 +258,10 @@ float density(vec3 p, bool fine, out float isLens){
     float bc2 = texture(tNoise, qc / 1100. + vec3(.5,.1,.3)).r;
     float dc = clamp((cu * 1.15 - (1. - bc) * .7 - (1. - bc2) * .45) * 2.6, 0., 1.);
     if (fine && dc > 0.) { float n2 = texture(tNoise, qc / 420. + vec3(.3,.5,.1)).g; dc = clamp(dc - (1. - n2) * .45 * (1. - dc), 0., 1.); }
-    if (dc > max(w, l) * .9) { isLens = 0.; return max(dc, 0.); }
+    if (dc > max(w, l) * .9) { isLens = 0.; return max(dc, dX); }
   }
-  isLens = step(w, l);
-  if (w <= .001 && l <= .001) return 0.;
+  isLens = step(w, l) * step(dX, .001);
+  if (w <= .001 && l <= .001) return dX;
   float lee = smoothstep(-300., 600., leeD);
   vec3 q = p + vec3(0., lee * 5.5 * uTime, 13. * uTime);
   float base = texture(tNoise, q / 6500.).r;
@@ -230,7 +273,7 @@ float density(vec3 p, bool fine, out float isLens){
   }
   float dL = 0.;
   if (l > .001) { vec4 n3 = texture(tNoise, q / 2400. + vec3(.7,.2,.1)); dL = clamp((l - (1. - n3.a) * .25) * 2.2, 0., 1.) * .7; }
-  return max(dW, dL);
+  return max(max(dW, dL), dX);
 }
 float hg(float c, float g){ float g2 = g*g; return (1. - g2) / (4.*3.14159*pow(1. + g2 - 2.*g*c, 1.5)); }
 void main(){
@@ -239,7 +282,7 @@ void main(){
   vec3 rd = normalize(nf.xyz - camPos);
   float tScene = 1e9;
   if (dz < 1.) { vec4 wp = invPV * vec4(vUv*2.-1., dz*2.-1., 1.); wp /= wp.w; tScene = length(wp.xyz - camPos); }
-  float y0 = 1500., y1 = 7600., tA, tB;
+  float y0 = uY0, y1 = uY1, tA, tB;
   if (abs(rd.y) < 1e-4) { if (camPos.y < y0 || camPos.y > y1) { gl_FragColor = vec4(0., 0., 0., uK); return; } tA = 0.; tB = 90000.; }
   else { float ta = (y0 - camPos.y) / rd.y, tb = (y1 - camPos.y) / rd.y; tA = max(0., min(ta, tb)); tB = max(ta, tb); }
   tB = min(tB, min(tScene, 95000.));
@@ -249,13 +292,14 @@ void main(){
     float ph = mix(hg(cosT, .62), hg(cosT, -.25), .35) * 4. * 3.14159 * .55 + .45;
     vec3 sunC = vec3(1.0, .93, .82) * 11.0;
     float j = fract(hash(gl_FragCoord.xy) + uJit);
-    float t = tA + 200. * j, fineUntil = -1.;
+    float layTop = max(uLay[0].z > 0. && uLay[0].w < .5 ? uLay[0].y + 150. : 0., uLay[1].z > 0. && uLay[1].w < .5 ? uLay[1].y + 150. : 0.);   // dünne Nebelschicht nicht überspringen
+    float t = tA + (camPos.y < layTop ? 45. : 200.) * j, fineUntil = -1.;
     for (int i = 0; i < 700; i++) {
       if (t > tB || T < .01) break;
       vec3 p = camPos + rd * t;
-      float dl; float sh = max(max(wallShape(p, dl), lensShape(p)), uCuN > 0. ? cuShape(p) : 0.);
+      float dl, lk2; float sh = max(max(wallShape(p, dl), lensShape(p)), uCuN > 0. ? max(cuShape(p), rainShape(p)) : 0.); sh = max(sh, layShape(p, lk2));
       if (t > fineUntil) {
-        if (sh <= .001) { t += 200. * uStepK; continue; }
+        if (sh <= .001) { t += (p.y < layTop ? 45. : 200.) * uStepK; continue; }
         t = max(tA, t - 200. * uStepK); fineUntil = t + 400. * uStepK; continue;
       }
       float dt = (38. + t * .0016) * uStepK;
@@ -273,6 +317,7 @@ void main(){
           vec3 Ls = sunC * Tl * ph * mix(.6, 1., powder) + amb;
           Ls = mix(uFog * 1.9, Ls, exp(-pow(t * uFogD, 2.)));
           float Ts = exp(-sig * dt);
+          if (uFlash.w > 0.) Ls += vec3(.8,.85,1.) * uFlash.w * 60. * exp(-length(p - uFlash.xyz) / 2500.);
           col += T * (1. - Ts) * Ls;
           T *= Ts;
         }
@@ -371,7 +416,7 @@ export function mount(el, id, opts = {}) {
     <div class="l3d-src">Gelände: swisstopo · Wind: AFC-Geländemodell</div>`;
   let dead = false, H = null;
   const handle = { destroy() { dead = true; H?.destroy(); }, seek(t) { H?.seek(t); }, get ready() { return !!H; }, scene: id, real: true };
-  handle.whenReady = loadWorld().then(w => { if (dead || !el.isConnected) return; H = build(el, S, w, opts); el.querySelector('.l3d-load')?.remove(); return handle; });
+  handle.whenReady = loadWorld().then(async w => { const windAt = await w.windFor(S.wind || 'sued'); if (dead || !el.isConnected) return; H = build(el, S, { ...w, windAt }, opts); el.querySelector('.l3d-load')?.remove(); return handle; });
   handle.whenReady.catch(() => { if (!dead) el.querySelector('.l3d-load').textContent = 'Das Gelände lädt gerade nicht. Später nochmals versuchen.'; });
   return handle;
 }
@@ -434,10 +479,11 @@ function build(el, S, W, opts) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals(); g.computeBoundingSphere(); return g;
   })();
   const tMat = new THREE.MeshStandardMaterial({ roughness: .93, metalness: 0 });
+  const tUni = { uHeat: { value: 0 }, uSunD: { value: sunDir }, uDim: { value: new THREE.Vector2() } };
   tMat.onBeforeCompile = sh => {
-    sh.uniforms.uNorm = { value: nTex }; sh.uniforms.uSize = { value: new THREE.Vector2(WM, HM) }; sh.uniforms.uSnow = { value: S.snow ?? 1550 }; sh.uniforms.uSummer = { value: S.summer ? 1 : 0 };
+    Object.assign(sh.uniforms, tUni); sh.uniforms.uNorm = { value: nTex }; sh.uniforms.uSize = { value: new THREE.Vector2(WM, HM) }; sh.uniforms.uSnow = { value: S.snow ?? 1550 }; sh.uniforms.uSummer = { value: S.summer ? 1 : 0 };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow, uSummer;\n' + TERRAIN_GLSL).replace('#include <color_fragment>', TERRAIN_COLOR)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow, uSummer, uHeat; uniform vec3 uSunD; uniform vec2 uDim;\n' + TERRAIN_GLSL).replace('#include <color_fragment>', TERRAIN_COLOR)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .55, snow*.6); roughnessFactor = mix(roughnessFactor, .07, lake);')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n{ vec3 nn = nW; nn.xz += (vec2(tn(P/7.), tn(P/7.+31.))-.5)*.10*(1.-snow); normal = normalize((viewMatrix*vec4(normalize(nn),0.)).xyz); }');
   };
@@ -452,7 +498,8 @@ function build(el, S, W, opts) {
   const cloudMat = new THREE.ShaderMaterial({
     uniforms: { tDepth: { value: null }, tNoise: { value: noise }, tHeight: { value: hTex }, tCrest: { value: cTex }, invPV: { value: new THREE.Matrix4() }, camPos: { value: new THREE.Vector3() }, sunDir: { value: sunDir }, uSize: { value: new THREE.Vector2(WM, HM) },
       uJit: { value: 0 }, uK: { value: 1 }, uTime: { value: 0 }, uGrow: { value: 1 }, uFogD: { value: FOGD }, uWall: { value: 0 }, uStepK: { value: Q === 'lo' ? 2.2 : Q === 'mid' ? 1.4 : 1 }, uLight: { value: Q === 'lo' ? 3 : Q === 'mid' ? 4 : 6 }, uFog: { value: FOG },
-      uCu: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uCuB: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uCuN: { value: 0 },
+      uCu: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uCuB: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uCuN: { value: 0 }, uY0: { value: 1500 }, uY1: { value: 7600 },
+      uLay: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uFlash: { value: new THREE.Vector4() },
       uLens: { value: Array.from({ length: LENS_N }, () => new THREE.Vector4()) }, uLensR: { value: Array.from({ length: LENS_N }, () => new THREE.Vector4()) } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: CLOUD_FRAG(LENS_N), depthTest: false, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor, transparent: true
@@ -552,7 +599,14 @@ function build(el, S, W, opts) {
     // Wolken und Wind
     const cu = cloudMat.uniforms;
     cu.uGrow.value = st.grow ?? 1;
-    const cus = st.cu || []; cu.uCuN.value = cus.length; cus.forEach((c, i) => { cu.uCu.value[i].set(c.x, c.z, c.base, c.r); cu.uCuB.value[i].set(c.top, c.a, 0, 0); });
+    const cus = st.cu || []; cu.uCuN.value = cus.length; cus.forEach((c, i) => { cu.uCu.value[i].set(c.x, c.z, c.base, c.r); cu.uCuB.value[i].set(c.top, c.a, c.anvil || 0, c.rain || 0); });
+    const lay = st.layers || []; for (let i = 0; i < 2; i++) { const L = lay[i]; if (L) cu.uLay.value[i].set(L.base, L.top, L.cover ?? 1, L.kind || 0); else cu.uLay.value[i].z = 0; }
+    let y0 = 1500, y1 = 7600;
+    for (const L of lay) { y0 = Math.min(y0, L.base - 60); y1 = Math.max(y1, L.top + 400); }
+    for (const c of cus) { if (c.rain > 0) y0 = Math.min(y0, 300); y1 = Math.max(y1, (c.top || 0) + 500); }
+    cu.uY0.value = y0; cu.uY1.value = y1;
+    const fl = st.flash; if (fl) cu.uFlash.value.set(fl.x, fl.y, fl.z, fl.a); else cu.uFlash.value.w = 0;
+    tUni.uHeat.value = st.heat || 0; tUni.uDim.value.set(st.dim?.top ?? 0, st.dim?.k ?? 0);
     if (st.sun) setSun(st.sun.az, st.sun.el);
     const lens = st.lens || []; for (let i = 0; i < LENS_N; i++) { const L = lens[i]; if (L) { cu.uLens.value[i].set(L.x, L.y, L.z, 0); cu.uLensR.value[i].set(L.rx, L.ry, L.rz, L.a); } else cu.uLensR.value[i].w = 0; }
     const sh = st.show || [0, 0, 0, 0]; flowMat.uniforms.uShow.value.set(...sh); flowMat.uniforms.uLocal.value = st.local || 0;
