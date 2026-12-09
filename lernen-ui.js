@@ -293,7 +293,7 @@
       .catch(e => { load3d = null; throw e; });
   }
   // Szenen in der neuen, realistischen Technik (lernen-real.js, braucht WebGL 2). Sonst die bisherige Szene.
-  const REAL = ['foehn', 'talwind', 'inversion', 'thermik-entsteht', 'gewitter', 'wolken'];
+  const REAL = ['foehn', 'talwind', 'inversion', 'thermik-entsteht', 'gewitter', 'wolken', 'lee'];
   let realOk = null;
   function canReal() { if (realOk === null) { try { realOk = !!document.createElement('canvas').getContext('webgl2'); } catch { realOk = false; } } return realOk; }
   function mount3d(box) {

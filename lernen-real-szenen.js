@@ -25,6 +25,35 @@ function fly(g, P, t, o = {}) {
 }
 const lcg = seed => { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
 
+
+// Wind über eine Krete (Querschnitte entlang x): Luv folgt dem Hang, hohe Schichten ziehen glatt darüber, die unterste Schicht
+// löst sich hinter der Krete ab und dreht im Rotor. dir = +1: Wind nach Osten, -1: nach Westen. Liefert { lines, crest(z) }.
+function ridgeFlow(E, o) {
+  const { ll, hAt, gAt, W, THREE } = E, rnd = lcg(o.seed || 3), lines = [], dir = o.dir || 1;
+  const crestAt = z => { let bx = 0, bh = -1; const c = ll(46.6, o.lon).x; for (let x = c - 900; x <= c + 900; x += 20) { const h = hAt(x, z); if (h > bh) { bh = h; bx = x; } } return [bx, bh]; };
+  for (let la = o.lat0; la <= o.lat1; la += o.dLat) for (const agl of o.agls) {
+    const z = ll(la + (rnd() - .5) * o.dLat * .6, o.lon).z, [xc, hc] = crestAt(z), up = [], lee = [];
+    let y = 0, first = true;
+    for (let d = -o.len; d <= o.len; d += 30) {
+      const x = xc + d * dir, ht = hAt(x, z), gs = gAt(W.HS1, x, z);
+      let yt;
+      if (d <= 0) yt = Math.max(ht + agl * (.55 + .45 * Math.min(1, -d / 2500)), gs + agl);
+      else if (agl >= o.split) yt = Math.max(ht + 60, hc + agl * .85 - 110 * (1 - Math.exp(-d / 700)) + 70 * Math.sin(d / 2500 * 6.283) * Math.exp(-d / 4000));
+      else yt = Math.max(ht + 20, hc + agl - d * .5);
+      y = first ? yt : y + (yt - y) * .3; first = false;
+      if (d <= 0 || agl >= o.split) up.push(x, y, z); else lee.push(x, y, z);
+      if (d > 0 && agl < o.split && y <= ht + 25) break;
+    }
+    lines.push({ pts: up, kind: 1 });
+    if (lee.length > 6) {   // abgelöste Luft: weiter in den Rotor
+      const cx = xc + dir * (o.rotX || 380), cy = hc - (o.rotY || 260), r = 120 + agl * .6 + rnd() * 60; let a0 = Math.atan2(lee[lee.length - 2] - cy, (lee[lee.length - 3] - cx) * dir);
+      for (let i = 1; i < 90; i++) { const a = a0 - i * .11, x = cx + Math.cos(a) * r * 1.3 * dir, yy = Math.max(hAt(x, z) + 10, cy + Math.sin(a) * r); lee.push(x, yy, z + i * 2); }
+      lines.push({ pts: lee, kind: 2 });
+    }
+  }
+  return { lines, crestAt };
+}
+
 // ---------- Föhn: Stromlinien ----------
 // Oben gleichmässige Südströmung; über dem Kamm folgt die Luft dem geglätteten Gelände, im Lee stürzt die unterste
 // Schicht als Fallwind ins Tal, höhere Schichten schwingen als Leewellen. Am Talboden lenkt das Geländemodell
@@ -101,6 +130,90 @@ function slopeLines(E, box, n, seed) {   // Hangaufwind: kurze Linien bergauf an
 }
 
 export const SCENES = {
+
+  // Luv und Lee: Westwind über die Krete Männlichen–Lauberhorn. Luv über Wengen, Lee über Grindelwald
+  lee: {
+    dur: 25, still: 11, summer: true, snow: 2900, exposure: .68, sun: { az: 200, el: 50 },
+    steps: [
+      { t: 0, h: 'Luv und Lee', p: 'Der Wind kommt von rechts über die Krete. Die Seite gegen den Wind heisst Luv, die abgewandte Seite Lee.' },
+      { t: 3, h: 'Luv: ruhiger Aufwind', p: 'Im Luv steigt die Luft gleichmässig am Hang auf. Hier soart der grüne Schirm ruhig.' },
+      { t: 7, h: 'Über die Krete', p: 'Der andere Pilot fliegt zu tief und mit dem Wind über die Krete.' },
+      { t: 10, h: 'Lee: Sinken und Rotor', p: 'Hinter der Krete fällt die Luft ab und dreht sich in Walzen. Starkes Sinken und Steigen wechseln, der Schirm klappt.' },
+      { t: 15.5, h: 'Raus aus dem Lee', p: 'Aktiv fliegen, Richtung halten, weg von der Krete ins Freie. Besser: gar nie tief ins Lee.' },
+      { t: 20, h: 'Faustregel', p: 'Um über der Turbulenz zu sein: Wind in km/h mal 10 ergibt die Höhe in Metern über der Krete. Bei 40 km/h etwa 400 m.' }
+    ],
+    setup(E) {
+      const { THREE, ll, hAt, V3, ss, s5 } = E;
+      const RF = ridgeFlow(E, { lat0: 46.594, lat1: 46.621, dLat: .0022, lon: 7.945, agls: [35, 110, 320, 560], split: 250, len: 3200, dir: 1, seed: 8 });
+      E.flow(RF.lines);
+      const Z0 = ll(46.606, 7.945).z, [XC, HC] = RF.crestAt(Z0);
+      // grüner Schirm: Achten im Luv vor dem Hang
+      const g1 = E.glider({ top: '#2f9e57', accent: '#f2f2f2' });
+      const P1 = t => { const a = t * .32, z = Z0 + Math.sin(a) * 420, [xc, hc] = RF.crestAt(z), x = xc - 230 - 60 * Math.cos(a * 2); return new THREE.Vector3(x, Math.max(hc + 40, hAt(x, z) + 70) + Math.sin(t * .4) * 8, z); };
+      // roter Schirm: zu tief mit dem Wind über die Krete, Klapper im Lee, dann weg ins Freie (nach Nordosten)
+      const g2 = E.glider({ top: '#d03a2c', accent: '#1d1d1d' });
+      const Z2 = Z0 + 150, [X2, H2] = RF.crestAt(Z2);
+      const P2r = t => {
+        const u = t - 6.5, XC = X2, HC = H2, Z0 = Z2 - 150;
+        if (u < 3) return new THREE.Vector3(XC - 700 + u * 230, HC - 40 + u * 20, Z0 + 150);
+        if (u < 9) { const k = u - 3, shake = Math.sin(k * 4.1) * 8 + Math.sin(k * 6.7) * 5; return new THREE.Vector3(XC - 10 + k * 120, HC + 20 - k * 55 + shake, Z0 + 150 - k * 25 + Math.sin(k * 3) * 10); }
+        const k = u - 9; return new THREE.Vector3(XC + 710 + k * 130, HC - 310 - k * 12, Z0 - 75 - k * 70);
+      };
+      const P2 = t => { const p = P2r(t); p.y = Math.max(p.y, hAt(p.x, p.z) + 45); return p; };
+      { // Turbulenz um den Weg des roten Schirms im Lee: kleine, wirre Walzen
+        const r2 = lcg(51), loc = [];
+        for (let k = 0; k < 70; k++) { const c = P2(9.6 + r2() * 6.5), cx = c.x + (r2() - .5) * 120, cy = c.y + (r2() - .5) * 50, cz = c.z + (r2() - .5) * 120, R = 8 + r2() * 22, pts = [];
+          for (let i = 0; i < 60; i++) { const a = i * .17 + k; pts.push(cx + i * 1.6, cy + Math.sin(a) * R, cz + Math.cos(a) * R * .7 + Math.sin(i * .3) * 3); }
+          loc.push({ pts, kind: 5 }); }
+        E.flow(loc);
+      }
+      const rule = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 400, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+      rule.position.set(XC, HC + 200, Z0); E.scene.add(rule);
+      const band = new THREE.Mesh(new THREE.PlaneGeometry(3600, 400), new THREE.MeshBasicMaterial({ color: 0xff5a6a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+      band.position.set(XC + 1200, HC + 200, Z0); band.renderOrder = 4; E.scene.add(band);
+      return {
+        labels: [
+          { txt: 'Wind', at: () => new THREE.Vector3(XC - 2400, HC + 600, Z0), t0: .5, t1: 3, cls: 'info' },
+          { txt: 'Luv', at: () => new THREE.Vector3(XC - 1100, HC - 250, Z0), t0: .8, t1: 7 },
+          { txt: 'Lee', at: () => new THREE.Vector3(XC + 1000, HC - 350, Z0), t0: 1.2, t1: 7, cls: 'warn' },
+          { txt: 'Ruhiger Aufwind im Luv', at: st => st.p1.clone().add(new THREE.Vector3(0, 14, 0)), t0: 3.5, t1: 7 },
+          { txt: 'Zu tief über die Krete', at: st => st.p2.clone().add(new THREE.Vector3(0, 14, 0)), t0: 7.5, t1: 10 },
+          { txt: 'Sinken, Rotor, Klapper', at: st => st.p2.clone().add(new THREE.Vector3(0, 14, 0)), t0: 10.5, t1: 15, cls: 'warn' },
+          { txt: 'Weg von der Krete ins Freie', at: st => st.p2.clone().add(new THREE.Vector3(0, 14, 0)), t0: 16, t1: 19.5 },
+          { txt: '40 km/h: etwa 400 m über der Krete', at: () => new THREE.Vector3(XC, HC + 430, Z0), t0: 20.5, t1: 25 },
+          { txt: 'Darunter: Turbulenz im Lee', at: () => new THREE.Vector3(XC + 1300, HC + 120, Z0), t0: 21.3, t1: 25, cls: 'warn' }
+        ],
+        at(t) {
+          const p1 = fly(g1, P1, t, { bank: 2 });
+          const v2 = t > 6.2 && t < 21; g2.visible = v2;
+          let p2 = P2(6.5);
+          if (v2) {
+            p2 = fly(g2, P2, t, { bank: 1, wob: .1 * ss(9, 10, t) * (1 - ss(15, 17, t)), pitch: .09 * ss(9, 10, t) * (1 - ss(15, 17, t)) });
+            const fold = ss(11.2, 11.6, t) * (1 - ss(12.8, 14, t)) * .75;
+            if (fold > .01) { g2.rotateZ(fold * .35); g2.userData.update({ fold, foldSide: 1, brakeL: .5, brakeR: .2, flutter: 1.4, time: t }); }
+          }
+          const r = ss(20, 21, t); rule.material.opacity = r * .9; band.material.opacity = r * .16;
+          return { p1, p2, cu: [], cloudTime: t * 4, local: .9 * ss(9.8, 10.8, t) * (1 - ss(15.5, 16.5, t)), show: [0, .85, ss(9.5, 11, t) * .95 + (1 - ss(2, 3, t)) * .0 + ss(.5, 1.5, t) * (1 - ss(9, 9.5, t)) * .6, 0] };
+        },
+        cam(t, st) {
+          const g = st.p2, h = st.p1;
+          const S = [
+            [0, { pos: new THREE.Vector3(XC + 150, HC + 380, Z0 - 5200), look: new THREE.Vector3(XC, HC - 100, Z0) }],
+            [3, { pos: new THREE.Vector3(XC - 300, HC + 300, Z0 - 4200), look: new THREE.Vector3(XC - 300, HC, Z0) }],
+            [5.5, { pos: new THREE.Vector3(h.x - 110, h.y + 30, h.z - 60), look: h.clone() }],
+            [7.5, { pos: new THREE.Vector3(X2 + 260, H2 + 120, Z2 - 260), look: new THREE.Vector3(X2 - 250, H2, Z2) }],
+            [10.5, { pos: new THREE.Vector3(g.x + 90, g.y + 25, g.z - 45), look: g.clone() }],
+            [14.5, { pos: new THREE.Vector3(g.x + 100, g.y + 30, g.z - 55), look: g.clone() }],
+            [17.5, { pos: new THREE.Vector3(g.x + 140, g.y + 60, g.z - 150), look: g.clone() }],
+            [20.5, { pos: new THREE.Vector3(XC + 300, HC + 450, Z0 - 5000), look: new THREE.Vector3(XC + 300, HC + 100, Z0) }],
+            [25, { pos: new THREE.Vector3(XC + 300, HC + 500, Z0 - 5300), look: new THREE.Vector3(XC + 300, HC + 120, Z0) }]
+          ];
+          const c = keyCam(S, t, s5);
+          return { ...c, near: Math.min(c.pos.distanceTo(g), c.pos.distanceTo(h)) < 500 ? .5 : 4 };
+        }
+      };
+    }
+  },
 
   // Wolken lesen: Berner Oberland von Interlaken aus. Gute Cumulus, Wolkenstrassen, Warnwolken, Linsen und Kappe, Schleier, Abstand
   wolken: {
