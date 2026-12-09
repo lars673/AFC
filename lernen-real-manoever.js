@@ -2,7 +2,7 @@
  * Manöver, Start und Landung, Sicherheit, Acro, Thermik, Strecke und Regeln in der realistischen 3D-Technik.
  * Gleicher Aufbau wie lernen-real-szenen.js: { dur, steps, setup(E) -> { labels, at(t), cam(t, st) } }.
  */
-import { keyCam, fly, lcg, pose, chase, windsock } from './lernen-real-helfer.js';
+import { keyCam, fly, lcg, pose, chase, windsock, track, cables, treeRow, house, flag } from './lernen-real-helfer.js';
 
 // Startplatz oberhalb Beatenberg (Südhang, Blick auf den Thunersee)
 const START = [46.7105, 7.7987];
@@ -58,6 +58,192 @@ function startScene(reverse) {
   };
 }
 
+
+// Landeplatz Höhematte Interlaken: Westwind, Endanflug nach Westen
+function landevolte(E) {
+  const { THREE, ll, hAt, V3, ss, s5 } = E;
+  const LP = ll(46.6866, 7.8606), LY = hAt(LP.x, LP.z) + 1.02;
+  const W = (u, v, h) => [LP.x + u, LY + h, LP.z - v];
+  const keys = [];
+  for (let i = 0; i <= 8; i++) { const a = i / 8 * Math.PI * 2, r = 55; keys.push([i, ...W(-90 + Math.sin(a) * r * 1.3, 120 + Math.sin(2 * a) * r * .45, 190 - i * 5)]); }
+  keys.push([12, ...W(10, 92, 125)], [17, ...W(100, 90, 95)], [19.5, ...W(130, 58, 76)], [22, ...W(108, 4, 56)], [28, ...W(60, 0, 28)], [33.5, ...W(14, 0, 2.2)], [35.5, ...W(-2, 0, 0)], [40, ...W(-4, 0, 0)]);
+  const P = track(THREE, keys);
+  const trail = []; for (let t = 0; t < 35.5; t += .1) { const p = P(t); trail.push(p.x, p.y + .5, p.z); }
+  E.flow([{ pts: trail, kind: 1 }]);
+  const g = E.glider({ top: '#0f8a6a', accent: '#f4f1e8' });
+  const ws = windsock(E, LP.x + 20, LP.z - 40);
+  { const m1 = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: .8 }), m2 = new THREE.MeshStandardMaterial({ color: 0xe8541e, roughness: .8 });
+    const a = new THREE.Mesh(new THREE.BoxGeometry(12, .1, 2), m1), b = new THREE.Mesh(new THREE.BoxGeometry(2, .1, 12), m2); for (const m of [a, b]) { m.position.set(LP.x, LY - 1.0, LP.z); E.scene.add(m); } }
+  E.trees(46.686, 7.86, 1300, 1400, [[LP.x, LP.z, 230]]);
+  { const loc = [], r = lcg(9); for (let k = 0; k < 40; k++) { const z = LP.z + (r() - .5) * 160, y = LY + r() * 25, x0 = LP.x - 200 + r() * 80, pts = []; for (let x = x0; x < x0 + 300; x += 4) pts.push(x, y + Math.sin(x * .03 + k) * 1.2, z); loc.push({ pts, kind: 5 }); } E.flow(loc); }
+  return {
+    labels: [
+      { txt: 'Positionsraum: Höhe abbauen', at: st => st.p.clone().add(new THREE.Vector3(0, 12, 0)), t0: 1, t1: 7.6 },
+      { txt: 'Gegenanflug: mit dem Wind', at: st => st.p.clone().add(new THREE.Vector3(0, 12, 0)), t0: 8.6, t1: 16.6 },
+      { txt: 'Queranflug', at: st => st.p.clone().add(new THREE.Vector3(0, 12, 0)), t0: 17.4, t1: 21.6 },
+      { txt: 'Endanflug: gegen den Wind', at: st => st.p.clone().add(new THREE.Vector3(0, 12, 0)), t0: 22.4, t1: 30 },
+      { txt: 'Wind', at: () => new THREE.Vector3(LP.x - 120, LY + 30, LP.z), t0: 22.5, t1: 30, cls: 'info' },
+      { txt: 'Abfangen: beide Bremsen durch', at: st => st.p.clone().add(new THREE.Vector3(0, 10, 0)), t0: 33.2, t1: 37 }
+    ],
+    at(t) {
+      const fl = ss(32.6, 34.6, t), land = ss(35.2, 35.8, t);
+      const p = fly(g, P, Math.min(t, 35.3), { bank: 2.4 });
+      if (t > 35.3) g.position.copy(P(t));
+      g.userData.wing.rotation.x = -.04 - fl * .18 * (1 - land) + land * .1;
+      g.userData.update({ brakeL: .12 + fl * .85, brakeR: .12 + fl * .85, flutter: .25, time: t, stand: ss(33.8, 34.4, t) > .5 ? 1 : 0, run: land * (1 - ss(36.2, 37.5, t)) * .6 + (1 - land) * ss(33.8, 34.4, t) * .2, lean: 0 });
+      ws.set(Math.PI / 2, .6, t);
+      return { p, cu: [{ ...ll(46.70, 7.92), base: 2400, r: 700, top: 2950, a: .8 }, { ...ll(46.66, 7.83), base: 2500, r: 600, top: 3000, a: .7 }], cloudTime: t * 4, show: [0, .65 * (1 - ss(34, 36, t)), 0, 0], local: ss(21, 23, t) * .5 };
+    },
+    cam(t, st) {
+      const p = st.p;
+      const S = [
+        [0, { pos: new THREE.Vector3(p.x + 35, p.y + 14, p.z - 70), look: new THREE.Vector3(p.x, p.y - 8, p.z + 10) }],
+        [8, { pos: new THREE.Vector3(p.x + 10, p.y + 16, p.z - 75), look: new THREE.Vector3(p.x, p.y - 10, p.z + 10) }],
+        [15, { pos: new THREE.Vector3(p.x - 60, p.y + 18, p.z + 70), look: p.clone() }],
+        [21, { pos: new THREE.Vector3(p.x + 40, p.y + 22, p.z + 80), look: p.clone() }],
+        [27, { pos: new THREE.Vector3(p.x + 45, p.y + 8, p.z + 35), look: new THREE.Vector3(p.x - 30, p.y - 6, p.z) }],
+        [33, { pos: new THREE.Vector3(p.x - 22, p.y + 3, p.z + 26), look: new THREE.Vector3(p.x, p.y + 2, p.z) }],
+        [40, { pos: new THREE.Vector3(LP.x - 18, LY + 3, LP.z + 24), look: new THREE.Vector3(LP.x - 4, LY + 2, LP.z) }]
+      ];
+      const c = keyCam(S, t, s5);
+      return { ...c, near: .3 };
+    }
+  };
+}
+
+// Aussenlandung auf einem Feld bei Matten: Westwind, Masten am Südrand, Baumreihe im Westen (Lee)
+function aussenlandung(E) {
+  const { THREE, ll, hAt, V3, ss, s5 } = E;
+  const LP = ll(46.6800, 7.8760), LY = hAt(LP.x, LP.z) + 1.02, GY = LY - 1.02;
+  const Wp = (u, v, h) => [LP.x + u, LY + h, LP.z - v], at = (u, v, h) => new THREE.Vector3(LP.x + u, GY + h, LP.z - v);
+  const P = track(THREE, [[0, ...Wp(520, -40, 300)], [5, ...Wp(330, 0, 275)], [10, ...Wp(120, 50, 235)], [14, ...Wp(-80, 80, 195)], [16.5, ...Wp(-150, 130, 165)], [19, ...Wp(-80, 104, 132)],
+    [25, ...Wp(170, 100, 88)], [28, ...Wp(232, 56, 62)], [30.5, ...Wp(200, 5, 42)], [33, ...Wp(112, 0, 22)], [37.5, ...Wp(30, 0, 3)], [39, ...Wp(8, 0, .3)], [40, ...Wp(0, 0, 0)], [44, ...Wp(-3, 0, 0)]]);
+  const g = E.glider({ top: '#d8452b', accent: '#f4f1e8' });
+  // Baumreihe im Westen und Hof im Südwesten: dahinter (östlich) Lee
+  const rowPts = []; { const r = lcg(3); for (let v = -40; v <= 130; v += 7 + r() * 4) rowPts.push([LP.x - 205 + (r() - .5) * 6, LP.z - v, 17 + r() * 6]); } treeRow(E, rowPts, { seed: 4 });
+  house(E, LP.x - 175, LP.z + 78, 12, 18, 6, .1); house(E, LP.x - 150, LP.z + 96, 9, 14, 7, .1, { wall: 0x9b7b56, roof: 0x5c5c5c });
+  const fl = flag(E, LP.x - 120, LP.z + 40);
+  // Masten mit Leitung am Südrand und quer im Osten
+  const m1 = []; for (let u = -520; u <= 640; u += 115) m1.push([LP.x + u, LP.z + 122]); cables(E, m1, 16, { r: .09 });
+  cables(E, [[LP.x + 330, LP.z + 122], [LP.x + 365, LP.z], [LP.x + 400, LP.z - 125], [LP.x + 435, LP.z - 250]], 14, { sag: 3 });
+  E.trees(46.680, 7.876, 1100, 900, [[LP.x, LP.z, 330], [LP.x + 380, LP.z, 60]]);
+  // Lee-Rotor hinter der Baumreihe, Grasströmung über dem Feld
+  const rot = []; for (let k = 0; k < 6; k++) { const v = -20 + k * 26, pts = []; for (let a = 0; a <= 6.6; a += .12) pts.push(LP.x - 192 + 22 + Math.cos(a) * (14 + a * 2.6), GY + 13 + Math.sin(a) * (9 + a * 1.4), LP.z - v); rot.push({ pts, kind: 2 }); } E.flow(rot);
+  { const loc = [], r = lcg(11); for (let k = 0; k < 34; k++) { const z = LP.z + (r() - .5) * 200, y = LY + r() * 18, x0 = LP.x - 160 + r() * 120, pts = []; for (let x = x0; x < x0 + 330; x += 4) pts.push(x, y + Math.sin(x * .03 + k) * 1.1, z); loc.push({ pts, kind: 5 }); } E.flow(loc); }
+  const yawW = -Math.PI / 2;
+  return {
+    labels: [
+      { txt: 'Grosses, freies Feld', at: () => at(0, 20, 12), t0: 1, t1: 5.4 },
+      { txt: 'Masten = Kabel dazwischen', at: () => at(115 * 2 - 520 + 520 - 175, -122, 22), t0: 5.4, t1: 10, cls: 'warn' },
+      { txt: 'Fahne: Wind von Westen', at: () => at(-120, -40, 11.5), t0: 11, t1: 15.4, cls: 'info' },
+      { txt: 'Gegenanflug', at: st => st.p.clone().add(new THREE.Vector3(0, 11, 0)), t0: 19.5, t1: 26 },
+      { txt: 'Endanflug gegen den Wind', at: st => st.p.clone().add(new THREE.Vector3(0, 10, 0)), t0: 30.5, t1: 36 },
+      { txt: 'Lee hinter Bäumen: nicht hier', at: () => at(-165, 40, 30), t0: 36.5, t1: 44, cls: 'warn' }
+    ],
+    at(t) {
+      let p;
+      if (t < 40) {
+        const flr = ss(37.6, 39.2, t);
+        p = fly(g, P, Math.min(t, 39.7), { bank: 2.3 });
+        g.userData.wing.rotation.x = -.04 - flr * .2;
+        g.userData.update({ brakeL: .12 + flr * .85, brakeR: .12 + flr * .85, flutter: .25, time: t, stand: ss(35.6, 36.2, t) > .5 ? 1 : 0, run: ss(38.6, 39.4, t) * .3, lean: 0 });
+      } else {
+        p = P(t); const lay = ss(40.6, 42.8, t);
+        pose(g, { p, yaw: yawW, t, lay, ground: lay > 0 ? (lx, lz) => GY - p.y + 0 * lx * lz : null, groundY: -1.02, stand: 1, run: .35 * (1 - ss(40, 41, t)), wingPitch: -ss(40, 40.8, t) * .5 * (1 - lay), brakeL: .9, brakeR: .9, pilotYaw: Math.PI * ss(41.4, 42.8, t), flutter: .2 });
+      }
+      fl.set(Math.PI / 2, .65, t);
+      return { p, cu: [{ ...ll(46.70, 7.92), base: 2400, r: 700, top: 2950, a: .8 }, { ...ll(46.66, 7.83), base: 2500, r: 600, top: 3000, a: .7 }], cloudTime: t * 4,
+        show: [0, 0, ss(35, 37, t) * .9, 0], local: ss(10, 12, t) * .5 };
+    },
+    cam(t, st) {
+      const p = st.p, F = at(-120, -40, 0);
+      const S = [
+        [0, { pos: new THREE.Vector3(p.x + 30, p.y + 10, p.z - 14), look: new THREE.Vector3(p.x - 22, p.y - 9, p.z - 5) }],
+        [5, { pos: new THREE.Vector3(p.x + 5, p.y + 18, p.z - 12), look: new THREE.Vector3(LP.x + 60, GY, LP.z + 122) }],
+        [9.6, { pos: new THREE.Vector3(p.x + 5, p.y + 18, p.z - 12), look: new THREE.Vector3(LP.x - 40, GY, LP.z + 122) }],
+        [11.4, { pos: new THREE.Vector3(F.x + 14, F.y + 5, F.z - 16), look: new THREE.Vector3(F.x, F.y + 7.5, F.z) }],
+        [15, { pos: new THREE.Vector3(F.x + 18, F.y + 3, F.z - 10), look: new THREE.Vector3(F.x - 2, F.y + 8, F.z) }],
+        [17, { pos: new THREE.Vector3(p.x + 40, p.y + 14, p.z + 70), look: p.clone() }],
+        [25, { pos: new THREE.Vector3(p.x - 50, p.y + 18, p.z + 75), look: p.clone() }],
+        [30, { pos: new THREE.Vector3(p.x + 30, p.y + 10, p.z + 55), look: new THREE.Vector3(p.x - 15, p.y - 4, p.z) }],
+        [34.5, { pos: new THREE.Vector3(p.x + 22, p.y + 4, p.z + 22), look: new THREE.Vector3(p.x - 4, p.y, p.z) }],
+        [37.6, { pos: new THREE.Vector3(p.x + 16, p.y + 3, p.z + 18), look: new THREE.Vector3(p.x - 2, p.y + 1.5, p.z) }],
+        [39.5, { pos: new THREE.Vector3(LP.x + 18, LY + 3, LP.z + 20), look: new THREE.Vector3(LP.x + 3, LY + 1.5, LP.z) }],
+        [44, { pos: new THREE.Vector3(LP.x + 40, LY + 8, LP.z + 12), look: new THREE.Vector3(LP.x - 100, GY + 6, LP.z - 20) }]
+      ];
+      return { ...keyCam(S, t, s5), near: .3 };
+    }
+  };
+}
+
+// Toplanding am Niederhorn: Wind aus Nordwest gegen die Felskante, Landung knapp hinter der Kante
+function toplanding(E) {
+  const { THREE, ll, hAt, ss, s5 } = E;
+  const O = ll(46.71252, 7.77920), ex = .90, ez = -.44, bx = .44, bz = .90;   // a entlang der Kante (ONO), b hinter die Kante (SSO, mit dem Wind)
+  const HE = hAt(O.x, O.z);
+  const wx = (a, b) => O.x + a * ex + b * bx, wz = (a, b) => O.z + a * ez + b * bz;
+  const Wv = (a, b, h) => new THREE.Vector3(wx(a, b), HE + h, wz(a, b));
+  const G = (a, b, h) => new THREE.Vector3(wx(a, b), hAt(wx(a, b), wz(a, b)) + h, wz(a, b));
+  const D = (p, a, b, h) => new THREE.Vector3(p.x + a * ex + b * bx, p.y + h, p.z + a * ez + b * bz);
+  const K = [[0, -60, -45, 40], [4, -20, -45, 42], [6.5, 5, -25, 40], [9, 20, 10, 34], [11, 20, 40, 30], [12.5, 12, 50, 28], [17, 2, 25, 28], [21, -4, -5, 30], [24, -8, -35, 34],
+    [27, -35, -50, 38], [31, -75, -48, 38], [33.5, -95, -35, 36], [36.5, -72, -15, 28], [39, -48, 4, 16], [41, -31, 18, 8], [43, -33, 19, 2.6], [44.5, -35, 16.5, 0]];
+  const LPa = -35, LPb = 16.5, GL = () => hAt(wx(LPa, LPb), wz(LPa, LPb)) + 1.02;
+  const P = track(THREE, K.map(([t, a, b, h]) => { const y = t >= 44.5 ? GL() : Math.max(HE + h, hAt(wx(a, b), wz(a, b)) + 1.02 + (t > 43 ? 0 : 2)); return [t, wx(a, b), y, wz(a, b)]; }));
+  const g = E.glider({ top: '#f2b51d', accent: '#1d4f91' });
+  const wind = [5.2 * bx, 5.2 * bz], yawUp = Math.atan2(-bx, -bz);
+  // Strömung: aus Nordwest den Hang hinauf, über die Kante, dahinter Lee-Rotor
+  const lines = [], r = lcg(21);
+  for (let a = -150; a <= 110; a += 13) for (const agl of [8, 22, 40]) { const pts = [], aa = a + (r() - .5) * 8;
+    for (let b = -300; b <= 45; b += 6) { const gh = hAt(wx(aa, b), wz(aa, b)), sq = 1 - .45 * Math.exp(-((b / 45) ** 2)); pts.push(wx(aa, b), Math.max(gh + agl * sq, gh + 3), wz(aa, b)); }
+    for (let k = 0; k < 3; k++) for (let i = 4; i < pts.length - 3; i += 3) pts[i] = (pts[i - 3] + pts[i] * 2 + pts[i + 3]) / 4;
+    lines.push({ pts, kind: 0 }); }
+  const rot = []; for (let k = 0; k < 7; k++) { const a = -110 + k * 30, pts = []; for (let q = 0; q <= 6.6; q += .12) { const b = 95 + Math.cos(q) * (12 + q * 2.4), gh = hAt(wx(a, b), wz(a, b)); pts.push(wx(a, b), gh + 14 + Math.sin(-q) * (8 + q * 1.2), wz(a, b)); } rot.push({ pts, kind: 2 }); }
+  E.flow(lines); E.flow(rot);
+  return {
+    labels: [
+      { txt: 'Landeplatz oben anschauen', at: () => G(LPa, LPb, 8), t0: .5, t1: 6 },
+      { txt: 'Aufwind vor der Kante', at: () => Wv(-40, -70, 0), t0: 1, t1: 6.5, cls: 'info' },
+      { txt: 'Zu hoch, zu weit hinten', at: st => st.p.clone().add(new THREE.Vector3(0, 11, 0)), t0: 9.4, t1: 12.6, cls: 'warn' },
+      { txt: 'Lee: Rotor hinter der Kante', at: () => G(-20, 95, 30), t0: 10, t1: 16, cls: 'warn' },
+      { txt: 'Abbruch: zurück ins Freie', at: st => st.p.clone().add(new THREE.Vector3(0, 11, 0)), t0: 13, t1: 21.5 },
+      { txt: 'Knapp hinter der Kante, gegen den Wind', at: st => st.p.clone().add(new THREE.Vector3(0, 10, 0)), t0: 37, t1: 42.5 },
+      { txt: 'Schirm sofort herunterholen', at: st => st.p.clone().add(new THREE.Vector3(0, 7, 0)), t0: 45, t1: 49 }
+    ],
+    at(t) {
+      let p;
+      if (t < 44.5) {
+        const flr = ss(42.6, 44.3, t);
+        p = fly(g, P, t, { bank: 2.2, wind });
+        if (t > 41.5) { const k = ss(41.5, 43, t), y0 = g.rotation.y; let d = yawUp - y0; d = Math.atan2(Math.sin(d), Math.cos(d)); g.rotation.set(0, y0 + d * k, 0, 'YXZ'); }
+        g.userData.wing.rotation.x = -.04 - flr * .16;
+        g.userData.update({ brakeL: .14 + flr * .7, brakeR: .14 + flr * .7, flutter: .35, time: t, stand: ss(40, 40.6, t) > .5 ? 1 : 0, lean: 0 });
+      } else {
+        p = P(t); const lay = ss(45.6, 47.6, t), gy = p.y - 1.02;
+        pose(g, { p, yaw: yawUp, t, lay, ground: lay > 0 ? (lx, lz) => { const v = g.localToWorld(new THREE.Vector3(lx, 0, lz)); return hAt(v.x, v.z) - p.y; } : null, groundY: -1.02, stand: 1, run: .25 * (1 - ss(44.5, 45.4, t)),
+          wingPitch: -ss(44.8, 45.6, t) * .45 * (1 - lay), brakeL: .95, brakeR: .95, pilotYaw: Math.PI * ss(44.8, 46.2, t), flutter: .45 * (1 - lay) });
+        void gy;
+      }
+      return { p, cu: [{ ...ll(46.74, 7.70), base: 2600, r: 700, top: 3100, a: .75 }, { ...ll(46.69, 7.83), base: 2700, r: 600, top: 3100, a: .7 }], cloudTime: t * 4, show: [.75 * (1 - ss(40, 43, t)), 0, ss(9, 10.5, t) * (1 - ss(17, 19, t)) * .9 + ss(42, 44, t) * 0, 0] };
+    },
+    cam(t, st) {
+      const p = st.p;
+      const S = [
+        [0, { pos: D(p, -30, -60, 8), look: D(p, 10, 15, -8) }],
+        [8.5, { pos: D(p, -60, -5, 14), look: D(p, 0, 12, -4) }],
+        [12.5, { pos: D(p, -55, -20, 12), look: D(p, 0, 12, -3) }],
+        [21, { pos: D(p, -35, -45, 6), look: p.clone() }],
+        [27, { pos: D(p, 40, -55, 10), look: p.clone() }],
+        [33, { pos: D(p, 30, -60, 12), look: p.clone() }],
+        [37, { pos: D(p, -30, -40, 8), look: D(p, 8, 8, -5) }],
+        [41.5, { pos: D(p, -22, -14, 4), look: D(p, 0, 3, -1) }],
+        [44.5, { pos: G(-18, 6, 4), look: G(-35, 17, 1.5) }],
+        [49, { pos: G(-14, 2, 6), look: G(-36, 19, 1.2) }]
+      ];
+      return { ...keyCam(S, t, s5), near: .3 };
+    }
+  };
+}
+
 export const MANOEUVRES = {
   start: { dur: 17, still: 6, summer: true, snow: 2900, exposure: .7, sun: { az: 150, el: 50 },
     steps: [
@@ -78,4 +264,31 @@ export const MANOEUVRES = {
       { t: 10.4, h: 'Loslaufen', p: 'Kräftig laufen und abheben. Falsch ausgedreht, Gurte verdreht? Dann abbrechen.' },
     ],
     setup: startScene(true) },
+  landevolte: { dur: 40, still: 25, summer: true, snow: 2900, exposure: .7, sun: { az: 170, el: 52 },
+    steps: [
+      { t: 0, h: 'Positionsraum', p: 'Am Rand des Landeplatzes Höhe abbauen, mit Achten statt Kreisen. Windsack und andere Piloten anschauen. (Zeitraffer)' },
+      { t: 8, h: 'Gegenanflug', p: 'Mit dem Wind am Feld entlang. Hier entscheidest du, wann du eindrehst.' },
+      { t: 17, h: 'Queranflug', p: 'Quer zum Wind. Höhe korrigieren: früher oder später eindrehen.' },
+      { t: 22, h: 'Endanflug', p: 'Gegen den Wind, gerade und mit Fahrt. Hände eher oben. Aufrichten, Beine bereit.' },
+      { t: 33.5, h: 'Abfangen', p: 'Kurz über dem Boden die Bremsen zügig ganz durchziehen, auf den Füssen landen, weiterlaufen.' },
+    ],
+    setup: landevolte },
+  aussenlandung: { dur: 44, still: 30, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Früh wählen', p: 'In guter Höhe ein grosses, ebenes, freies Feld aussuchen. Lieber gross und etwas weiter weg als klein und nah. (Zeitraffer)' },
+      { t: 5, h: 'Masten suchen', p: 'Wo Masten stehen, hängen Kabel, auch wenn du sie nicht siehst. Viele sind auf keiner Karte.' },
+      { t: 10, h: 'Wind lesen', p: 'Rauch, Fahnen, Wellen, Gras, Bäume und die Drift deines Schirms zeigen den Wind.' },
+      { t: 16, h: 'Volte fliegen', p: 'Auch ohne Tafel eine normale Volte. Endanflug gegen den Wind, gerade, mit Fahrt.' },
+      { t: 33, h: 'Nicht ins Lee', p: 'Nicht direkt hinter Bäumen oder Häusern landen: dort drehen Rotoren. Danach den Schirm ohne Schaden zusammenlegen.' },
+    ],
+    setup: aussenlandung },
+  toplanding: { dur: 49, still: 38, summer: true, snow: 2900, exposure: .7, sun: { az: 160, el: 50 },
+    steps: [
+      { t: 0, h: 'Anschauen', p: 'Vor der Kante im Aufwind fliegen und den Platz oben anschauen: Hindernisse, Leute, Schirme am Boden.' },
+      { t: 3, h: 'Anflug gegen den Wind', p: 'Mit genug Höhe und Fahrt über die Kante. Je weiter hinter der Kante, desto eher kommt Lee.' },
+      { t: 10, h: 'Abbruch, wenn es nicht passt', p: 'Zu hoch oder zu weit hinten? Rechtzeitig zurück über die Kante ins Freie und neu anfliegen.' },
+      { t: 31, h: 'Zweiter Anflug', p: 'Knapp hinter der Kante, gegen den Wind, mit Fahrt.' },
+      { t: 44, h: 'Landen und sichern', p: 'Kurz abfangen, Schirm sofort herunterholen, damit er dich nicht zurück in die Luft zieht.' },
+    ],
+    setup: toplanding },
 };

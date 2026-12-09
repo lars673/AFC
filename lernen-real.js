@@ -389,9 +389,10 @@ varying vec2 vSl; varying float vKind, vOff, vDist, vSide;
 void main(){
   float speed = vKind > 4.5 ? 4.5 : vKind > 3.5 ? 6.5 : vKind > 2.5 ? 11. : vKind > 1.5 ? 8. : 13.;
   float period = vKind > 4.5 ? 34. : vKind > 3.5 ? 110. : vKind > 2.5 ? 650. : vKind > 1.5 ? 900. : vKind > .5 ? 420. : 1600.;
+  period = min(period, max(vSl.y * .6, 40.));   // kurze Linien (Rotor, Kante): kürzere Pulse
   float ph = fract((vSl.x - uTime * speed) / period + vOff);
   float tail = smoothstep(vKind > .5 && vKind < 1.5 || vKind > 2.5 && vKind < 3.5 || vKind > 4.5 ? .7 : .45, .97, ph) * (1. - smoothstep(.975, 1., ph));
-  float eL = vKind > 4.5 ? 25. : vKind > 3.5 ? 60. : 600.; float ends = smoothstep(0., eL, vSl.x) * (1. - smoothstep(vSl.y - eL * 1.5, vSl.y, vSl.x));
+  float eL = min(vKind > 4.5 ? 25. : vKind > 3.5 ? 60. : 600., vSl.y * .2); float ends = smoothstep(0., eL, vSl.x) * (1. - smoothstep(vSl.y - eL * 1.5, vSl.y, vSl.x));
   float edge = 1. - smoothstep(.35, 1., abs(vSide));
   float show = vKind < .5 ? uShow.x : vKind < 1.5 ? uShow.y : vKind < 2.5 ? uShow.z : vKind < 3.5 ? uShow.w : uLocal;
   vec3 c = vKind > 1.5 && vKind < 2.5 ? vec3(1., .32, .45) : vKind > 3.5 ? vec3(.85, .93, 1.) : vKind > 2.5 ? vec3(1., .72, .35) : vec3(.62, .88, 1.);
