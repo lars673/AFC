@@ -102,6 +102,108 @@ function slopeLines(E, box, n, seed) {   // Hangaufwind: kurze Linien bergauf an
 
 export const SCENES = {
 
+  // Gewitter: Quellwolke über dem Brienzersee wächst zum Cumulonimbus, Landung auf der Höhematte, Böenfront
+  gewitter: {
+    dur: 27, still: 13, summer: true, snow: 2950, exposure: .7, sun: { az: 212, el: 44 }, turbidity: 2.2,
+    steps: [
+      { t: 0, h: 'Flacher Cumulus', p: 'Kleine, flache Wolken über den Hängen: gutes Thermikwetter.' },
+      { t: 4, h: 'Cumulus congestus', p: 'Die Wolke wird höher als breit, mit harten, blumenkohlartigen Rändern. Jetzt wird es kritisch.' },
+      { t: 7, h: 'Früh landen', p: 'Beim ersten Warnzeichen landen: seitlich weg von der Wolke, Ohren anlegen, ein grosses Feld wählen.' },
+      { t: 12, h: 'Cumulonimbus', p: 'Oben vereist der Turm und bildet einen Amboss. Es blitzt, regnet und hagelt. Unter der Wolke saugt es dich hinein.' },
+      { t: 17, h: 'Böenfront', p: 'Kalte Luft fällt aus der Wolke und breitet sich am Boden aus, viele Kilometer weit. Auch dort, wo der Himmel noch blau ist.' },
+      { t: 22, h: 'Nach der Landung', p: 'Schirm sofort sichern und zusammenpacken. Die Böen können ihn wegreissen.' }
+    ],
+    setup(E) {
+      const { THREE, ll, hAt, V3, ss, s5 } = E;
+      const CB = ll(46.728, 7.985), LP = ll(46.6866, 7.8606), LY = hAt(LP.x, LP.z);
+      const rnd = lcg(19);
+      // Böenfront: Kaltluft fliesst unter der Wolke strahlenförmig über den See und das Bödeli
+      const gust = [];
+      for (let k = 0; k < 90; k++) {
+        const a = Math.PI * (.62 + rnd() * .9), agl = 15 + rnd() * 70, pts = []; let r = 900 + rnd() * 600;
+        for (let i = 0; i < 400; i++) { const x = CB.x + Math.cos(a) * r, z = CB.z - Math.sin(a) * r, h = hAt(x, z); if (h > 760) break; pts.push(x, Math.max(h, 558) + agl, z); r += 40; }
+        if (pts.length > 30) gust.push({ pts, kind: 0 });
+      }
+      E.flow(gust);
+      // Einsaugen unter der Basis
+      const suck = [];
+      for (let k = 0; k < 26; k++) { const a = rnd() * 6.28, r0 = 1800 + rnd() * 1500, pts = []; for (let i = 0; i < 120; i++) { const f = i / 119, r = r0 * (1 - .75 * f), y = 1500 + f * f * 1500; pts.push(CB.x - 1800 + Math.cos(a + f * 1.2) * r, y, CB.z + 900 + Math.sin(a + f * 1.2) * r); } suck.push({ pts, kind: 2 }); }
+      E.flow(suck);
+      // Blitz: gezackte Röhre von der Basis zum Boden
+      const bolts = [[46.722, 7.968], [46.733, 7.99], [46.716, 7.995]].map(([la, lo], j) => {
+        const g = ll(la, lo), pts = []; let x = g.x, z = g.z; const r2 = lcg(5 + j);
+        for (let y = 3050; y > Math.max(558, hAt(g.x, g.z)); y -= 110) { pts.push(new THREE.Vector3(x, y, z)); x += (r2() - .5) * 160; z += (r2() - .5) * 160; }
+        const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, 9, 5), new THREE.MeshBasicMaterial({ color: 0xf2f4ff, transparent: true, opacity: 0, toneMapped: false, depthWrite: false, fog: false }));
+        m.renderOrder = 7; E.scene.add(m); return m;
+      });
+      const FL = [[12.6, 0], [13.9, 1], [14.25, 1], [15.9, 2], [17.5, 0], [18.9, 1], [20.4, 2], [21.1, 0], [23.5, 1], [25.6, 2]];
+      // Windsack auf der Höhematte
+      const sock = new THREE.Group(); sock.position.set(LP.x + 18, LY, LP.z - 25);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.06, .08, 6, 8), new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: .5 })); pole.position.y = 3; sock.add(pole);
+      const cone = new THREE.Group(); cone.position.y = 5.9; sock.add(cone);
+      for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.3 - i * .045, .3 - (i + 1) * .045, .55, 14, 1, true), new THREE.MeshStandardMaterial({ color: i % 2 ? 0xffffff : 0xe8541e, roughness: .7, side: THREE.DoubleSide })); m.rotation.x = Math.PI / 2; m.position.z = .3 + i * .55; cone.add(m); }
+      E.scene.add(sock);
+      E.trees(46.686, 7.86, 1400, 1500, [[LP.x, LP.z, 160]]);
+      const glider = E.glider({ top: '#e0a020', accent: '#2a2a2a' });
+      // Abstieg vom Harder Richtung Höhematte, seitlich weg von der Wolke
+      const A = ll(46.700, 7.875), B = ll(46.692, 7.866);
+      const GP = t => {
+        const u = Math.max(0, t - 6.5);
+        if (u < 3.5) { const k = u / 3.5; return new THREE.Vector3(A.x + (B.x - A.x) * k + Math.sin(k * 3) * 60, 1450 - 520 * k, A.z + (B.z - A.z) * k); }
+        const k = Math.min(1, (u - 3.5) / 5), e = 1 - Math.pow(1 - k, 1.4);
+        return new THREE.Vector3(B.x + (LP.x - B.x) * e, 930 + (LY + 1.2 - 930) * Math.pow(k, 1.2), B.z + (LP.z - B.z) * e);
+      };
+      const FLAT = [[46.70, 7.93, 700], [46.69, 7.80, 650], [46.66, 7.92, 750], [46.745, 8.04, 700], [46.71, 7.86, 550], [46.675, 7.99, 700]].map(([a, b, r]) => ({ ...ll(a, b), r }));
+      return {
+        labels: [
+          { txt: 'Flache Quellwolken: gutes Thermikwetter', at: () => V3(46.70, 7.93, 3500), t0: .8, t1: 4 },
+          { txt: 'Höher als breit, harte Ränder', at: st => new THREE.Vector3(CB.x, st.cbTop + 200, CB.z), t0: 4.6, t1: 7.6, cls: 'warn' },
+          { txt: 'Ohren anlegen, früh landen', at: st => st.gp.clone().add(new THREE.Vector3(0, 14, 0)), t0: 7.6, t1: 11.5 },
+          { txt: 'Amboss', at: st => new THREE.Vector3(CB.x + 5000, st.cbTop, CB.z), t0: 12.8, t1: 17 },
+          { txt: 'Regen, Hagel, Blitz', at: () => V3(46.722, 7.975, 1400), t0: 13.3, t1: 17, cls: 'warn' },
+          { txt: 'Unter der Basis saugt es', at: () => V3(46.735, 7.965, 2500), t0: 14, t1: 17, cls: 'warn' },
+          { txt: 'Böenfront: kilometerweit', at: () => V3(46.705, 7.905, 700), t0: 17.4, t1: 21.8, cls: 'warn' },
+          { txt: 'Auch unter blauem Himmel', at: () => V3(46.692, 7.835, 900), t0: 18.6, t1: 21.8, cls: 'warn' },
+          { txt: 'Schirm sofort sichern und einpacken', at: () => new THREE.Vector3(LP.x, LY + 9, LP.z), t0: 22.4, t1: 27 }
+        ],
+        at(t) {
+          const grow = ss(3.5, 7, t), cb = ss(9, 15, t);
+          const cbTop = 3700 + grow * 2600 + cb * 4800;
+          const cu = [{ ...CB, base: 2850, r: 1300 + grow * 600 + cb * 2100, top: cbTop, a: Math.min(1, .55 + grow * .6), anvil: ss(11, 16, t), rain: ss(12, 14, t), shade: 1 }];
+          FLAT.forEach((c, i) => cu.push({ x: c.x, z: c.z, base: 2900, r: c.r, top: 3500 + (i % 2) * 200, a: (1 - .7 * cb) * .9 }));
+          let fl = 0, fj = 0; for (const [ft, j] of FL) { const d = t - ft; if (d >= 0 && d < .45) { const v = Math.exp(-d * 14) + (d > .12 ? .6 * Math.exp(-(d - .12) * 18) : 0); if (v > fl) { fl = v; fj = j; } } }
+          bolts.forEach((b, j) => { b.material.opacity = j === fj ? Math.min(1, fl * 1.6) : 0; });
+          const flash = fl > .01 ? { x: bolts[fj].geometry.parameters.path.points[2].x, y: 4200, z: bolts[fj].geometry.parameters.path.points[2].z, a: fl } : null;
+          const gustA = ss(16.5, 19.5, t);
+          sock.rotation.y = Math.PI * .75 + Math.sin(t * 2.3) * .15 * gustA + (1 - gustA) * Math.sin(t * .4) * .6;
+          cone.rotation.x = (1 - Math.max(.25, gustA)) * 1.25 + Math.sin(t * 9.1) * .07 * gustA;
+          const gv = t > 6.3 && t < 25.5; glider.visible = gv;
+          const k = Math.min(1, Math.max(0, (t - 10) / 5));
+          const gp = gv ? fly(glider, GP, t, { bank: 1.6, brake: .15 + ss(.8, .97, k) * .7 }) : GP(6.5);
+          if (gv && t > 14.6) { glider.rotation.set(0, glider.rotation.y, 0, 'YXZ'); glider.userData.update({ fold: ss(22.6, 24.5, t) * .95, foldSide: 1, brakeL: .9, brakeR: .9, flutter: 1.2 * gustA, time: t }); }
+          return { gp, cbTop, cu, flash, cloudTime: t * 7, show: [gustA * (1 - ss(25, 27, t)) * .9, 0, ss(13.5, 14.5, t) * (1 - ss(16.5, 17.5, t)), 0], local: 0 };
+        },
+        cam(t, st) {
+          const g = st.gp;
+          const S = [
+            [0, { pos: V3(46.672, 7.735, 1900), look: V3(46.715, 7.95, 2700) }],
+            [4, { pos: V3(46.668, 7.745, 1800), look: V3(46.725, 7.975, 3600) }],
+            [7.5, { pos: new THREE.Vector3(g.x - 80, g.y + 18, g.z + 110), look: g.clone() }],
+            [10.5, { pos: new THREE.Vector3(g.x - 100, g.y + 30, g.z + 80), look: g.clone() }],
+            [12.5, { pos: V3(46.655, 7.70, 1500), look: V3(46.725, 7.98, 4800) }],
+            [16.5, { pos: V3(46.652, 7.69, 1600), look: V3(46.725, 7.98, 5500) }],
+            [18.5, { pos: V3(46.672, 7.825, 1250), look: V3(46.705, 7.90, 700) }],
+            [21.5, { pos: V3(46.675, 7.84, 1000), look: V3(46.692, 7.88, 650) }],
+            [23.5, { pos: new THREE.Vector3(LP.x - 30, LY + 9, LP.z + 30), look: new THREE.Vector3(LP.x + 6, LY + 3, LP.z - 8) }],
+            [27, { pos: new THREE.Vector3(LP.x - 25, LY + 6, LP.z + 25), look: new THREE.Vector3(LP.x + 1530, LY + 420, LP.z - 740) }]
+          ];
+          const c = keyCam(S, t, s5);
+          return { ...c, near: c.pos.distanceTo(g) < 500 ? .5 : 4, fov: 50 + 10 * E.win(t, 11.5, 18, 1.5) };
+        }
+      };
+    }
+  },
+
   // Thermik entsteht: Grindelwald, Sonnenhang unter First. Wärmebild, Blase löst sich an der Felskante, Basis, Tageszeit
   'thermik-entsteht': {
     dur: 28, still: 12, summer: true, snow: 2900, exposure: .68, sun: { az: 135, el: 50 },

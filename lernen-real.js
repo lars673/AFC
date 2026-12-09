@@ -134,8 +134,15 @@ const TERRAIN_COLOR = /* glsl */`
   snow *= 1. - forest*.75*(1.-smoothstep(1600.,2000.,hh));
   col = mix(col, vec3(.80,.83,.88) * (.93+.1*n3), snow);
   col = mix(col, vec3(.72,.80,.90), smoothstep(2700.,3000.,hh)*smoothstep(.75,.9,up)*.5);
-  float lake = step(hh, 566.) * smoothstep(.996,.9995,up);
+  float lake = max(1. - smoothstep(.35, .9, abs(hh - 558.)), 1. - smoothstep(.35, .9, abs(hh - 564.))) * smoothstep(.996,.9995,up);   // Thunersee 558 m, Brienzersee 564 m
   col = mix(col, vec3(.012,.04,.055), lake);
+  for (int i = 0; i < 8; i++) {   // Schatten der Quellwolken (entlang der Sonne auf den Boden projiziert)
+    if (float(i) >= uCuSN) break;
+    vec4 C = uCuS[i]; if (uCuA[i] <= 0.) continue;
+    vec2 q = P + uSunD.xz / max(uSunD.y, .15) * (C.z - hh);
+    float d = length(q - C.xy) / C.w;
+    col *= 1. - .62 * uCuA[i] * (1. - smoothstep(.45, 1., d + (tn(P / 400.) - .5) * .25));
+  }
   if (uDim.y > 0.) col *= 1. - uDim.y * smoothstep(uDim.x + 30., uDim.x - 60., hh);   // unter dem Hochnebel: kein direktes Sonnenlicht
   if (uHeat > 0.) {   // Wärmebild: sonnige Flächen, Fels und Geröll warm, Wald, Wiese im Schatten und See kühl
     float sunF = clamp(dot(nW, uSunD), 0., 1.);
@@ -228,6 +235,18 @@ float layShape(vec3 p, out float kind){
   }
   return s;
 }
+// wie tief im unteren Teil einer hohen Wolke (0..1): dort kommt weniger Himmelslicht hin
+float cuDeep(vec3 p){
+  float s = 0.;
+  for (int i = 0; i < 8; i++) {
+    if (float(i) >= uCuN) break;
+    vec4 C = uCu[i], B = uCuB[i]; float top = mix(C.z + 150., B.x, B.y);
+    if (top - C.z < 2500.) continue;
+    float d = length(p.xz - C.xy) / (C.w * 1.3);
+    s = max(s, (1. - smoothstep(.2, 1., d)) * (1. - smoothstep(C.z, C.z + (top - C.z) * .55, p.y)));
+  }
+  return s;
+}
 // Niederschlag unter Wolken mit Regen (uCuB.w)
 float rainShape(vec3 p){
   float s = 0.;
@@ -308,12 +327,13 @@ void main(){
         float isL; float s = density(p, uStepK < 1.6, isL);
         if (s > .002) {
           float sig = s * (isL > .5 ? .012 : .018);
-          float od = 0.; float ls = 90.; vec3 lp = p;
-          for (int k = 0; k < 6; k++) { if (float(k) >= uLight) break; lp += sunDir * ls; float il; od += density(lp, false, il) * ls * (il > .5 ? .012 : .018); ls *= 1.6 * (6. / uLight); }
+          float od = 0.; float ls = 100.; vec3 lp = p;
+          for (int k = 0; k < 6; k++) { if (float(k) >= uLight) break; lp += sunDir * ls; float il; od += density(lp, false, il) * ls * (il > .5 ? .012 : .018); ls *= 1.75 * (6. / uLight); }
           float Tl = exp(-od); Tl = max(Tl, .42 * exp(-od * .12));
           float powder = 1. - exp(-sig * 300.);
           float hgt = clamp((p.y - 1500.) / 5000., 0., 1.);
           vec3 amb = mix(vec3(.46,.52,.64), vec3(.74,.83,.97), hgt) * 3.4;
+          if (uCuN > 0.) { float rn = rainShape(p); amb *= 1. - .55 * clamp(rn * 2., 0., 1.); Tl *= 1. - .7 * clamp(rn * 2., 0., 1.); amb *= mix(1., .55, cuDeep(p)); }
           vec3 Ls = sunC * Tl * ph * mix(.6, 1., powder) + amb;
           Ls = mix(uFog * 1.9, Ls, exp(-pow(t * uFogD, 2.)));
           float Ts = exp(-sig * dt);
@@ -479,11 +499,11 @@ function build(el, S, W, opts) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals(); g.computeBoundingSphere(); return g;
   })();
   const tMat = new THREE.MeshStandardMaterial({ roughness: .93, metalness: 0 });
-  const tUni = { uHeat: { value: 0 }, uSunD: { value: sunDir }, uDim: { value: new THREE.Vector2() } };
+  const tUni = { uHeat: { value: 0 }, uSunD: { value: sunDir }, uDim: { value: new THREE.Vector2() }, uCuS: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uCuA: { value: new Array(8).fill(0) }, uCuSN: { value: 0 } };
   tMat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, tUni); sh.uniforms.uNorm = { value: nTex }; sh.uniforms.uSize = { value: new THREE.Vector2(WM, HM) }; sh.uniforms.uSnow = { value: S.snow ?? 1550 }; sh.uniforms.uSummer = { value: S.summer ? 1 : 0 };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow, uSummer, uHeat; uniform vec3 uSunD; uniform vec2 uDim;\n' + TERRAIN_GLSL).replace('#include <color_fragment>', TERRAIN_COLOR)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow, uSummer, uHeat; uniform vec3 uSunD; uniform vec2 uDim; uniform vec4 uCuS[8]; uniform float uCuA[8]; uniform float uCuSN;\n' + TERRAIN_GLSL).replace('#include <color_fragment>', TERRAIN_COLOR)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .55, snow*.6); roughnessFactor = mix(roughnessFactor, .07, lake);')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n{ vec3 nn = nW; nn.xz += (vec2(tn(P/7.), tn(P/7.+31.))-.5)*.10*(1.-snow); normal = normalize((viewMatrix*vec4(normalize(nn),0.)).xyz); }');
   };
@@ -523,7 +543,7 @@ function build(el, S, W, opts) {
       const M = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
       for (let k = 0; k < n * 6 && M.length < n; k++) {
         const a = rnd() * 6.283, r = Math.sqrt(rnd()) * radius, x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r, h = hAt(x, z);
-        if (h < 567 || avoid.some(v => Math.hypot(x - v[0], z - v[1]) < v[2])) continue;
+        if (Math.abs(h - 558) < 1.5 || Math.abs(h - 564) < 1.5 || avoid.some(v => Math.hypot(x - v[0], z - v[1]) < v[2])) continue;
         const g = Math.hypot(hAt(x + 10, z) - hAt(x - 10, z), hAt(x, z + 10) - hAt(x, z - 10)) / 20;
         const cl = Math.sin(x * .004) * Math.cos(z * .005) + Math.sin(x * .013 + z * .009) * .5;     // Waldstücke und Hecken
         if (g > .9 || (g < .2 && cl < .55 && rnd() > .04)) continue;
@@ -532,7 +552,7 @@ function build(el, S, W, opts) {
       const geo = new THREE.ConeGeometry(1, 1, 7); geo.translate(0, .62, 0);
       const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x1d3420, roughness: .95 }), M.length);
       M.forEach((m, i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, new THREE.Color().setHSL(.3 + rnd() * .06, .35 + rnd() * .2, .08 + rnd() * .07)); });
-      mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); return mesh;
+      mesh.castShadow = false; mesh.receiveShadow = true; scene.add(mesh); return mesh;   // Schattenkarte zu grob für Bäume (Treppenmuster)
     } };
   const sc = S.setup(E);
   cloudMat.uniforms.uWall.value = sc.wall ? 1 : 0;
@@ -606,6 +626,7 @@ function build(el, S, W, opts) {
     for (const c of cus) { if (c.rain > 0) y0 = Math.min(y0, 300); y1 = Math.max(y1, (c.top || 0) + 500); }
     cu.uY0.value = y0; cu.uY1.value = y1;
     const fl = st.flash; if (fl) cu.uFlash.value.set(fl.x, fl.y, fl.z, fl.a); else cu.uFlash.value.w = 0;
+    tUni.uCuSN.value = cus.length; cus.forEach((c, i) => { tUni.uCuS.value[i].set(c.x, c.z, c.base, c.r * (.6 + .4 * c.a) * (1 + (c.anvil || 0) * 1.2)); tUni.uCuA.value[i] = Math.min(1, c.a * 1.2) * (c.shade ?? 1); });
     tUni.uHeat.value = st.heat || 0; tUni.uDim.value.set(st.dim?.top ?? 0, st.dim?.k ?? 0);
     if (st.sun) setSun(st.sun.az, st.sun.el);
     const lens = st.lens || []; for (let i = 0; i < LENS_N; i++) { const L = lens[i]; if (L) { cu.uLens.value[i].set(L.x, L.y, L.z, 0); cu.uLensR.value[i].set(L.rx, L.ry, L.rz, L.a); } else cu.uLensR.value[i].w = 0; }
