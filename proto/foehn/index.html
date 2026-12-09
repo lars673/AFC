@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AFC Föhn-Muster</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0d1622; overflow: hidden; font-family: -apple-system, system-ui, "Segoe UI", sans-serif; }
+  #stage { position: absolute; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .lbl { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap;
+         color: #fff; font-size: 15px; font-weight: 600; letter-spacing: .01em; text-shadow: 0 1px 3px rgba(0,0,0,.55);
+         transition: opacity .5s; opacity: 0; display: flex; flex-direction: column; align-items: center; }
+  .lbl i { display: block; width: 1.5px; height: 22px; background: rgba(255,255,255,.85); margin-top: 4px; box-shadow: 0 0 3px rgba(0,0,0,.4); }
+  .lbl b { background: rgba(10,20,32,.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); padding: 5px 10px; border-radius: 999px; font-weight: 600; }
+  .lbl.warn b { background: rgba(190,40,60,.78); }
+  .lbl.flow b { background: rgba(20,90,140,.62); }
+  #cap { position: absolute; left: 16px; right: 16px; bottom: 18px; color: #fff; font-size: 17px; font-weight: 600; line-height: 1.35;
+         text-shadow: 0 1px 4px rgba(0,0,0,.6); opacity: 0; transition: opacity .6s; text-align: center; }
+  #cap small { display: block; font-weight: 500; font-size: 14px; opacity: .85; }
+  #load { position: absolute; inset: 0; display: grid; place-items: center; color: #9fb3c8; font-size: 14px; }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/three/addons/" } }</script>
+</head>
+<body>
+<div id="stage"><div id="load">Lade Gelände …</div><div id="cap"></div></div>
+<script type="module" src="/proto/foehn/foehn.js"></script>
+</body>
+</html>
