@@ -78,7 +78,7 @@ export function treeRow(E, pts, o = {}) {
     m4.compose(ps, q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6), sc); crown.push(m4.clone()); }
   const tg = new THREE.CylinderGeometry(1, 1, 1, 6); tg.translate(0, .5, 0);
   const cg = leaf ? new THREE.IcosahedronGeometry(1, 1) : (() => { const g = new THREE.ConeGeometry(1, 1, 7); g.translate(0, .5, 0); return g; })();
-  for (const [geo, M, col] of [[tg, trunk, 0x4a3a2a], [cg, crown, leaf ? 0x2f4d22 : 0x1d3420]]) {
+  for (const [geo, M, col] of [[tg, trunk, 0x4a3a2a], [cg, crown, leaf ? 0x3b6a2a : 0x1d3420]]) {
     const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: col, roughness: .95, flatShading: leaf }), M.length);
     M.forEach((m, i) => mesh.setMatrixAt(i, m)); mesh.receiveShadow = true; E.scene.add(mesh); }
 }

@@ -439,6 +439,61 @@ function siv(E) {
   };
 }
 
+// Baum- und Wasserlandung: in die Krone gegen den Wind, festhalten; Wasser: weg vom Schirm
+function baumWasser(E) {
+  const { THREE, ll, hAt, ss, s5 } = E;
+  const g = E.glider({ top: '#7a3fb0', accent: '#f2c230' }), sw = E.glider({ top: '#7a3fb0' }); sw.userData.wing.visible = false; sw.visible = false;
+  const T = ll(46.6840, 7.8680), TY = hAt(T.x, T.z);
+  const pts = [[T.x, T.z, 27], [T.x - 7, T.z + 6, 24], [T.x - 4, T.z - 8, 25], [T.x + 3, T.z + 11, 22], [T.x - 12, T.z - 2, 23]]; treeRow(E, pts, { seed: 8 });
+  const crowns = []; { const r = lcg(8); for (const [x, z, h0] of pts) { const h = h0 * (.85 + r() * .3); r(); crowns.push([x, z, hAt(x, z) + h * .62, h * .3, h * .38]); } }
+  const crownY = (x, z) => { let y = -1e9; for (const [cx, cz, cy, rx, ry] of crowns) { const d = Math.hypot(x - cx, z - cz) / rx; if (d < 1) y = Math.max(y, cy + ry * Math.sqrt(1 - d * d)); } return y; };
+  E.trees(46.684, 7.868, 1000, 700, [[T.x, T.z, 120]]);
+  const W = ll(46.6745, 7.8080), WY = 558;
+  // Teil 1: Anflug gegen Westwind in die Krone
+  const P1 = track(THREE, [[0, T.x + 150, TY + 48, T.z + 4], [3, T.x + 85, TY + 36, T.z + 2], [6, T.x + 22, TY + 21, T.z], [6.8, T.x + 12, TY + 17, T.z], [7.5, T.x + 10.5, TY + 15.5, T.z], [15, T.x + 10.5, TY + 15.5, T.z]]);
+  // Teil 2: Wasser
+  const P2 = track(THREE, [[15, W.x + 240, WY + 40, W.z + 10], [18, W.x + 110, WY + 14, W.z + 4], [20.4, W.x + 18, WY + 2.4, W.z], [21.2, W.x + 8, WY + .4, W.z], [22, W.x + 5, WY - .2, W.z], [30, W.x + 5, WY - .2, W.z]]);
+  const yawW = -Math.PI / 2;
+  return {
+    labels: [
+      { txt: 'Gegen den Wind, langsam in die Krone', at: lab(THREE, 4.5), t0: 1, t1: 6.5 },
+      { txt: 'Beine zusammen, Gesicht schützen', at: lab(THREE, 3), t0: 5.4, t1: 7.6, cls: 'warn' },
+      { txt: 'Festhalten, warten: Rega 1414 oder 112', at: lab(THREE, 3), t0: 8, t1: 14.8, cls: 'info' },
+      { txt: 'Zu wenig Höhe über dem See', at: lab(THREE, 4.5), t0: 15.5, t1: 20, cls: 'warn' },
+      { txt: 'Sofort weg vom Schirm und den Leinen', at: st => st.q.clone().add(new THREE.Vector3(0, 2.5, 0)), t0: 22.4, t1: 30, cls: 'warn' }
+    ],
+    at(t) {
+      let p, q;
+      if (t < 15) {
+        p = t < 7 ? fly(g, P1, t, { bank: 2 }) : P1(t);
+        const fl = ss(5, 6.3, t), lay = ss(6.6, 8.2, t), flip = t > 6.6;
+        pose(g, { p, yaw: flip ? -yawW : yawW, t, wingPitch: -fl * .15 * (1 - lay), brakeL: .12 + fl * .6, brakeR: .12 + fl * .6, flutter: .3 * (1 - lay), stand: t > 5.2 ? 1 : 0, sit: 0, pilotYaw: flip ? Math.PI : 0,
+          lay, ground: lay > 0 ? (lx, lz) => { const v = g.localToWorld(new THREE.Vector3(lx, 0, lz)); const c = crownY(v.x, v.z); return (c > -1e8 ? c : hAt(v.x, v.z)) - p.y - .2; } : null, groundY: -1.02, pilotRoll: Math.sin(t * 1.4) * .05 * lay });
+        q = p; sw.visible = false; g.userData.pilot.visible = true;
+      } else {
+        const tt = Math.min(t, 21.6), lay = ss(21.2, 23.5, t);
+        p = t < 21.6 ? fly(g, P2, tt, { bank: 2 }) : P2(t);
+        const fl = ss(19.6, 20.8, t);
+        pose(g, { p, yaw: yawW, t, wingPitch: (-fl * .15) * (1 - lay), brakeL: .12 + fl * .8, brakeR: .12 + fl * .8, flutter: .3 * (1 - lay), stand: t > 19.6 ? 1 : 0, lay, ground: lay > 0 ? () => WY + .05 - p.y : null, groundY: -1.02 });
+        // Pilot schwimmt seitlich weg, Schirm bleibt liegen
+        const away = ss(22.6, 29, t);
+        g.userData.pilot.visible = t < 22.4; sw.visible = t >= 22.4;
+        q = new THREE.Vector3(p.x + away * 2, WY - .2, p.z - away * 9);
+        pose(sw, { p: q, yaw: Math.PI, t, stand: 1, lean: .9, run: .5, pilotPitch: .2 });
+      }
+      return { p, q, ...SKY(ll, t) };
+    },
+    cam(t, st) {
+      const p = st.p, q = st.q || p;
+      const K = [[0, { pos: new THREE.Vector3(p.x + 18, p.y + 4, p.z + 20), look: p.clone() }], [3.8, { pos: new THREE.Vector3(p.x + 16, p.y + 3, p.z + 20), look: p.clone() }], [6, { pos: new THREE.Vector3(T.x + 30, TY + 14, T.z + 26), look: new THREE.Vector3(T.x + 4, TY + 16, T.z) }],
+        [9, { pos: new THREE.Vector3(T.x + 22, TY + 10, T.z + 16), look: new THREE.Vector3(T.x + 4, TY + 15, T.z) }], [14.95, { pos: new THREE.Vector3(T.x + 26, TY + 8, T.z + 12), look: new THREE.Vector3(T.x + 4, TY + 15, T.z) }],
+        [15, { pos: new THREE.Vector3(p.x + 25, p.y + 6, p.z + 25), look: p.clone() }], [19.5, { pos: new THREE.Vector3(p.x + 16, p.y + 3, p.z + 18), look: p.clone() }],
+        [22.4, { pos: new THREE.Vector3(W.x + 22, WY + 6, W.z + 14), look: new THREE.Vector3(W.x + 2, WY + .5, W.z - 2) }], [30, { pos: new THREE.Vector3(W.x + 24, WY + 9, W.z + 10), look: new THREE.Vector3(q.x - 3, WY, q.z + 2) }]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
 export const MANOEUVRES = {
   start: { dur: 17, still: 6, summer: true, snow: 2900, exposure: .7, sun: { az: 150, el: 50 },
     steps: [
@@ -530,4 +585,12 @@ export const MANOEUVRES = {
       { t: 20, h: 'Kein Freipass', p: 'Was du über Wasser fliegst, übst du nicht allein über Land. Fähigkeiten regelmässig auffrischen.' },
     ],
     setup: siv },
+  'baum-wasser': { dur: 30, still: 10, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Baum unvermeidlich?', p: 'Gegen den Wind und langsam in die Krone fliegen, nicht seitlich an den Stamm. Beine zusammen, Gesicht schützen.' },
+      { t: 7.5, h: 'Festhalten und warten', p: 'Sofort sicheren Halt am Stamm oder an einem dicken Ast. Nicht ungesichert hinunterklettern. Rega 1414 oder 112.' },
+      { t: 15, h: 'Wasserlandung', p: 'Früh einen Landeplatz an Land suchen. Für eine Seeüberquerung genug Höhe einplanen.' },
+      { t: 22, h: 'Weg vom Schirm', p: 'Im Wasser sofort weg vom Schirm und von den Leinen. Sie können dich unter Wasser ziehen.' },
+    ],
+    setup: baumWasser },
 };
