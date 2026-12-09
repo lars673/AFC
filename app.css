@@ -1907,3 +1907,27 @@ button.pers-chip:hover { background: color-mix(in srgb, var(--accent) 20%, trans
 @media (prefers-reduced-motion: reduce) { #v-group .grp-switch + .panel { animation: none; } }
 .sch-q legend { float: left; width: 100%; }
 .sch-q legend + * { clear: both; }
+
+/* Lernen: Schemabilder */
+.ln-fig.wide { aspect-ratio: 4 / 3; max-height: 420px; }
+.ln-fig .f-ax { stroke: var(--muted); stroke-width: 1.2; }
+.ln-fig .f-w { stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.ln-fig .f-a { stroke: var(--accent); } .ln-fig .f-go { stroke: var(--go); } .ln-fig .f-no { stroke: var(--no); } .ln-fig .f-ink { stroke: var(--ink); }
+.ln-fig .f-mu { stroke: var(--muted); stroke-width: 1.2; } .ln-fig .f-blue { stroke: #4a90d9; stroke-width: 1.6; }
+.ln-fig .f-b { fill: var(--ink); font-weight: 650; } .ln-fig .f-bno { fill: var(--no); font-weight: 650; } .ln-fig .f-bgo { fill: var(--go); font-weight: 650; }
+.ln-fig .ln-txt { font-size: 10.5px; }
+.ln-fig .f-cloud, .ln-fig .f-cl { fill: color-mix(in srgb, #fff 82%, var(--panel)); stroke: var(--muted); stroke-width: 1; stroke-opacity: .5; }
+.ln-fig .f-coneno { fill: var(--no); fill-opacity: .16; }
+.ln-fig .f-hill { fill: color-mix(in srgb, var(--go) 35%, var(--panel)); }
+.ln-fig .f-field { fill: color-mix(in srgb, var(--go) 16%, var(--panel)); stroke: var(--line); }
+.ln-fig .f-cold { fill: #4a90d9; fill-opacity: .14; }
+.ln-fig .f-area { fill: var(--accent); fill-opacity: .16; }
+.ln-fig .f-band { fill: var(--wait); fill-opacity: .14; }
+.ln-fig .f-dot { fill: var(--go); } .ln-fig .f-dot.a { fill: var(--accent); } .ln-fig .f-dot.n { fill: var(--no); }
+.ln-fig .f-num { fill: var(--panel); stroke: var(--accent); stroke-width: 2; } .ln-fig .f-num.go { stroke: var(--go); } .ln-fig .f-num.no { stroke: var(--no); }
+.ln-fig .f-numt { fill: var(--ink); font-weight: 700; font-size: 11px; }
+.ln-fig .f-jura { fill: none; stroke: color-mix(in srgb, var(--go) 60%, var(--panel)); stroke-width: 8; stroke-linecap: round; }
+.ln-fig .f-alps { fill: color-mix(in srgb, var(--muted) 35%, var(--panel)); }
+.ln-fig .f-H { fill: #4a90d9; font-weight: 800; font-size: 20px; } .ln-fig .f-T { fill: var(--no); font-weight: 800; font-size: 20px; }
+.ln-fig .f-wingp { fill: var(--accent); fill-opacity: .85; }
+.ln-legend { margin: 8px 0 0; padding-left: 22px; font-size: 14px; } .ln-legend li { margin: 2px 0; }

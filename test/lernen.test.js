@@ -34,7 +34,7 @@ test('Lernen: Reiter ersetzt Lage, Lage-Tabelle steckt aufklappbar im Entscheid'
   assert.match(app, /'learn', 'day', 'book', 'group', 'profile'\]\.includes\(t\)/);
 });
 
-test('Lernen 3D: jede Seite hat eine eigene Szene, Abläufe fest, Vorwärtsstart wie geprüft, Auslieferung', async () => {
+test('Lernen 3D: jede Szene gehört zu einer Seite, Abläufe fest, Vorwärtsstart wie geprüft, Auslieferung', async () => {
   const src = fs.readFileSync(new URL('../lernen-3d.js', import.meta.url), 'utf8') + fs.readFileSync(new URL('../lernen-3d-szenen.js', import.meta.url), 'utf8');
   const win = {};
   new Function('window', 'document', src)(win, undefined);
@@ -42,7 +42,7 @@ test('Lernen 3D: jede Seite hat eine eigene Szene, Abläufe fest, Vorwärtsstart
   assert.deepEqual([...A.scenes].sort(), [...ANIM_3D].sort(), 'Szenen und Liste in lib/lernen.js stimmen überein');
   for (const l of LESSONS) {
     const ids = l.blocks.filter(b => b.anim3d).map(b => b.anim3d);
-    assert.equal(ids.length, 1, `${l.id}: genau eine 3D-Szene`);
+    assert.ok(ids.length <= 1, `${l.id}: höchstens eine 3D-Szene`);
   }
   // Jede Szene: Schritte geordnet, alles endlich und bei gleicher Zeit gleich (deterministisch)
   const env = () => ({ glider: () => 0, wingType: o => ({ ...o }), G: A.U.G, FLOOR: A.U.FLOOR, FIELD: A.U.FIELD, CABLE: A.U.CABLE, LAKE: A.U.LAKE });
@@ -62,6 +62,7 @@ test('Lernen 3D: jede Seite hat eine eigene Szene, Abläufe fest, Vorwärtsstart
   assert.ok(at(1).theta > 80, 'Schirm liegt zu Beginn am Boden');
   assert.ok(Math.abs(at(7.5).theta) < 15, 'Schirm steht beim Entscheid über dem Piloten');
   assert.ok(!at(10).airborne && at(16).airborne, 'Abheben erst nach dem Beschleunigen');
+  for (const id of ANIM_3D) assert.ok(LESSONS.some(l => l.blocks.some(b => b.anim3d === id)), `Szene ${id} wird auf keiner Seite gezeigt`);
   const l = lessonById('start-vorwaerts');
   assert.ok(l.blocks.some(b => b.anim3d === 'start'));
   assert.ok(checkLessons([{ ...l, blocks: [...l.blocks, { anim3d: 'gibtsnicht' }] }]).some(e => /3D-Szene/.test(e)));
@@ -90,4 +91,21 @@ test('Lernen Fotos: nur freie Lizenzen mit Urheber, Dateien vorhanden (gross und
     const l = lessonById(id), iP = l.blocks.findIndex(b => b.photos), i3 = l.blocks.findIndex(b => b.anim3d);
     assert.ok(iP >= 0 && iP < i3, `${id}: Foto vor dem 3D-Schema`);
   }
+});
+
+test('Lernen Theorie: Schemabilder vorhanden und genutzt, neue Bereiche gefüllt, Theorie-Seiten ohne 3D mit echtem Foto', async () => {
+  const { FIGS } = await import('../lib/lernen.js');
+  const src = fs.readFileSync(new URL('../lernen-ui.js', import.meta.url), 'utf8');
+  const win = {};
+  new Function('window', 'matchMedia', 'localStorage', src)(win, () => ({ matches: false }), { getItem: () => null, setItem() {} });
+  assert.deepEqual([...win.AFCLearnUI.figs].sort(), [...FIGS].sort(), 'lernen-ui.js zeichnet genau die Schemabilder aus lib/lernen.js');
+  for (const f of FIGS) assert.ok(LESSONS.some(l => l.blocks.some(b => b.fig === f)), `Schemabild ${f} wird nirgends gezeigt`);
+  assert.ok(checkLessons([{ ...lessonById('polare'), id: 'x', quiz: [] , blocks: [...lessonById('polare').blocks, { fig: 'gibtsnicht' }] }]).some(e => /Schemabild/.test(e)));
+  for (const s of ['fliegen', 'mensch']) assert.ok(LESSONS.filter(l => l.sec === s && isReady(l)).length >= 3, `Bereich ${s}`);
+  for (const l of LESSONS.filter(isReady)) {
+    if (l.blocks.some(b => b.anim3d)) continue;
+    assert.ok(l.blocks.some(b => b.photos), `${l.id}: Theorie-Seite ohne echtes Foto`);
+  }
+  for (const id of ['talwind', 'talwind-beo', 'luftschichtung', 'fronten', 'wind-lesen']) assert.ok(lessonById(id).blocks.some(b => b.photos), `${id}: Foto`);
+  assert.ok(LESSONS.filter(isReady).length >= 54);
 });
