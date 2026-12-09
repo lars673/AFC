@@ -856,6 +856,204 @@ function strecke3(E) {
   };
 }
 
+// ---------- Regeln und Material ----------
+function ausweichen(E) {
+  const { THREE, ll, hAt, ss, s5 } = E;
+  const a = E.glider({ top: '#1f6fd1', accent: '#f2c230' }), b = E.glider({ top: '#d8452b', accent: '#f4f1e8' }), c = E.glider({ top: '#2f9e5a', accent: '#f4f1e8' });
+  const C = ll(46.7080, 7.7800), CY = hAt(C.x, C.z), V = ll(46.6950, 7.7900);
+  const LP = ll(46.6866, 7.8606), LY = hAt(LP.x, LP.z) + 1.02;
+  // 1 Gegenverkehr über dem Tal: beide nach rechts
+  const A1 = track(THREE, [[0, V.x - 200, 1500, V.z], [3.5, V.x - 60, 1495, V.z], [5.5, V.x + 10, 1492, V.z + 22], [7.5, V.x + 90, 1489, V.z + 4]]);
+  const B1 = track(THREE, [[0, V.x + 200, 1500, V.z], [3.5, V.x + 60, 1495, V.z], [5.5, V.x - 10, 1492, V.z - 22], [7.5, V.x - 90, 1489, V.z - 4]]);
+  // 2 Am Hang (Hang im Norden): a fliegt nach Osten (Hang links) weicht aus, b nach Westen (Hang rechts) hält Kurs
+  const z0 = C.z + 70, y2 = CY + 40;
+  const A2 = track(THREE, [[7.5, C.x - 190, y2, z0], [10, C.x - 70, y2 - 2, z0], [11.6, C.x, y2 - 4, z0 + 40], [13.5, C.x + 90, y2 - 6, z0 + 30]]);
+  const B2 = track(THREE, [[7.5, C.x + 190, y2, z0], [13.5, C.x - 100, y2 - 6, z0]]);
+  // 3 Thermik: b und c kreisen links, a fliegt tangential ein
+  const w = .3, R = 33, Tc = new THREE.Vector3(C.x, CY + 160, C.z + 40);
+  const circ = (a0, dy) => t => { const an = a0 + w * (t - 13.5); return { p: new THREE.Vector3(Tc.x + Math.cos(an) * R, Tc.y + dy + (t - 13.5) * 1.5, Tc.z - Math.sin(an) * R), yaw: an + Math.PI }; };
+  // 4 Landung: b tiefer landet zuerst, a höher dreht eine weitere Achte
+  const W = (u, v, h) => [LP.x + u, LY + h, LP.z - v];
+  const B4 = track(THREE, [[19.5, ...W(120, 60, 70)], [22, ...W(110, 2, 45)], [25.5, ...W(30, 0, 6)], [26.5, ...W(8, 0, .3)], [27, ...W(2, 0, 0)]]);
+  const A4 = track(THREE, [[19.5, ...W(60, 110, 120)], [22, ...W(160, 120, 105)], [24, ...W(200, 70, 95)], [27, ...W(140, 130, 85)]]);
+  const seg = t => t < 7.5 ? 1 : t < 13.5 ? 2 : t < 19.5 ? 3 : 4;
+  return {
+    labels: [
+      { txt: 'Beide weichen nach rechts aus', at: st => st.pa.clone().lerp(st.pb, .5).add(new THREE.Vector3(0, 10, 0)), t0: .8, t1: 7.2 },
+      { txt: 'Hang links: ausweichen', at: st => st.pa.clone().add(new THREE.Vector3(0, 4.5, 0)), t0: 8, t1: 13.2, cls: 'warn' },
+      { txt: 'Hang rechts: Kurs halten', at: st => st.pb.clone().add(new THREE.Vector3(0, 4.5, 0)), t0: 8, t1: 13.2, cls: 'info' },
+      { txt: 'Gleiche Drehrichtung wie die anderen', at: st => st.pa.clone().add(new THREE.Vector3(0, 4.5, 0)), t0: 14, t1: 19.2 },
+      { txt: 'Tiefer hat Vortritt', at: st => st.pb.clone().add(new THREE.Vector3(0, 4.5, 0)), t0: 20, t1: 26.8, cls: 'info' },
+      { txt: 'Höher wartet', at: st => st.pa.clone().add(new THREE.Vector3(0, 4.5, 0)), t0: 20.5, t1: 26.8 }
+    ],
+    at(t) {
+      const sg = seg(t); let pa, pb;
+      c.visible = sg === 3;
+      if (sg === 1) { pa = fly(a, A1, t, { bank: 2 }); pb = fly(b, B1, t, { bank: 2 }); }
+      else if (sg === 2) { pa = fly(a, A2, t, { bank: 2 }); pb = fly(b, B2, t, { bank: 2 }); }
+      else if (sg === 3) {
+        const q1 = circ(0, 0)(t), q2 = circ(Math.PI, 25)(t);
+        pose(b, { p: q1.p, yaw: q1.yaw, roll: .42, t, brakeL: .4, brakeR: .16 }); pose(c, { p: q2.p, yaw: q2.yaw, roll: .42, t: t + 1, brakeL: .4, brakeR: .16 }); pb = q1.p;
+        const A3 = t2 => { const k = t2 - 13.5; if (k < 2.2) { const q = circ(-1.2, -14)(15.7); const dir = new THREE.Vector3(Math.sin(q.yaw), 0, Math.cos(q.yaw)); return q.p.clone().add(dir.multiplyScalar(-(2.2 - k) * 10)); } return circ(-1.2, -14)(t2).p; };
+        pa = fly(a, A3, t, { bank: 2.2 });
+      } else {
+        const fl = ss(25.6, 26.6, t);
+        pb = B4(t); if (t < 26.8) fly(b, B4, Math.min(t, 26.6), { bank: 2 }); b.position.copy(pb);
+        b.userData.update({ brakeL: .12 + fl * .85, brakeR: .12 + fl * .85, time: t, stand: t > 25.4 ? 1 : 0, flutter: .25 });
+        pa = fly(a, A4, t, { bank: 2 });
+      }
+      return { pa, pb, p: pa, cu: [{ ...ll(46.74, 7.86), base: 2700, r: 650, top: 3300, a: .8 }], cloudTime: t * 4, show: [0, 0, 0, sg === 3 ? .7 : 0], local: 0 };
+    },
+    cam(t, st) {
+      const m = st.pa.clone().lerp(st.pb, .5);
+      const K = [[0, { pos: new THREE.Vector3(V.x, 1515, V.z + 130), look: new THREE.Vector3(V.x, 1495, V.z) }], [7.45, { pos: new THREE.Vector3(V.x + 15, 1505, V.z + 100), look: new THREE.Vector3(V.x, 1490, V.z) }],
+        [7.5, { pos: new THREE.Vector3(C.x, y2 + 30, z0 + 170), look: new THREE.Vector3(C.x, y2, z0) }], [13.45, { pos: new THREE.Vector3(C.x + 15, y2 + 25, z0 + 150), look: new THREE.Vector3(C.x, y2, z0) }],
+        [13.5, { pos: new THREE.Vector3(Tc.x + 60, Tc.y + 40, Tc.z + 150), look: Tc.clone().add(new THREE.Vector3(0, 10, 0)) }], [19.45, { pos: new THREE.Vector3(Tc.x + 80, Tc.y + 50, Tc.z + 140), look: Tc.clone().add(new THREE.Vector3(0, 15, 0)) }],
+        [19.5, { pos: new THREE.Vector3(LP.x + 40, LY + 40, LP.z + 230), look: new THREE.Vector3(LP.x + 110, LY + 60, LP.z - 50) }], [27, { pos: new THREE.Vector3(LP.x + 20, LY + 20, LP.z + 170), look: new THREE.Vector3(LP.x + 70, LY + 40, LP.z - 40) }]];
+      void m;
+      return { ...keyCam(K, t, s5), near: .5 };
+    }
+  };
+}
+// Lufträume (Beispiel, keine Navigationskarte): Klasse G, CTR um Meiringen, TMA, gesperrtes Gebiet
+function airVol(E, o) {
+  const { THREE } = E, g = new THREE.Group();
+  const geo = o.r ? new THREE.CylinderGeometry(o.r, o.r, o.y1 - o.y0, 64, 1, true) : new THREE.BoxGeometry(o.w, o.y1 - o.y0, o.d);
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: o.color, transparent: true, opacity: o.op ?? .16, side: THREE.DoubleSide, depthWrite: false }));
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(o.r ? new THREE.CylinderGeometry(o.r, o.r, o.y1 - o.y0, 64, 1, false) : geo, 30), new THREE.LineBasicMaterial({ color: o.color, transparent: true, opacity: .7 }));
+  g.add(m, e); g.position.set(o.x, (o.y0 + o.y1) / 2, o.z); m.renderOrder = 7; E.scene.add(g); return g;
+}
+function luftraum(E) {
+  const { THREE, ll, hAt, ss, s5 } = E;
+  const M = ll(46.7430, 8.1100), R = ll(46.6650, 7.9600), G0 = ll(46.7000, 7.9300);
+  airVol(E, { x: M.x, z: M.z, r: 4200, y0: 500, y1: 2300, color: 0x2a7bd6 });             // CTR (bis zum Boden)
+  airVol(E, { x: M.x - 2500, z: M.z + 1500, w: 16000, d: 12000, y0: 2900, y1: 4200, color: 0x7a2ad6, op: .1 });   // TMA (erst in der Höhe)
+  airVol(E, { x: R.x, z: R.z, w: 3000, d: 2400, y0: 500, y1: 3200, color: 0xe23c3c, op: .2 });  // LS-R
+  const g = E.glider({ top: '#f2c230', accent: '#1d3f7a' }); g.scale.setScalar(30);
+  const P = track(THREE, [[0, G0.x - 3000, 2100, G0.z + 1500], [6, G0.x, 2250, G0.z], [10.5, R.x + 300, 2300, R.z - 2600], [13, R.x + 2600, 2200, R.z - 1800], [17, G0.x + 3500, 2400, G0.z - 500], [25, G0.x + 6000, 2500, G0.z - 1800]]);
+  return {
+    labels: [
+      { txt: 'Klasse G: bis 600 m über Grund frei', at: () => new THREE.Vector3(G0.x - 2500, hAt(G0.x - 2500, G0.z + 2000) + 300, G0.z + 2000), t0: .5, t1: 5, cls: 'info' },
+      { txt: 'CTR: bis zum Boden', at: () => new THREE.Vector3(M.x, 2500, M.z), t0: 5.2, t1: 10.3 },
+      { txt: 'TMA: erst ab der Untergrenze', at: () => new THREE.Vector3(M.x - 6000, 4400, M.z), t0: 6, t1: 10.3 },
+      { txt: 'Gesperrt, solange aktiv: abdrehen', at: () => new THREE.Vector3(R.x, 3400, R.z), t0: 10.6, t1: 15.3, cls: 'warn' },
+      { txt: 'Abstand zu Wolken: 1500 m seitlich, 300 m vertikal', at: () => new THREE.Vector3(G0.x + 5200, 3050, G0.z - 1800), t0: 15.6, t1: 19.8, cls: 'info' },
+      { txt: 'Beispiel, keine Luftraumkarte. Vor jedem Flug: Karte und DABS', at: () => new THREE.Vector3(G0.x + 3000, 3600, G0.z - 600), t0: 20, t1: 25 }
+    ],
+    at(t) {
+      const p = fly(g, P, t, { bank: .9 });
+      return { p, cu: [{ x: G0.x + 7000, z: G0.z - 2500, base: 2900, r: 900, top: 3700, a: .9 }, { ...ll(46.62, 7.86), base: 2950, r: 800, top: 3600, a: .7 }], cloudTime: t * 8, show: [0, 0, 0, 0], local: 0 };
+    },
+    cam(t, st) {
+      const c = new THREE.Vector3((M.x + R.x + G0.x) / 3, 1200, (M.z + R.z + G0.z) / 3), a = .35 - t * .01;
+      return { pos: new THREE.Vector3(c.x + Math.sin(a) * 19000, 15000, c.z + Math.cos(a) * 19000), look: new THREE.Vector3(c.x, 1600, c.z - 1500), near: 4 };
+    }
+  };
+}
+// Gämsen als einfache Tiere: Körper, Kopf, Beine (zum Bewegen als Gruppe)
+function animals(E, pts) {
+  const { THREE, hAt } = E, mat = new THREE.MeshStandardMaterial({ color: 0x5a4330, roughness: .9 }), list = [];
+  for (const [x, z] of pts) { const g = new THREE.Group(); const body = new THREE.Mesh(new THREE.SphereGeometry(.5, 10, 8), mat); body.scale.set(.55, .55, 1.15); body.position.y = .95; g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(.2, 8, 6), mat); head.position.set(0, 1.35, .62); g.add(head);
+    for (const [lx, lz] of [[-.18, .4], [.18, .4], [-.18, -.4], [.18, -.4]]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(.05, .04, .8, 5), mat); l.position.set(lx, .4, lz); g.add(l); }
+    g.traverse(m => { m.castShadow = true; }); g.position.set(x, hAt(x, z), z); E.scene.add(g); list.push({ g, x, z }); }
+  return list;
+}
+function wildKabel(E) {
+  const { THREE, ll, hAt, ss, s5 } = E;
+  const Z = ll(46.7180, 7.8200), ZY = hAt(Z.x, Z.z);
+  const zone = airVol(E, { x: Z.x, z: Z.z, r: 380, y0: ZY - 150, y1: ZY + 260, color: 0xf08a24, op: .07 });
+  const herd = animals(E, [[Z.x - 8, Z.z + 5], [Z.x + 4, Z.z - 6], [Z.x + 12, Z.z + 9], [Z.x - 3, Z.z + 16], [Z.x + 9, Z.z - 15]]);
+  const g = E.glider({ top: '#1f6fd1', accent: '#f2c230' });
+  const P = track(THREE, [[0, Z.x - 400, ZY + 230, Z.z + 300], [4, Z.x - 160, ZY + 120, Z.z + 120], [7.5, Z.x - 30, ZY + 90, Z.z + 40], [10.5, Z.x - 160, ZY + 80, Z.z + 220]]);
+  // Kabel: Materialseilbahn über eine Schneise, Heuseil quer über den Hang, Masten am Landefeld
+  const K1 = ll(46.6990, 7.8100), K2 = ll(46.7060, 7.8160);
+  cables(E, [[K1.x, K1.z], [K2.x, K2.z]], 10, { sag: 14, r: .09, mast: 0x8a8a84 });
+  const LF = ll(46.6866, 7.8606), LY = hAt(LF.x, LF.z);
+  const m1 = []; for (let u = -300; u <= 300; u += 100) m1.push([LF.x + u, LF.z - 120]); cables(E, m1, 14);
+  const P2 = track(THREE, [[10.5, K1.x - 120, hAt(K1.x, K1.z) + 70, K1.z + 160], [16, (K1.x + K2.x) / 2 + 40, hAt((K1.x + K2.x) / 2, (K1.z + K2.z) / 2) + 50, (K1.z + K2.z) / 2 + 60]]);
+  const P3 = track(THREE, [[16, LF.x + 260, LY + 70, LF.z - 40], [21, LF.x + 120, LY + 30, LF.z + 20], [25, LF.x + 10, LY + 4, LF.z + 30]]);
+  return {
+    labels: [
+      { txt: 'Wildruhezone: verbindlich', at: () => new THREE.Vector3(Z.x, ZY + 290, Z.z), t0: .5, t1: 6, cls: 'warn' },
+      { txt: 'Tiere flüchten: sofort abdrehen', at: () => new THREE.Vector3(Z.x, ZY + 8, Z.z), t0: 6.5, t1: 10.5, cls: 'warn' },
+      { txt: 'Materialseilbahn: auf keiner Karte', at: () => new THREE.Vector3((K1.x + K2.x) / 2, (hAt(K1.x, K1.z) + hAt(K2.x, K2.z)) / 2 + 10, (K1.z + K2.z) / 2), t0: 11, t1: 16, cls: 'warn' },
+      { txt: 'Masten am Feldrand = Kabel', at: () => new THREE.Vector3(LF.x, LY + 22, LF.z - 120), t0: 16.3, t1: 25, cls: 'warn' }
+    ],
+    at(t) {
+      let p;
+      if (t < 10.5) p = fly(g, P, t, { bank: 2 }); else if (t < 16) p = fly(g, P2, t, { bank: 2 }); else p = fly(g, P3, t, { bank: 2 });
+      const run = ss(6.2, 7, t);
+      herd.forEach((h, i) => { const d = run * Math.max(0, t - 6.2) * (4 + i * .6); h.g.position.set(h.x + d * .7, hAt(h.x + d * .7, h.z - d * .7), h.z - d * .7); h.g.rotation.y = run ? 2.36 : i; h.g.position.y += run * Math.abs(Math.sin(t * 9 + i)) * .25; });
+      zone.visible = t < 11;
+      return { p, cu: [{ ...ll(46.74, 7.86), base: 2700, r: 650, top: 3300, a: .8 }], cloudTime: t * 4, show: [0, 0, 0, 0], local: 0 };
+    },
+    cam(t, st) {
+      const p = st.p;
+      const K = [[0, { pos: new THREE.Vector3(Z.x - 500, ZY + 420, Z.z + 700), look: new THREE.Vector3(Z.x, ZY + 60, Z.z) }], [5.5, { pos: new THREE.Vector3(Z.x - 22, hAt(Z.x - 22, Z.z + 28) + 9, Z.z + 28), look: new THREE.Vector3(Z.x, ZY + 1, Z.z) }],
+        [10.45, { pos: new THREE.Vector3(Z.x - 30, hAt(Z.x - 30, Z.z + 40) + 14, Z.z + 40), look: new THREE.Vector3(p.x, p.y, p.z) }],
+        [10.5, { pos: new THREE.Vector3(p.x - 20, p.y + 8, p.z + 40), look: new THREE.Vector3((K1.x + K2.x) / 2, (hAt(K1.x, K1.z) + hAt(K2.x, K2.z)) / 2, (K1.z + K2.z) / 2) }], [15.95, { pos: new THREE.Vector3(p.x - 25, p.y + 10, p.z + 45), look: new THREE.Vector3((K1.x + K2.x) / 2, (hAt(K1.x, K1.z) + hAt(K2.x, K2.z)) / 2, (K1.z + K2.z) / 2) }],
+        [16, { pos: new THREE.Vector3(LF.x + 70, LY + 18, LF.z - 20), look: new THREE.Vector3(LF.x, LY + 8, LF.z - 120) }], [25, { pos: new THREE.Vector3(LF.x + 50, LY + 12, LF.z - 40), look: new THREE.Vector3(LF.x, LY + 8, LF.z - 120) }]];
+      return { ...keyCam(K, t, s5), near: .5 };
+    }
+  };
+}
+// Schirmwahl: vier Klassen nebeneinander, gleiche Böe
+function schirmwahl(E) {
+  const { THREE, ll, ss, s5 } = E;
+  const K = [{ n: 'EN-A', span: 10.4, chord: 2.85, top: '#2f9e5a' }, { n: 'EN-B', span: 11.0, chord: 2.62, top: '#1f6fd1' }, { n: 'EN-C', span: 11.7, chord: 2.38, top: '#e8b21d' }, { n: 'EN-D', span: 12.4, chord: 2.12, top: '#d8452b' }];
+  const gl = K.map(k => E.glider({ span: k.span, chord: k.chord, top: k.top, accent: '#f4f1e8' }));
+  const p0 = ll(46.690, 7.785), Y = 1500, yaw = Math.PI / 2;
+  const base = (i, t) => new THREE.Vector3(p0.x + t * 10, Y - t * 1.2, p0.z + (i - 1.5) * 22);
+  const fold = [.5, .5, .55, .6], open = [12.2, 13, 14, 15.6], turn = [0, .08, .25, .6];
+  return {
+    labels: K.map((k, i) => ({ txt: k.n, at: st => st.ps[i].clone().add(new THREE.Vector3(0, 9.5, 0)), t0: .5, t1: 22, cls: i === 3 ? 'warn' : i === 0 ? 'info' : '' })),
+    at(t) {
+      const ps = [];
+      gl.forEach((g, i) => {
+        const f = fold[i] * ss(10, 10.4, t) * (1 - ss(open[i] - .8, open[i], t));
+        const yawOff = turn[i] * ss(10.2, 11.5, t) * (1 - ss(open[i] + .3, open[i] + 2.5, t)), shoot = decay(open[i], .15 + i * .1, t);
+        const p = base(i, t); p.x += Math.sin(yawOff) * 0; ps.push(p);
+        pose(g, { p, yaw: yaw + yawOff, roll: f * (.2 + i * .1), t: t + i, wingPitch: shoot + Math.sin(t * 2 + i) * .02, fold: f, foldSide: -1, brakeL: .12, brakeR: .12 + f * .3, flutter: .3 + f });
+      });
+      return { ps, p: ps[1], ...SKY(ll, t) };
+    },
+    cam(t, st) {
+      const c = st.ps[1].clone().lerp(st.ps[2], .5);
+      const Kc = [[0, { pos: new THREE.Vector3(c.x + 75, c.y + 6, c.z + 14), look: new THREE.Vector3(c.x, c.y + 4, c.z) }], [5.5, { pos: new THREE.Vector3(c.x + 80, c.y + 30, c.z + 8), look: new THREE.Vector3(c.x, c.y + 3, c.z) }],
+        [9.5, { pos: new THREE.Vector3(c.x + 82, c.y + 8, c.z + 12), look: new THREE.Vector3(c.x, c.y + 4, c.z) }], [16, { pos: new THREE.Vector3(c.x + 80, c.y + 10, c.z + 14), look: new THREE.Vector3(c.x, c.y + 4, c.z) }], [22, { pos: new THREE.Vector3(c.x + 85, c.y + 12, c.z - 10), look: new THREE.Vector3(c.x, c.y + 4, c.z) }]];
+      return { ...keyCam(Kc, t, s5), near: .5 };
+    }
+  };
+}
+// Gurtzeug, Retter, Schirm: Check am Startplatz
+function gurtzeugRetter(E) {
+  const { THREE, ll, hAt, ss, s5 } = E;
+  const L = ll(46.7121, 7.7795), GY = hAt(L.x, L.z) + 1.02;   // flacher Platz oben am Niederhorn
+  const g = E.glider({ top: '#1d6fd1', accent: '#f2c230' });
+  const p = new THREE.Vector3(L.x, GY, L.z), P = (x, y, z) => p.clone().add(new THREE.Vector3(x, y, z));
+  return {
+    labels: [
+      { txt: 'Beingurte und Brustgurt', at: () => P(0, -.1, .25), t0: .6, t1: 4.8 },
+      { txt: 'Sitzposition, Rückenlehne', at: () => P(0, .6, -.35), t0: 1.6, t1: 4.8, cls: 'info' },
+      { txt: 'Protektor: darf nicht zerdrückt sein', at: () => P(0, -.6, -.3), t0: 5, t1: 8.3 },
+      { txt: 'Retter-Griff erreichbar, Splint sitzt', at: () => P(.25, -.3, 0), t0: 8.6, t1: 12.3, cls: 'warn' },
+      { txt: 'Leinen und Tuch prüfen', at: () => new THREE.Vector3(L.x, hAt(L.x, L.z - 8.5) + 1.5, L.z - 8.5), t0: 12.6, t1: 16.8 },
+      { txt: 'Vor jedem Flug: der ganze Check', at: () => P(0, 2.2, 0), t0: 17.2, t1: 22, cls: 'info' }
+    ],
+    at(t) {
+      pose(g, { p, yaw: 0, t, lay: 1, ground: (lx, lz) => hAt(p.x + lx, p.z + lz) - p.y, groundY: -1.02, stand: 1, run: 0, lean: .08 + .1 * Math.sin(t * .8), brakeL: .1, brakeR: .1, flutter: 0, pilotYaw: Math.PI * ss(12, 13, t) * (1 - ss(16.5, 17.5, t)) });
+      return { p, cu: [{ ...ll(46.67, 7.86), base: 2500, r: 600, top: 3000, a: .8 }], cloudTime: t * 4, show: [0, 0, 0, 0] };
+    },
+    cam(t) {
+      const Wg = new THREE.Vector3(L.x, hAt(L.x, L.z - 8.5) + .4, L.z - 8.5);
+      const K = [[0, { pos: P(3.3, 1.1, 4.2), look: P(0, .1, 0) }], [4.8, { pos: P(-3.3, .9, -3), look: P(0, 0, -.2) }], [8.4, { pos: P(4, 1, 1.5), look: P(0, 0, 0) }],
+        [12.5, { pos: new THREE.Vector3(L.x + 6, Wg.y + 3, L.z - 3), look: Wg }], [17, { pos: P(7, 2.5, 7), look: P(0, .5, -3) }], [22, { pos: P(9, 3.5, 9), look: P(0, .5, -4) }]];
+      return { ...keyCam(K, t, s5), near: .1 };
+    }
+  };
+}
+
 export const MANOEUVRES = {
   start: { dur: 17, still: 6, summer: true, snow: 2900, exposure: .7, sun: { az: 150, el: 50 },
     steps: [
@@ -1054,4 +1252,46 @@ export const MANOEUVRES = {
       { t: 19, h: 'Mit dem Wind nach Hause', p: 'Am Nachmittag die Westseiten, der letzte Schenkel mit Rückenwind. Müde? Die Landung zählt.' },
     ],
     setup: strecke3 },
+  ausweichen: { dur: 27, still: 10, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Gegenverkehr', p: 'Zwei Schirme fliegen aufeinander zu: Beide weichen nach rechts aus. Vorher über die Schulter schauen.' },
+      { t: 7.5, h: 'Am Hang', p: 'Wer den Hang rechts hat, hält seinen Kurs. Wer den Hang links hat, weicht nach rechts aus, weg vom Hang.' },
+      { t: 13.5, h: 'In der Thermik', p: 'Wer zuerst kreist, bestimmt die Drehrichtung. Tangential einfliegen und gleich drehen wie die anderen.' },
+      { t: 19.5, h: 'Bei der Landung', p: 'Wer tiefer ist, hat Vortritt. Der Höhere wartet und fliegt seine Volte etwas weiter.' },
+    ],
+    setup: ausweichen },
+  luftraum: { dur: 25, still: 12, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Klasse G', p: 'Vom Boden bis 600 m über Grund ist der Luftraum unkontrolliert: Hier fliegst du ohne Freigabe. Im Zeitraffer, als Beispiel.' },
+      { t: 5, h: 'CTR und TMA', p: 'Eine Kontrollzone (CTR) reicht bis zum Boden. Eine TMA beginnt erst in der Höhe. Ohne Funk ist Klasse C und D für dich verboten: Unter der TMA-Untergrenze bleiben.' },
+      { t: 10.5, h: 'Gesperrte Gebiete', p: 'Ein rotes Gebiet (LS-R) ist verboten, solange es aktiv ist. Also früh abdrehen.' },
+      { t: 15.5, h: 'Sichtflugregeln', p: 'Über 300 m über Grund: 1,5 km Sicht, 1500 m seitlich und 300 m vertikal Abstand zu Wolken.' },
+      { t: 20, h: 'Vor jedem Flug', p: 'Luftraumkarte und das tägliche Bulletin DABS anschauen. Die Zeiten und Höhen ändern sich von Tag zu Tag.' },
+    ],
+    setup: luftraum },
+  'wild-kabel': { dur: 25, still: 7, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Schutzgebiete', p: 'Wildruhezonen und Schutzgebiete sind verbindlich, oft im Winter und Frühling. Du findest sie auf map.geo.admin.ch und in der AFC-Karte.' },
+      { t: 3.5, h: 'Rücksicht auf Tiere', p: 'Nicht tief über Tiere fliegen und nicht über ihnen kreisen. Werden sie unruhig oder flüchten sie: sofort abdrehen.' },
+      { t: 11, h: 'Kabel sind oft unsichtbar', p: 'Achte auf Masten, Schneisen und Seilbahnstationen. Heuseile und Materialseilbahnen fehlen oft auf jeder Karte.' },
+      { t: 16, h: 'Am Landeplatz zuerst Kabel suchen', p: 'Masten am Feldrand heissen: Dort hängen Kabel. Mit Abstand anfliegen, nur auf gemähten Wiesen landen.' },
+    ],
+    setup: wildKabel },
+  schirmwahl: { dur: 22, still: 11, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Vier Klassen', p: 'Von EN-A bis EN-D. Wichtig ist, wie viele Stunden du in den letzten zwei Jahren wirklich geflogen bist.' },
+      { t: 5.5, h: 'Schlanker heisst anspruchsvoller', p: 'Mehr Zellen und eine schlankere Form bringen Leistung. Dafür reagiert der Schirm schneller und verlangt mehr von dir.' },
+      { t: 10, h: 'Gleiche Böe, andere Reaktion', p: 'Alle vier klappen in derselben Böe ein. Der A-Schirm öffnet ruhig, der D-Schirm dreht weg und schiesst vor.' },
+      { t: 16, h: 'Ehrlich wählen', p: 'Startgewicht in der Mitte bis im oberen Teil des Bereichs. Probefliegen, wenn möglich in Thermik. Fähigkeiten kann man nicht kaufen.' },
+    ],
+    setup: schirmwahl },
+  'gurtzeug-retter': { dur: 22, still: 9, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Gurtzeug einstellen', p: 'Lass es von einer Fachperson auf dich einstellen: Sitzposition, Rückenlehne, Beingurte. Den Brustgurt nach Handbuch.' },
+      { t: 5, h: 'Protektor', p: 'Ein Airbag muss sich füllen können, ein Schaumprotektor darf nicht zerdrückt sein.' },
+      { t: 8.5, h: 'Retter', p: 'Lüften und neu packen alle 6, spätestens alle 12 Monate. Der Griff muss im Sitzen gut erreichbar sein, Retter und Gurtzeug müssen zusammenpassen.' },
+      { t: 12.5, h: 'Schirm', p: 'Nachprüfung nach Herstellerangabe: Leinen, Tuch und Trimmung. Nach Baum- oder Wasserlandung sofort prüfen lassen. Trocken und dunkel lagern.' },
+      { t: 17, h: 'Vor jedem Flug', p: 'Beingurte, Retter-Griff und Splint, Leinen und Tragegurte: jedes Mal, ohne Ausnahme.' },
+    ],
+    setup: gurtzeugRetter },
 };
