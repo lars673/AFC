@@ -404,6 +404,41 @@ function notschirm(E) {
   };
 }
 
+// Sicherheitstraining (SIV) über dem Brienzersee: Boot, Funk, Pendeln, Klapper und Abstiegshilfen
+function siv(E) {
+  const { THREE, ll, ss, s5 } = E;
+  const g = E.glider({ top: '#e0662a', accent: '#1d3f7a' });
+  const L0 = ll(LAKE.lat, LAKE.lon);
+  const wo = t => ss(6, 7, t) * (1 - ss(13.2, 14, t)), fr = t => ss(14.3, 14.6, t) * (1 - ss(15.2, 15.9, t)), ea = t => ss(16.2, 16.9, t) * (1 - ss(17.6, 18.2, t)), spi = t => ss(18.4, 19.4, t) * (1 - ss(20.4, 22, t));
+  const rate = t => wo(t) * 1.05 * Math.sin((t - 6) * Math.PI * 2 / 3.3) + spi(t) * 1.4 + .05;
+  const path = t => flight(THREE, t, { p0: new THREE.Vector3(L0.x - 260, LAKE.y + 200, L0.z + 120), yaw0: 2.0, rate, speed: t => 10.5 + wo(t) * 1.5 * Math.cos((t - 6) * Math.PI * 4 / 3.3) - fr(t) * 4 + spi(t) * 5, sink: t => 1.3 + wo(t) * .8 + fr(t) * 2.5 + ea(t) * 2 + spi(t) * 6 });
+  const pb = path(0).p, bt = boat(E, pb.x + Math.sin(2) * 330 + Math.cos(2) * 40, pb.z + Math.cos(2) * 330 - Math.sin(2) * 40, LAKE.y, 2.4);
+  return {
+    labels: [
+      { txt: 'Rettungsboot, Sicherheitstrainer am Funk', at: () => new THREE.Vector3(bt.position.x, LAKE.y + 5, bt.position.z), t0: .4, t1: 3.4, cls: 'info' },
+      { txt: 'Pendeln kennenlernen', at: lab(THREE, 4.5), t0: 6.5, t1: 13.5 },
+      { txt: 'Frontklapper', at: lab(THREE, 4.5), t0: 14.3, t1: 15.9, cls: 'warn' },
+      { txt: 'Ohren', at: lab(THREE, 4.5), t0: 16.3, t1: 18 },
+      { txt: 'Steilspirale', at: lab(THREE, 4.5), t0: 18.6, t1: 20.6 },
+      { txt: 'Über Land nicht allein üben', at: lab(THREE, 4.5), t0: 21.5, t1: 26, cls: 'warn' }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), r = rate(t), w = wo(t), f = fr(t), e = ea(t);
+      const swing = w * .3 * Math.cos((t - 6) * Math.PI * 4 / 3.3);
+      const shoot = Math.sin(Math.max(0, t - 15.6) * 2.4) * Math.exp(-Math.max(0, t - 15.6) * .9) * .4 * ss(15.4, 15.8, t);
+      pose(g, { p, yaw, roll: Math.max(-1, Math.min(1.1, r * .62)), t, wingPitch: swing - f * .12 + shoot + Math.sin(t * 2) * .02, front: f, ears: e, brakeL: .12 + Math.max(0, r) * .4, brakeR: .12 + Math.max(0, -r) * .4, flutter: .3 + f + e * .4, pilotRoll: r * .15 });
+      return { p, ...SKY(ll, t) };
+    },
+    cam(t, st) {
+      const p = st.p, yaw = path(t).yaw, B = bt.position;
+      const K = [[0, { ...chase(THREE, p, yaw, 3, 12, 20, 0), look: p.clone().add(B.clone().sub(p).normalize().multiplyScalar(40)) }], [3.4, { ...chase(THREE, p, yaw, 6, 11, 18, 0), look: p.clone().add(B.clone().sub(p).normalize().multiplyScalar(30)) }],
+        [5.5, chase(THREE, p, yaw, -18, 4, -10, 3)], [10, chase(THREE, p, yaw, -20, 2, 4, 3)], [14, chase(THREE, p, yaw, -12, 3, -12, 3)], [18.2, chase(THREE, p, yaw, -14, 4, 10, 3)],
+        [21.5, chase(THREE, p, yaw, -14, 12, 22, -10)], [26, chase(THREE, p, yaw, -15, 4, -8, 3)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
 export const MANOEUVRES = {
   start: { dur: 17, still: 6, summer: true, snow: 2900, exposure: .7, sun: { az: 150, el: 50 },
     steps: [
@@ -487,4 +522,12 @@ export const MANOEUVRES = {
       { t: 15, h: 'Landen', p: 'Aufrecht hängen, Füsse und Beine zusammen, Knie leicht gebeugt. Nie stehend landen, immer abrollen.' },
     ],
     setup: notschirm },
+  siv: { dur: 26, still: 9, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Über dem See', p: 'Ein Sicherheitstrainer SHV führt dich am Funk, das Rettungsboot ist bereit, du trägst eine Schwimmweste.' },
+      { t: 6, h: 'Pendeln kennenlernen', p: 'Hohe Wingover und starkes Vorschiessen: du lernst, wie dein Schirm um Längs- und Querachse pendelt.' },
+      { t: 14, h: 'Klapper und Abstiegshilfen', p: 'Front- und Seitenklapper, Ohren, B-Stall, Steilspirale: vom Einfachen zum Schwierigen.' },
+      { t: 20, h: 'Kein Freipass', p: 'Was du über Wasser fliegst, übst du nicht allein über Land. Fähigkeiten regelmässig auffrischen.' },
+    ],
+    setup: siv },
 };
