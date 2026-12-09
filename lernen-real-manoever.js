@@ -286,6 +286,48 @@ function klapper(E) {
   };
 }
 
+// Sackflug, Trudeln, Full Stall über dem Brienzersee (Sicherheitstraining mit Boot)
+const LAKE = { lat: 46.7215, lon: 7.9490, y: 564 };
+function stall(E) {
+  const { THREE, ll, ss, s5 } = E;
+  const g = E.glider({ top: '#c23b6a', accent: '#f4f1e8' });
+  const L0 = ll(LAKE.lat, LAKE.lon), Y0 = LAKE.y + 950;
+  const bt = boat(E, L0.x + 60, L0.z + 40, LAKE.y, 2.0);
+  const S = t => {
+    const d = ss(3.4, 5, t) * (1 - ss(8.6, 9.4, t)), sp = ss(11.8, 13, t) * (1 - ss(14.6, 15.4, t)), fs = ss(19.6, 20.6, t) * (1 - ss(24.8, 25.8, t));
+    return { d, sp, fs };
+  };
+  const path = t => flight(THREE, t, { p0: new THREE.Vector3(L0.x - 120, Y0, L0.z + 60), yaw0: 2.0,
+    rate: t => -S(t).sp * 2.6 - ss(15.4, 16.2, t) * (1 - ss(16.2, 17.4, t)) * .5, speed: t => { const q = S(t); return 10 * (1 - q.d * .85) * (1 - q.fs) * (1 - q.sp * .7); }, sink: t => { const q = S(t); return 1.2 + q.d * 3.4 + q.sp * 5 + q.fs * 7; } });
+  return {
+    labels: [
+      { txt: 'Über dem See: Boot und Funk bereit', at: lab(THREE, 4.5), t0: .4, t1: 3, cls: 'info' },
+      { txt: 'Sackflug: leise, sinkt senkrecht', at: lab(THREE, 4.5), t0: 4.6, t1: 8.4, cls: 'warn' },
+      { txt: 'Hände ganz hoch', at: lab(THREE, 4.5), t0: 8.5, t1: 10.6 },
+      { txt: 'Trudeln: sofort freigeben', at: lab(THREE, 4.5), t0: 12.2, t1: 15.6, cls: 'warn' },
+      { txt: 'Full Stall: Kappe fällt zurück', at: lab(THREE, 4.5), t0: 20.2, t1: 24.6, cls: 'warn' },
+      { txt: 'Vorschiessen dosiert abfangen', at: lab(THREE, 4.5), t0: 26, t1: 29.5 }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), q = S(t);
+      const shoot = (a, k) => Math.sin(Math.max(0, t - a) * 2.3) * Math.exp(-Math.max(0, t - a) * .9) * k * ss(a - .2, a + .2, t);
+      const wp = -q.d * .28 - q.fs * .35 + shoot(9, .45) + shoot(15.2, .3) + shoot(25.6, .6) + Math.sin(t * 2) * .02;
+      const hands = .12 + ss(3, 4.2, t) * (1 - ss(8.4, 8.8, t)) * .45 + ss(19, 20, t) * (1 - ss(24.6, 25.4, t)) * .88;
+      const catchB = ss(26, 26.3, t) * (1 - ss(27, 27.6, t)) * .4 + ss(9.5, 9.7, t) * (1 - ss(10.2, 10.6, t)) * .3;
+      const bR = hands + catchB + ss(11.4, 12, t) * (1 - ss(14.4, 14.7, t)) * .85, bL = hands + catchB;
+      pose(g, { p, yaw, cy: q.sp ? 3.5 * q.sp : 0, roll: -q.sp * .25 + Math.sin(t * 1.3) * .03, t, wingPitch: wp, stall: q.fs * .95 + q.sp * .25, brakeL: Math.min(1, bL), brakeR: Math.min(1, bR), flutter: .3 + q.d * .9 + q.fs * 1.2, pilotPitch: q.fs * .25 });
+      return { p, ...SKY(ll, t) };
+    },
+    cam(t, st) {
+      const p = st.p, yaw = path(t).yaw;
+      const K = [[0, chase(THREE, p, yaw, -24, 6, 6, 0)], [3, chase(THREE, p, yaw, -14, 3, -12, 3)], [8.6, chase(THREE, p, yaw, -16, 2, -2, 3)],
+        [11.4, chase(THREE, p, yaw, -12, 10, -10, 2)], [16, { pos: new THREE.Vector3(p.x + 14, p.y + 9, p.z + 12), look: new THREE.Vector3(p.x, p.y + 2, p.z) }], [19, chase(THREE, p, yaw, -15, 3, -6, 2)],
+        [25, chase(THREE, p, yaw, -16, 2, 2, 3)], [30, chase(THREE, p, yaw, -13, 4, -10, 3)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
 export const MANOEUVRES = {
   start: { dur: 17, still: 6, summer: true, snow: 2900, exposure: .7, sun: { az: 150, el: 50 },
     steps: [
@@ -342,4 +384,13 @@ export const MANOEUVRES = {
       { t: 16.5, h: 'Frontklapper', p: 'Die Vorderkante klappt unter. Der Schirm öffnet meist von selbst und schiesst vor: kurz und symmetrisch anbremsen.' },
     ],
     setup: klapper },
+  stall: { dur: 30, still: 21, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Nur im Sicherheitstraining', p: 'Über Wasser, mit Fluglehrer am Funk und Rettungsboot. Hier lernst du die Anzeichen zu erkennen.' },
+      { t: 3, h: 'Sackflug', p: 'Schirm offen, fliegt kaum vorwärts, sinkt senkrecht. Es wird leise. Hände ganz hoch, nie in Bodennähe anbremsen.' },
+      { t: 11, h: 'Trudeln', p: 'Eine Seite zu stark gebremst: Sie reisst ab und fliegt rückwärts, der Schirm dreht schnell. Sofort freigeben.' },
+      { t: 19, h: 'Full Stall', p: 'Beide Bremsen ganz gezogen: die Kappe fällt hinter dich. Das Ausleiten ist anspruchsvoll und wird nur im Kurs geübt.' },
+      { t: 26, h: 'Vorschiessen abfangen', p: 'Nach jedem Abriss schiesst der Schirm vor: dosiert abfangen. Klappt nichts mehr und die Höhe wird knapp: Notschirm.' },
+    ],
+    setup: stall },
 };
