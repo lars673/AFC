@@ -494,6 +494,179 @@ function baumWasser(E) {
   };
 }
 
+// ---------- Acro über dem Brienzersee (kleiner Acro-Schirm, Boot) ----------
+const COURSE = 'Nur im Kurs über Wasser, mit Fluglehrer am Funk, Rettungsboot und Schwimmweste.';
+function acroBase(E, color, o = {}) {
+  const { THREE, ll } = E, L0 = ll(LAKE.lat + (o.dLat || 0), LAKE.lon + (o.dLon || 0));
+  const g = E.glider({ top: color, accent: o.accent || '#f4f1e8', span: 9.2, chord: 2.45 });
+  const p0 = new THREE.Vector3(L0.x, LAKE.y + (o.h || 900), L0.z);
+  const bt = boat(E, L0.x + 90, L0.z + 160, LAKE.y, 1.2);
+  return { g, p0, bt };
+}
+const decay = (a, k, t) => Math.sin(Math.max(0, t - a) * 2.4) * Math.exp(-Math.max(0, t - a) * .9) * k * (t > a - .2 ? 1 : 0);
+
+function wingover(E) {
+  const { THREE, ll, ss, s5 } = E, { g, p0 } = acroBase(E, '#e23c3c');
+  const A = t => .35 + .45 * ss(6, 11, t) + .35 * ss(10, 12, t) - 1.1 * ss(18, 25, t) + .05;
+  const ph = t => (t * Math.PI * 2) / 3.4;
+  const rate = t => Math.max(0, A(t)) * Math.sin(ph(t));
+  const path = t => flight(THREE, t, { p0, yaw0: 2.0, rate, speed: t => 10.5 + A(t) * 2.5 * Math.cos(2 * ph(t)), sink: t => 1.6 - A(t) * 2.8 * Math.cos(2 * ph(t) + .6) });
+  return {
+    labels: [
+      { txt: 'Pendeln, Rhythmus spüren', at: lab(THREE, 4.2), t0: .5, t1: 5.5 },
+      { txt: 'Jede Seite etwas stärker', at: lab(THREE, 4.2), t0: 6.5, t1: 10.5 },
+      { txt: 'Oben: äusseren Flügel stützen', at: lab(THREE, 4.2), t0: 11.5, t1: 17.5, cls: 'warn' },
+      { txt: 'Langsam auspendeln', at: lab(THREE, 4.2), t0: 18.5, t1: 25 }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), r = rate(t), a = Math.max(0, A(t)), c = Math.cos(ph(t));
+      const roll = Math.max(-1.35, Math.min(1.35, r * 1.25)), top = Math.abs(Math.sin(ph(t))) > .85 ? 1 : 0;
+      pose(g, { p, yaw, roll, cy: 2, t, wingPitch: a * .18 * Math.cos(2 * ph(t)), brakeL: .12 + Math.max(0, r) * .35 + (r < -.6 ? .25 * top : 0), brakeR: .12 + Math.max(0, -r) * .35 + (r > .6 ? .25 * top : 0), flutter: .3, pilotRoll: r * .5 });
+      void c;
+      return { p, ...SKY(ll, t) };
+    },
+    cam(t, st) {
+      const p = st.p, yaw = path(t).yaw * .0 + 2.0 + (path(t).yaw - 2.0) * .35;
+      const K = [[0, chase(THREE, p, yaw, -14, 3, 14, 3)], [6, chase(THREE, p, yaw, -18, 2, 16, 3)], [11, chase(THREE, p, yaw, -4, 4, 22, 3)], [18, chase(THREE, p, yaw, -16, 3, -12, 3)], [26, chase(THREE, p, yaw, -14, 4, -14, 3)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
+function fullstall(E) {
+  const { THREE, ll, ss, s5 } = E, { g, p0 } = acroBase(E, '#1f8f8f', { dLon: .01 });
+  const st = t => ss(3.4, 5, t) * (1 - ss(14, 15, t));
+  const path = t => flight(THREE, t, { p0, yaw0: 2.0, rate: () => 0, speed: t => 10 * (1 - st(t)) - st(t) * 1.2, sink: t => 1.3 + st(t) * 6 });
+  return {
+    labels: [
+      { txt: 'Beide Bremsen ganz durch, halten', at: lab(THREE, 4.2), t0: 3.2, t1: 7.3 },
+      { txt: 'Kappe fliegt rückwärts über dir', at: lab(THREE, 4.2), t0: 7.6, t1: 13.8 },
+      { txt: 'Symmetrisch freigeben', at: lab(THREE, 4.2), t0: 14, t1: 15.4 },
+      { txt: 'Vorschiessen abfangen', at: lab(THREE, 4.2), t0: 15.5, t1: 19, cls: 'warn' }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), s0 = st(t);
+      const back = -ss(3.4, 4.6, t) * (1 - ss(4.6, 7, t) * .7) * .9 - s0 * .15;
+      const wp = back + decay(14.9, .65, t) + Math.sin(t * 1.9) * .02 + Math.sin(t * 3.1) * .04 * s0;
+      const brake = .12 + ss(3, 3.6, t) * (1 - ss(14, 14.8, t)) * .88 + ss(15.6, 15.9, t) * (1 - ss(16.5, 17.2, t)) * .45;
+      pose(g, { p, yaw, cy: 1, t, wingPitch: wp, stall: s0 * .95, brakeL: brake, brakeR: brake, flutter: .3 + s0, pilotPitch: s0 * .2 });
+      return { p, ...SKY(ll, t) };
+    },
+    cam(t, st0) {
+      const p = st0.p, yaw = 2.0;
+      const K = [[0, chase(THREE, p, yaw, -14, 3, -10, 3)], [3, chase(THREE, p, yaw, -16, 2, -2, 3)], [8, chase(THREE, p, yaw, -13, 1, 9, 3)], [14, chase(THREE, p, yaw, -17, 2, 0, 3)], [20, chase(THREE, p, yaw, -14, 3, -12, 3)], [26, chase(THREE, p, yaw, -12, 4, -14, 3)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
+function heli(E) {
+  const { THREE, ll, ss, s5 } = E, { g, p0 } = acroBase(E, '#f2a516', { dLon: -.01, accent: '#1d3f7a' });
+  const st = t => ss(1.2, 2.8, t) * (1 - ss(17.2, 18.2, t)), sp = t => ss(5, 8.5, t) * (1 - ss(17, 18, t));
+  const rate = t => sp(t) * 1.7;
+  const path = t => flight(THREE, t, { p0, yaw0: 2.0, rate, speed: t => 10 * (1 - st(t)) - st(t) * (1 - sp(t)) * 1.2 + sp(t) * .3, sink: t => 1.3 + st(t) * (6 - sp(t) * 2.2) });
+  return {
+    labels: [
+      { txt: 'Full Stall, ruhig rückwärts', at: lab(THREE, 4.2), t0: 1.5, t1: 4.8 },
+      { txt: 'Einseitig etwas mehr Bremse', at: lab(THREE, 4.2), t0: 5.2, t1: 8.8 },
+      { txt: 'Flache Drehung fein halten', at: lab(THREE, 4.2), t0: 9.2, t1: 16.6 },
+      { txt: 'Freigeben, Vorschiessen abfangen', at: lab(THREE, 4.2), t0: 17.2, t1: 21, cls: 'warn' }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), s0 = st(t), q = sp(t);
+      const wp = -ss(1.2, 2.4, t) * (1 - ss(2.4, 4.5, t) * .7) * .8 - s0 * .12 + q * .12 + decay(18, .6, t);
+      const br = .12 + s0 * .8 + ss(18.6, 18.9, t) * (1 - ss(19.5, 20, t)) * .45;
+      pose(g, { p, yaw, cy: 3.2 * q, t, wingPitch: wp, stall: s0 * (.9 - q * .45), brakeL: Math.min(1, br + q * .12), brakeR: br - q * .2, flutter: .3 + s0 * .6, pilotPitch: s0 * .12, pilotRoll: -q * .12 });
+      return { p, ...SKY(ll, t) };
+    },
+    cam(t, st0) {
+      const p = st0.p;
+      const K = [[0, chase(THREE, p, 2.0, -14, 3, -10, 3)], [4.5, { pos: new THREE.Vector3(p.x + 13, p.y + 6, p.z + 10), look: new THREE.Vector3(p.x, p.y + 3, p.z) }], [12, { pos: new THREE.Vector3(p.x - 9, p.y + 13, p.z + 9), look: new THREE.Vector3(p.x, p.y + 2.5, p.z) }],
+        [17, { pos: new THREE.Vector3(p.x + 14, p.y + 4, p.z + 8), look: new THREE.Vector3(p.x, p.y + 3, p.z) }], [24, chase(THREE, p, path(t).yaw, -14, 3, -12, 3)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
+function sat(E) {
+  const { THREE, ll, ss, s5 } = E, { g, p0 } = acroBase(E, '#7a2ad6', { dLat: .004 });
+  const spi = t => ss(.5, 4, t) * (1 - ss(16.5, 20, t)), sa = t => ss(6, 9, t) * (1 - ss(16.5, 18.5, t));
+  const rate = t => spi(t) * (1.5 + sa(t) * 1.4);
+  const path = t => flight(THREE, t, { p0, yaw0: 2.0, rate, speed: t => 10 + spi(t) * 6 - sa(t) * 14, sink: t => 1.3 + spi(t) * 6 + sa(t) * 1 });
+  return {
+    labels: [
+      { txt: 'Saubere Spirale', at: lab(THREE, 4.2), t0: 1, t1: 5.8 },
+      { txt: 'Drehachse wandert zwischen dich und die Kappe', at: lab(THREE, 4.2), t0: 6.2, t1: 9 },
+      { txt: 'Ein Flügel vorwärts, einer rückwärts', at: lab(THREE, 4.2), t0: 9.4, t1: 16, cls: 'warn' },
+      { txt: 'Kontrolliert ausleiten', at: lab(THREE, 4.2), t0: 16.7, t1: 21 }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), r = rate(t), a = sa(t);
+      pose(g, { p, yaw: yaw + a * .9, cy: 3.4 * a, roll: Math.min(1.1, r * .45) * (1 - a * .45) + a * .2, t, wingPitch: decay(18.4, .4, t) + a * .05, wingRoll: a * .25, brakeL: .12 + Math.min(1, r) * .3 + a * .3, brakeR: .12, flutter: .4 + a * .4, pilotRoll: -Math.min(.5, r * .2) - a * .55 });
+      return { p, ...SKY(ll, t) };
+    },
+    cam(t, st0) {
+      const p = st0.p, yaw = path(t).yaw;
+      const K = [[0, chase(THREE, p, yaw, -12, 3, -12, 3)], [5, chase(THREE, p, yaw, 10, 3, -12, 3)], [9, { pos: new THREE.Vector3(p.x + 19, p.y + 13, p.z + 17), look: new THREE.Vector3(p.x, p.y + 2.5, p.z) }],
+        [16.5, { pos: new THREE.Vector3(p.x + 14, p.y + 6, p.z + 9), look: new THREE.Vector3(p.x, p.y + 3, p.z) }], [22, chase(THREE, p, yaw, -13, 3, -12, 3)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
+function asySpirale(E) {
+  const { THREE, ll, ss, s5 } = E, { g, p0 } = acroBase(E, '#e8541e', { dLat: -.004 });
+  const k = t => ss(.5, 5, t) * (1 - ss(14.5, 18.5, t));
+  const rate = t => k(t) * 2.5;
+  const path = t => flight(THREE, t, { p0, yaw0: 2.0, rate, speed: t => 10 + k(t) * 8, sink: t => 1.3 + k(t) * 10 });
+  return {
+    labels: [
+      { txt: 'Schirm pendelt weit über dich hinaus', at: lab(THREE, 4.2), t0: 2, t1: 5.8 },
+      { txt: 'Sehr hohe Fliehkraft, Schwindel', at: lab(THREE, 4.2), t0: 6.3, t1: 13.5, cls: 'warn' },
+      { txt: 'Acro-Material, zwei Retter, viel Höhe', at: lab(THREE, 4.2), t0: 14.3, t1: 19.5, cls: 'info' }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), q = k(t), sw = Math.sin(t * Math.PI * 2 / 2.5);
+      const roll = q * (1.05 + .55 * Math.max(0, sw));
+      pose(g, { p, yaw, cy: 2.5 * q, roll, t, wingPitch: q * .15 * sw, brakeL: .12 + q * .45, brakeR: .12 + q * .1 * Math.max(0, -sw), flutter: .4, pilotRoll: -q * (.45 + .4 * Math.max(0, sw)) });
+      return { p, ...SKY(ll, t) };
+    },
+    cam(t, st0) {
+      const p = st0.p, yaw = path(t).yaw;
+      const K = [[0, chase(THREE, p, yaw, -12, 3, -12, 3)], [5, chase(THREE, p, yaw, 13, 2, -10, 3)], [12, chase(THREE, p, yaw, 9, 10, -8, 2)], [16, chase(THREE, p, yaw, 14, 3, -8, 3)], [20, chase(THREE, p, yaw, -12, 3, -13, 3)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
+function tumbling(E) {
+  const { THREE, ll, ss, s5 } = E, { g, p0 } = acroBase(E, '#232a36', { dLon: .015, accent: '#f2c230' });
+  const k = t => ss(.5, 4, t) * (1 - ss(5, 6, t)), tu = t => ss(5, 5.6, t) * (1 - ss(11, 11.8, t));
+  // Überschläge: Winkel über die Zeit (rund 1.6 s pro Umdrehung), danach weich auslaufen
+  const ang = t => { const a = Math.max(0, Math.min(t, 11.4) - 5.2); return a * Math.PI * 2 / 1.6 * (1 - Math.max(0, Math.min(t, 11.4) - 10.6) / 1.6); };
+  const rate = t => k(t) * 2.3;
+  const path = t => flight(THREE, t, { p0, yaw0: 2.0, rate, speed: t => 10 + k(t) * 7 - tu(t) * 9, sink: t => 1.3 + k(t) * 8 + tu(t) * 7 });
+  return {
+    labels: [
+      { txt: 'Nur für Profis', at: lab(THREE, 4.2), t0: .5, t1: 4.8, cls: 'warn' },
+      { txt: 'Schirm dreht ganz über dich hinweg', at: lab(THREE, 4.2), t0: 5.4, t1: 11.5 },
+      { txt: 'In die Leinen fallen: nur noch Notschirm', at: lab(THREE, 4.2), t0: 12, t1: 15.8, cls: 'warn' },
+      { txt: 'Trickmap Stufe für Stufe, über Jahre', at: lab(THREE, 4.2), t0: 16, t1: 19.8, cls: 'info' }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), q = k(t), u = tu(t), a = ang(t);
+      const pitchA = u > 0 ? a : 0;
+      pose(g, { p, yaw, cy: 3.8 * u, roll: Math.min(1.2, rate(t) * .5) * (1 - u), pitch: pitchA, t, wingPitch: decay(11.6, .4, t), brakeL: .12 + q * .4 + u * .2 * (1 + Math.sin(a)), brakeR: .12 + u * .2 * (1 + Math.sin(a)), flutter: .4 + u * .8, pilotRoll: -q * .4, pilotPitch: u * .3 * Math.sin(a) });
+      return { p, ...SKY(ll, t) };
+    },
+    cam(t, st0) {
+      const p = st0.p, yaw = path(t).yaw;
+      const K = [[0, chase(THREE, p, yaw, -12, 3, -12, 3)], [4.8, chase(THREE, p, yaw, -20, 2, 0, 3)], [11.5, chase(THREE, p, yaw, -20, 3, 2, 3)], [20, chase(THREE, p, yaw, -13, 3, -12, 3)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
 export const MANOEUVRES = {
   start: { dur: 17, still: 6, summer: true, snow: 2900, exposure: .7, sun: { az: 150, el: 50 },
     steps: [
@@ -593,4 +766,52 @@ export const MANOEUVRES = {
       { t: 22, h: 'Weg vom Schirm', p: 'Im Wasser sofort weg vom Schirm und von den Leinen. Sie können dich unter Wasser ziehen.' },
     ],
     setup: baumWasser },
+  wingover: { dur: 26, still: 14, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Pendeln', p: 'Mit Gewicht und Bremse leicht hin und her pendeln, den Rhythmus spüren. Hohe Wingover nur im Sicherheitstraining.' },
+      { t: 6, h: 'Steigern', p: 'Jede Seite etwas stärker, immer im Takt des Schirms.' },
+      { t: 11, h: 'Äusseren Flügel stützen', p: 'Oben im Pendel den äusseren Flügel mit der äusseren Bremse stützen, sonst entlastet er und klappt gross ein.' },
+      { t: 18, h: 'Auspendeln', p: 'Langsam kleiner werden lassen, nicht abrupt stoppen. Nie in Geländenähe üben.' },
+    ],
+    setup: wingover },
+  fullstall: { dur: 26, still: 9, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Nur im Kurs', p: COURSE },
+      { t: 3, h: 'Einleiten', p: 'Beide Bremsen zügig und symmetrisch ganz durchziehen und halten. Die Kappe fällt hinter dich.' },
+      { t: 7.5, h: 'Stabilisieren', p: 'Ruhig sitzen, Bremsen ruhig halten, bis die Kappe über dir rückwärts fliegt.' },
+      { t: 14, h: 'Ausleiten', p: 'Symmetrisch und kontrolliert freigeben, wenn die Kappe über dir ist.' },
+      { t: 15.5, h: 'Vorschiessen abfangen', p: 'Der Schirm schiesst vor: mit der richtigen Bremsmenge abfangen, nicht zu früh, nicht zu spät.' },
+    ],
+    setup: fullstall },
+  heli: { dur: 24, still: 12, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Grundlage', p: 'Full Stall und ruhiges Rückwärtsfliegen. ' + COURSE },
+      { t: 5, h: 'Einleiten', p: 'Aus dem Rückwärtsflug wird die flache Drehung mit einseitig etwas mehr Bremse eingeleitet.' },
+      { t: 9, h: 'Halten', p: 'Mit sehr feinem Bremsen die flache Drehung halten. Körper ruhig und zentral.' },
+      { t: 17, h: 'Ausleiten', p: 'Im richtigen Moment beide Bremsen kontrolliert freigeben und das Vorschiessen abfangen.' },
+    ],
+    setup: heli },
+  sat: { dur: 22, still: 12, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Grundlage: Spirale', p: 'Eine saubere, kontrollierte Spirale. ' + COURSE },
+      { t: 6, h: 'Übergang', p: 'Unter Anleitung wird die Drehachse zwischen dich und die Kappe verschoben.' },
+      { t: 9, h: 'Halten', p: 'Ein Flügel fliegt vorwärts, der andere rückwärts, du schwingst seitlich mit. Mit Gewicht und Bremse stabil halten.' },
+      { t: 16.5, h: 'Ausleiten', p: 'Kontrolliert ausleiten und das Vorschiessen abfangen.' },
+    ],
+    setup: sat },
+  'asy-spirale': { dur: 20, still: 8, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Was sie ist', p: 'Eine Spirale, in der der Schirm stark über dich hinaus pendelt. ' + COURSE },
+      { t: 6, h: 'Sehr viel Energie', p: 'Grosse Fliehkräfte, Schwindel und Orientierungsverlust sind möglich. Der Schirm kann in die Leinen fallen.' },
+      { t: 14, h: 'Material und Weg', p: 'Acro-Schirm, Acro-Gurtzeug mit meist zwei Rettern, SAT und Spirale sicher beherrschen, viel Höhe über Wasser.' },
+    ],
+    setup: asySpirale },
+  tumbling: { dur: 20, still: 7, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Nur für Profis', p: 'Eines der anspruchsvollsten und gefährlichsten Manöver. ' + COURSE },
+      { t: 5, h: 'Überschlag', p: 'Der Schirm dreht ganz über dich hinweg, die Leinen werden kurz schlaff.' },
+      { t: 12, h: 'Warum so gefährlich', p: 'Fällst du in Leinen oder Kappe, fliegt der Schirm nicht mehr: dann bleibt nur der Notschirm. Lasten beim Einfangen sind sehr hoch.' },
+      { t: 16, h: 'Der Weg dahin', p: 'Die Trickmap der Swiss Acro League Stufe für Stufe, über Jahre, mit spezialisierten Acro-Trainern.' },
+    ],
+    setup: tumbling },
 };
