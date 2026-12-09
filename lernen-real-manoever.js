@@ -867,8 +867,8 @@ function ausweichen(E) {
   const B1 = track(THREE, [[0, V.x + 200, 1500, V.z], [3.5, V.x + 60, 1495, V.z], [5.5, V.x - 10, 1492, V.z - 22], [7.5, V.x - 90, 1489, V.z - 4]]);
   // 2 Am Hang (Hang im Norden): a fliegt nach Osten (Hang links) weicht aus, b nach Westen (Hang rechts) hält Kurs
   const z0 = C.z + 70, y2 = CY + 40;
-  const A2 = track(THREE, [[7.5, C.x - 190, y2, z0], [10, C.x - 70, y2 - 2, z0], [11.6, C.x, y2 - 4, z0 + 40], [13.5, C.x + 90, y2 - 6, z0 + 30]]);
-  const B2 = track(THREE, [[7.5, C.x + 190, y2, z0], [13.5, C.x - 100, y2 - 6, z0]]);
+  const A2 = track(THREE, [[7.5, C.x - 100, y2, z0], [10, C.x - 35, y2 - 2, z0], [11.6, C.x + 5, y2 - 4, z0 + 32], [13.5, C.x + 65, y2 - 6, z0 + 26]]);
+  const B2 = track(THREE, [[7.5, C.x + 100, y2, z0], [13.5, C.x - 65, y2 - 6, z0]]);
   // 3 Thermik: b und c kreisen links, a fliegt tangential ein
   const w = .3, R = 33, Tc = new THREE.Vector3(C.x, CY + 160, C.z + 40);
   const circ = (a0, dy) => t => { const an = a0 + w * (t - 13.5); return { p: new THREE.Vector3(Tc.x + Math.cos(an) * R, Tc.y + dy + (t - 13.5) * 1.5, Tc.z - Math.sin(an) * R), yaw: an + Math.PI }; };
@@ -907,7 +907,7 @@ function ausweichen(E) {
     cam(t, st) {
       const m = st.pa.clone().lerp(st.pb, .5);
       const K = [[0, { pos: new THREE.Vector3(V.x, 1515, V.z + 130), look: new THREE.Vector3(V.x, 1495, V.z) }], [7.45, { pos: new THREE.Vector3(V.x + 15, 1505, V.z + 100), look: new THREE.Vector3(V.x, 1490, V.z) }],
-        [7.5, { pos: new THREE.Vector3(C.x, y2 + 30, z0 + 170), look: new THREE.Vector3(C.x, y2, z0) }], [13.45, { pos: new THREE.Vector3(C.x + 15, y2 + 25, z0 + 150), look: new THREE.Vector3(C.x, y2, z0) }],
+        [7.5, { pos: new THREE.Vector3(C.x + 105, y2 + 28, z0 + 125), look: new THREE.Vector3(C.x - 5, y2, z0 + 8) }], [13.45, { pos: new THREE.Vector3(C.x + 110, y2 + 24, z0 + 125), look: new THREE.Vector3(C.x + 12, y2, z0 + 12) }],
         [13.5, { pos: new THREE.Vector3(Tc.x + 60, Tc.y + 40, Tc.z + 150), look: Tc.clone().add(new THREE.Vector3(0, 10, 0)) }], [19.45, { pos: new THREE.Vector3(Tc.x + 80, Tc.y + 50, Tc.z + 140), look: Tc.clone().add(new THREE.Vector3(0, 15, 0)) }],
         [19.5, { pos: new THREE.Vector3(LP.x + 40, LY + 40, LP.z + 230), look: new THREE.Vector3(LP.x + 110, LY + 60, LP.z - 50) }], [27, { pos: new THREE.Vector3(LP.x + 20, LY + 20, LP.z + 170), look: new THREE.Vector3(LP.x + 70, LY + 40, LP.z - 40) }]];
       void m;
