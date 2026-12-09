@@ -12,8 +12,8 @@ export function fly(g, P, t, o = {}) {
   const wx = o.wind ? o.wind[0] * .5 : 0, wz = o.wind ? o.wind[1] * .5 : 0;   // Wind (m/s): Kurs = Luftweg, nicht Bodenweg (Vorhalten)
   const yaw = Math.atan2(b.x - a.x - wx, b.z - a.z - wz), yaw2 = Math.atan2(c.x - p.x - wx, c.z - p.z - wz);
   let dy = yaw2 - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-  const roll = Math.max(-.6, Math.min(.6, dy * (o.bank ?? 2.2)));
-  g.position.copy(p); g.rotation.set(0, yaw, 0, 'YXZ'); g.rotateZ(roll + Math.sin(t * 1.7) * (o.wob ?? .03));
+  const roll = Math.max(-.6, Math.min(.6, dy * (o.bank ?? 2.2)));   // > 0 = Linkskurve, Schräglage nach links
+  g.position.copy(p); g.rotation.set(0, yaw, 0, 'YXZ'); g.rotateZ(-roll + Math.sin(t * 1.7) * (o.wob ?? .03));
   g.userData.wing.rotation.set(-.04 + Math.sin(t * 2.3) * (o.pitch ?? .02), 0, 0);
   g.userData.update({ brakeL: (o.brake ?? .12) + Math.max(0, roll) * .5, brakeR: (o.brake ?? .12) + Math.max(0, -roll) * .5, flutter: o.flutter ?? .3, time: t });
   return p;
@@ -24,12 +24,12 @@ export const lcg = seed => { let s = seed; return () => (s = (s * 16807) % 21474
 // Schirm direkt stellen: Lage (yaw, pitch, roll) um einen Drehpunkt cy Meter über dem Karabiner (0 = Karabiner, ~4 = Kappe), dazu Verformung
 export function pose(g, o) {
   const cy = o.cy || 0;
-  g.rotation.set(0, o.yaw || 0, 0, 'YXZ'); g.rotateX(o.pitch || 0); g.rotateZ(o.roll || 0);
+  g.rotation.set(0, o.yaw || 0, 0, 'YXZ'); g.rotateX(o.pitch || 0); g.rotateZ(-(o.roll || 0));   // roll > 0 = nach links geneigt
   const v = new g.position.constructor(0, cy, 0).applyQuaternion(g.quaternion);
   g.position.set(o.p.x - v.x, o.p.y - v.y, o.p.z - v.z);   // o.p ist der Drehpunkt (bei cy = 0 der Karabiner)
-  g.userData.wing.rotation.set(o.wingPitch || 0, 0, o.wingRoll || 0);
-  g.userData.pilot.rotation.set(o.pilotPitch || 0, o.pilotYaw || 0, o.pilotRoll || 0);
-  g.userData.update({ time: o.t || 0, brakeL: o.brakeL ?? .1, brakeR: o.brakeR ?? .1, flutter: o.flutter ?? .3, fold: o.fold || 0, foldSide: o.foldSide || -1, ears: o.ears || 0, front: o.front || 0, stall: o.stall || 0, lay: o.lay || 0, laySlope: o.laySlope || 0, ground: o.ground, groundY: o.groundY, stand: o.stand || 0, run: o.run || 0, lean: o.lean || 0, sit: o.sit || 0 });
+  g.userData.wing.rotation.set(o.wingPitch || 0, 0, -(o.wingRoll || 0));
+  g.userData.pilot.rotation.set(o.pilotPitch || 0, o.pilotYaw || 0, -(o.pilotRoll || 0));   // pilotRoll > 0 = Gewicht links
+  g.userData.update({ time: o.t || 0, brakeL: o.brakeL ?? .1, brakeR: o.brakeR ?? .1, flutter: o.flutter ?? .3, fold: o.fold || 0, foldSide: o.foldSide || -1, ears: o.ears || 0, front: o.front || 0, stall: o.stall || 0, bst: o.bst || 0, lay: o.lay || 0, laySlope: o.laySlope || 0, ground: o.ground, groundY: o.groundY, stand: o.stand || 0, run: o.run || 0, lean: o.lean || 0, sit: o.sit || 0 });
 }
 // Kamera relativ zum Kurs des Schirms: (seitlich rechts, hoch, nach hinten)
 export function chase(THREE, p, yaw, dx, dy, dz, lookUp = 3) {
@@ -103,4 +103,20 @@ export function flag(E, x, z, o = {}) {
     arm.rotation.y = to - Math.PI / 2; const p = geo.attributes.position.array;
     for (let i = 0; i < p.length; i += 3) { const u = base[i] / 2; p[i] = base[i] * (.75 + .25 * strength); p[i + 2] = Math.sin(base[i] * 2.2 - t * 7 * strength) * .28 * u * (.3 + strength); p[i + 1] = base[i + 1] - (1 - strength) * u * 1.6; }
     geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); } };
+}
+
+// Freier Flug durch Integration (deterministisch ab t = 0): o.p0, o.yaw0, rate(t) rad/s, speed(t) m/s, sink(t) m/s
+export function flight(THREE, t, o) {
+  const dt = .04; let x = o.p0.x, y = o.p0.y, z = o.p0.z, yaw = o.yaw0 || 0;
+  for (let u = 0; u < t; u += dt) { const h = Math.min(dt, t - u), m = u + h / 2, v = o.speed(m); yaw += o.rate(m) * h; x += Math.sin(yaw) * v * h + (o.wind ? o.wind[0] * h : 0); z += Math.cos(yaw) * v * h + (o.wind ? o.wind[1] * h : 0); y -= o.sink(m) * h; }
+  return { p: new THREE.Vector3(x, y, z), yaw };
+}
+// Boot (Rettungsboot über Wasser)
+export function boat(E, x, z, y, yaw = 0) {
+  const { THREE } = E, g = new THREE.Group();
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(2.2, .7, 6), new THREE.MeshStandardMaterial({ color: 0xd8452b, roughness: .6 })); hull.position.y = .25; g.add(hull);
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(1.1, 1.8, 4, 1), new THREE.MeshStandardMaterial({ color: 0xd8452b, roughness: .6 })); bow.rotation.set(Math.PI / 2, Math.PI / 4, 0); bow.scale.set(1, 1, .32); bow.position.set(0, .25, 3.85); g.add(bow);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 1.8), new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: .5 })); cab.position.set(0, 1.1, -.6); g.add(cab);
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(3, 14), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .18, depthWrite: false })); wake.rotation.x = -Math.PI / 2; wake.position.set(0, .05, -9.5); g.add(wake);
+  g.traverse(m => { m.castShadow = true; }); g.position.set(x, y, z); g.rotation.y = yaw; E.scene.add(g); return g;
 }

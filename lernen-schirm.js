@@ -1,8 +1,8 @@
 /**
  * AFC Gleitschirm-Modell (eigenes Modell, prozedural): Kappe mit Profil, Zellen, Bogen und Zellöffnungen,
  * Leinen (A/B/C/D-Ebenen mit Galerien, Bremsleinen), Tragegurte und Pilot im Liegegurtzeug.
- * Lokales System: x = rechts, y = oben, z = Flugrichtung; Ursprung = Karabiner des Piloten. Masse in Metern.
- * update({ fold, foldSide, brakeL, brakeR, flutter, time, ears, front, stall, lay, groundY, stand, run }) verformt die Kappe
+ * Lokales System: x = links (Sicht des Piloten), y = oben, z = Flugrichtung; foldSide -1 = linke Seite; Ursprung = Karabiner des Piloten. Masse in Metern.
+ * update({ fold, foldSide, brakeL, brakeR, flutter, time, ears, front, stall, bst, lay, groundY, stand, run }) verformt die Kappe
  * (Klapper, Bremsen, Flattern, Ohren, Frontklapper, Strömungsabriss, am Boden ausgelegt / Aufziehen) und stellt den Piloten.
  */
 import * as THREE from '/vendor/three/three.module.js';
@@ -144,8 +144,9 @@ export function buildGlider(opts = {}) {
   // ---------- Verformung ----------
   const tmp = new THREE.Vector3(), isBot = k => k >= NU * NV;
   function deform(st) {
-    const fold = st.fold || 0, side = st.foldSide || -1, bl = st.brakeL || 0, br = st.brakeR || 0, fl = st.flutter || 0, t = st.time || 0;
-    const ears = st.ears || 0, front = st.front || 0, stall = st.stall || 0, lay = st.lay || 0, gY = st.groundY ?? -1.02;
+    // Lokales x zeigt zur linken Hand des Piloten (y oben, z vorne, rechtshändig): s < 0 ist die rechte Seite.
+    const fold = st.fold || 0, side = -(st.foldSide || -1), bl = st.brakeR || 0, br = st.brakeL || 0, fl = st.flutter || 0, t = st.time || 0;
+    const ears = st.ears || 0, front = st.front || 0, stall = st.stall || 0, bst = st.bst || 0, lay = st.lay || 0, gY = st.groundY ?? -1.02;
     const sh = side * half * 0.32;           // Faltlinie
     for (let k = 0; k < nVert; k++) {
       let x = base[k * 3], y = base[k * 3 + 1], z = base[k * 3 + 2];
@@ -186,6 +187,12 @@ export function buildGlider(opts = {}) {
       if (stall > 0) {
         const a2 = (s / half) ** 2;
         x *= 1 - 0.38 * stall; z += stall * (2.2 * a2 - 0.4) + stall * 0.25 * Math.sin(t * 7 + s * 2); y -= stall * (0.9 * (1 - a2) - 0.3) + stall * 0.12 * Math.sin(t * 11 + s * 3 + xc * 4);
+      }
+      // B-Stall: Profil in der Mitte geknickt (B-Ebene heruntergezogen), Spannweite kürzer, Enden vor, leichtes Rumpeln
+      if (bst > 0) {
+        const a2 = (s / half) ** 2;
+        if (xc > 0.28) { y -= bst * 0.8 * (xc - 0.28); z += bst * 0.3 * (xc - 0.28); }
+        x *= 1 - 0.1 * bst; z += bst * 0.55 * a2; y -= bst * (0.25 * a2 - 0.05 * Math.sin(t * 8 + s * 2.3));
       }
       // am Boden ausgelegt (lay 1) bis offen über dem Piloten (lay 0): Polarwinkel um den Karabiner, Vorderkante in der Mitte steigt zuerst
       if (lay > 0) {

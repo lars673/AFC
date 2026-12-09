@@ -670,7 +670,7 @@ const WEATHER = {
         at(t) {
           const near = ss(15, 17, t) * (1 - ss(27.5, 30, t)), nearL = ss(16.4, 17.4, t) * (1 - ss(27.6, 28.6, t));
           const G = gState(t);
-          glider.position.copy(G.pos); glider.rotation.set(0, G.yaw, 0, 'YXZ'); glider.rotateZ(G.roll);
+          glider.position.copy(G.pos); glider.rotation.set(0, G.yaw, 0, 'YXZ'); glider.rotateZ(-G.roll);
           glider.userData.wing.rotation.set(G.pitchW, 0, 0);
           glider.userData.update({ fold: G.fold, foldSide: -1, brakeL: .12 + Math.max(0, G.turb) * .1 + ss(22.4, 22.9, t) * (1 - ss(24, 25, t)) * .35, brakeR: .12 + Math.max(0, -G.turb) * .1, flutter: .6 + Math.abs(G.turb), time: t });
           return {

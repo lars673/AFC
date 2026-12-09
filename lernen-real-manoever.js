@@ -2,7 +2,7 @@
  * Manöver, Start und Landung, Sicherheit, Acro, Thermik, Strecke und Regeln in der realistischen 3D-Technik.
  * Gleicher Aufbau wie lernen-real-szenen.js: { dur, steps, setup(E) -> { labels, at(t), cam(t, st) } }.
  */
-import { keyCam, fly, lcg, pose, chase, windsock, track, cables, treeRow, house, flag } from './lernen-real-helfer.js';
+import { keyCam, fly, lcg, pose, chase, windsock, track, cables, treeRow, house, flag, flight, boat } from './lernen-real-helfer.js';
 
 // Startplatz oberhalb Beatenberg (Südhang, Blick auf den Thunersee)
 const START = [46.7105, 7.7987];
@@ -244,6 +244,48 @@ function toplanding(E) {
   };
 }
 
+// Gemeinsame Wolken für Szenen in freier Luft
+const SKY = (ll, t) => ({ cu: [{ ...ll(46.74, 7.86), base: 2500, r: 650, top: 3100, a: .8 }, { ...ll(46.66, 7.76), base: 2600, r: 550, top: 3000, a: .7 }, { ...ll(46.70, 7.95), base: 2550, r: 600, top: 3050, a: .75 }], cloudTime: t * 4 });
+const lab = (THREE, h = 8) => st => st.p.clone().add(new THREE.Vector3(0, h, 0));
+
+// Klapper: aktiv fliegen, kleiner Klapper, grosser Seitenklapper, Öffnen, Frontklapper (vor dem Hang oberhalb des Thunersees)
+function klapper(E) {
+  const { THREE, ll, ss, s5 } = E;
+  const g = E.glider({ top: '#2a7bd6', accent: '#f2c230' });
+  const pulse = (a, b, t) => ss(a, a + (b - a) * .25, t) * (1 - ss(b - (b - a) * .3, b, t));
+  const F = t => ({ fold: .2 * pulse(4.9, 6.5, t) + .72 * ss(8.1, 8.5, t) * (1 - ss(12.6, 14.4, t)), front: ss(16.6, 16.95, t) * (1 - ss(17.7, 18.7, t)) });
+  const rate = t => { const f = F(t).fold; return f * .55 - ss(8.5, 9.5, t) * (1 - ss(12.6, 14.4, t)) * .3; };   // Wert > 0 = Linkskurve
+  const p0 = ll(46.690, 7.785), Y0 = 1420;
+  const path = t => flight(THREE, t, { p0: new THREE.Vector3(p0.x, Y0, p0.z), yaw0: Math.PI / 2 - .15, rate, speed: t => 10 - F(t).front * 4 - F(t).fold * 1.2, sink: t => 1.2 + F(t).front * 2.5 + F(t).fold * 1.5 });
+  return {
+    labels: [
+      { txt: 'Druck spüren, aktiv bremsen', at: lab(THREE, 4.5), t0: .5, t1: 4.3 },
+      { txt: 'Druck lässt nach: nachbremsen', at: lab(THREE, 4.5), t0: 4.7, t1: 7.6 },
+      { txt: 'Gewicht zur offenen Seite, Richtung halten', at: lab(THREE, 4.5), t0: 8.6, t1: 12.2, cls: 'warn' },
+      { txt: 'Geklappte Seite: lang und ruhig pumpen', at: lab(THREE, 4.5), t0: 12.5, t1: 15.8 },
+      { txt: 'Frontklapper', at: lab(THREE, 4.5), t0: 16.7, t1: 18.6, cls: 'warn' },
+      { txt: 'Vorschiessen: kurz anbremsen', at: lab(THREE, 4.5), t0: 18.9, t1: 21.5 }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), f = F(t);
+      const nod = Math.sin(t * 2.1) * .11 * (1 - ss(4, 4.6, t)) + Math.sin(t * 1.7 + 1) * .03;
+      const shoot = Math.sin(Math.max(0, t - 18.2) * 2.4) * Math.exp(-Math.max(0, t - 18.2) * .8) * .5 * ss(18, 18.4, t);
+      const active = .14 + Math.max(0, nod) * 1.4;
+      const bL = active + .45 * pulse(5.2, 6.4, t) + (ss(12.8, 13, t) * (1 - ss(14.2, 14.6, t))) * .45 * Math.max(0, Math.sin((t - 12.8) * 4.2)) + ss(18.7, 19, t) * (1 - ss(19.8, 20.4, t)) * .45;
+      const bR = active + ss(8.4, 8.9, t) * (1 - ss(12.6, 13.6, t)) * .28 + ss(18.7, 19, t) * (1 - ss(19.8, 20.4, t)) * .45;
+      const roll = f.fold * .3 + Math.sin(t * 1.3) * .03, wp = nod - f.front * .12 + shoot;
+      pose(g, { p, yaw, roll, t, wingPitch: wp, fold: f.fold, foldSide: -1, front: f.front, brakeL: bL, brakeR: bR, flutter: .3 + f.fold * .6, pilotRoll: -f.fold * .35 });
+      return { p, ...SKY(ll, t) };
+    },
+    cam(t, st) {
+      const p = st.p, yaw = path(t).yaw;
+      const S = [[0, chase(THREE, p, yaw, -9, 2.5, -13, 3.5)], [8, chase(THREE, p, yaw, -12, 4, -10, 3.5)], [12.5, chase(THREE, p, yaw, -7, 5, -14, 3.5)],
+        [16.3, chase(THREE, p, yaw, -15, 2.5, -3, 3.5)], [22, chase(THREE, p, yaw, -11, 3, 9, 3.5)], [26, chase(THREE, p, yaw, -14, 4, -8, 3.5)]];
+      return { ...keyCam(S, t, s5), near: .3 };
+    }
+  };
+}
+
 export const MANOEUVRES = {
   start: { dur: 17, still: 6, summer: true, snow: 2900, exposure: .7, sun: { az: 150, el: 50 },
     steps: [
@@ -291,4 +333,13 @@ export const MANOEUVRES = {
       { t: 44, h: 'Landen und sichern', p: 'Kurz abfangen, Schirm sofort herunterholen, damit er dich nicht zurück in die Luft zieht.' },
     ],
     setup: toplanding },
+  klapper: { dur: 26, still: 9.5, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Aktiv fliegen', p: 'Bremsen leicht angezogen, den Druck spüren. Nickt der Schirm vor: anbremsen, nickt er zurück: freigeben.' },
+      { t: 4.5, h: 'Druck lässt nach', p: 'Links wird der Druck weniger: dort kurz und entschlossen nachbremsen, dann wieder freigeben.' },
+      { t: 8, h: 'Seitenklapper: Richtung halten', p: 'Gewicht auf die offene Seite, offene Seite dosiert anbremsen, nicht überbremsen. Weg vom Hang.' },
+      { t: 12, h: 'Öffnen', p: 'Meist öffnet er von selbst. Sonst auf der geklappten Seite mit einem langen, ruhigen Zug pumpen.' },
+      { t: 16.5, h: 'Frontklapper', p: 'Die Vorderkante klappt unter. Der Schirm öffnet meist von selbst und schiesst vor: kurz und symmetrisch anbremsen.' },
+    ],
+    setup: klapper },
 };
