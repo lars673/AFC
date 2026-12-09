@@ -1,29 +1,10 @@
+import { keyCam, fly, lcg } from './lernen-real-helfer.js';
+import { MANOEUVRES } from './lernen-real-manoever.js';
 /**
  * Szenen für lernen-real.js. Jede Szene: { dur, steps[{t,h,p}], sun, setup(E) -> { wall, labels[], at(t), cam(t, st) } }.
  * at(t) liefert den Zustand (Wolkenwachstum grow, Linsen lens[], Windfäden show[4], local, cloudTime, Schirm),
  * cam(t, st) die Kamera { pos, look, near, fov }. E: Gelände (ll, hAt, gAt, crestAt, windAt), Helfer (ss, s5, V3), flow(), glider().
  */
-
-
-// ---------- gemeinsame Helfer ----------
-// Kamera-Schlüsselbilder [[t, {pos, look}], ...] weich verbinden
-function keyCam(S, t, s5) {
-  let i = 0; while (i < S.length - 2 && t > S[i + 1][0]) i++;
-  const [ta, A] = S[i], [tb, B] = S[i + 1], k = s5(ta, tb, t);
-  return { pos: A.pos.clone().lerp(B.pos, k), look: A.look.clone().lerp(B.look, k) };
-}
-// Schirm entlang einer Bahn P(t) ausrichten: Kurs aus der Bewegung, Schräglage aus der Kurvenrate (Pendel)
-function fly(g, P, t, o = {}) {
-  const p = P(t), a = P(t - .25), b = P(t + .25), c = P(t + .5);
-  const yaw = Math.atan2(b.x - a.x, b.z - a.z), yaw2 = Math.atan2(c.x - p.x, c.z - p.z);
-  let dy = yaw2 - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-  const roll = Math.max(-.6, Math.min(.6, dy * (o.bank ?? 2.2)));
-  g.position.copy(p); g.rotation.set(0, yaw, 0, 'YXZ'); g.rotateZ(roll + Math.sin(t * 1.7) * (o.wob ?? .03));
-  g.userData.wing.rotation.set(-.04 + Math.sin(t * 2.3) * (o.pitch ?? .02), 0, 0);
-  g.userData.update({ brakeL: (o.brake ?? .12) + Math.max(0, roll) * .5, brakeR: (o.brake ?? .12) + Math.max(0, -roll) * .5, flutter: o.flutter ?? .3, time: t });
-  return p;
-}
-const lcg = seed => { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
 
 
 // Wind über eine Krete (Querschnitte entlang x): Luv folgt dem Hang, hohe Schichten ziehen glatt darüber, die unterste Schicht
@@ -159,7 +140,7 @@ function slopeLines(E, box, n, seed) {   // Hangaufwind: kurze Linien bergauf an
   return out;
 }
 
-export const SCENES = {
+const WEATHER = {
 
   // Bise: kalter Nordostwind. Strömung aus dem Geländemodell, Hochnebel im Winter, Startplatz am Südwesthang im Lee
   bise: {
@@ -826,3 +807,5 @@ export const SCENES = {
     }
   }
 };
+
+export const SCENES = { ...WEATHER, ...MANOEUVRES };

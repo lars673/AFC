@@ -6,7 +6,7 @@
  */
 import * as THREE from '/vendor/three/three.module.js';
 import { Sky } from '/vendor/three/addons/objects/Sky.js';
-import { buildGlider } from '/lernen-schirm.js';
+import { buildGlider, buildReserve } from '/lernen-schirm.js';
 import { SCENES } from '/lernen-real-szenen.js';
 
 export const ids = Object.keys(SCENES);
@@ -538,6 +538,7 @@ function build(el, S, W, opts) {
   const E = { THREE, scene, ll, hAt, gAt, crestAt, windAt, W, WM, HM, ss, s5, win, clamp, V3: (lat, lon, y) => { const p = ll(lat, lon); return new THREE.Vector3(p.x, y, p.z); },
     flow(lines) { const m = new THREE.Mesh(ribbonGeo(lines), flowMat); m.frustumCulled = false; m.renderOrder = 5; scene.add(m); return m; },
     glider(o) { const g = buildGlider(o); scene.add(g); return g; },
+    reserve(o) { const g = buildReserve(o); scene.add(g); return g; },
     trees(lat, lon, radius, n, avoid = []) {   // Nadel- und Laubbäume im Talboden und an flachen Hängen rund um einen Ort
       const c = ll(lat, lon); let sd = 31; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
       const M = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();

@@ -2,15 +2,17 @@
  * AFC Gleitschirm-Modell (eigenes Modell, prozedural): Kappe mit Profil, Zellen, Bogen und Zellöffnungen,
  * Leinen (A/B/C/D-Ebenen mit Galerien, Bremsleinen), Tragegurte und Pilot im Liegegurtzeug.
  * Lokales System: x = rechts, y = oben, z = Flugrichtung; Ursprung = Karabiner des Piloten. Masse in Metern.
- * update({ fold, foldSide, brakeL, brakeR, flutter, time }) verformt die Kappe (Klapper, Bremsen, Flattern).
+ * update({ fold, foldSide, brakeL, brakeR, flutter, time, ears, front, stall, lay, groundY, stand, run }) verformt die Kappe
+ * (Klapper, Bremsen, Flattern, Ohren, Frontklapper, Strömungsabriss, am Boden ausgelegt / Aufziehen) und stellt den Piloten.
  */
 import * as THREE from '/vendor/three/three.module.js';
 
-const SPAN = 11.0, R = 6.7, HC = 7.1, C0 = 2.65, CELLS = 48, NU = 240, NV = 34;
+const CELLS = 48, NU = 240, NV = 34;
 
 function smooth(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
 
 export function buildGlider(opts = {}) {
+  const SPAN = opts.span || 11.0, C0 = opts.chord || 2.65, R = SPAN * 0.61, HC = 7.1;   // Streckung über span/chord (Schirmklassen)
   const colTop = new THREE.Color(opts.top || '#1d3f7a'), colTip = new THREE.Color(opts.tip || '#f4f4f2'), colAcc = new THREE.Color(opts.accent || '#f07a2a');
   const colBot = new THREE.Color(opts.bottom || '#dfe6ef'), colOpen = new THREE.Color('#1a1d24');
   const g = new THREE.Group(); g.name = 'glider';
@@ -102,7 +104,7 @@ export function buildGlider(opts = {}) {
   const lgeo = new THREE.BufferGeometry(); lgeo.setAttribute('position', new THREE.BufferAttribute(lpos, 3));
   const lines = new THREE.LineSegments(lgeo, new THREE.LineBasicMaterial({ color: 0x4a505c, transparent: true, opacity: 0.45 }));
   lines.frustumCulled = false; wing.add(lines);
-  const bLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xe0703a, transparent: true, opacity: 0.55 }));
+  const bLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xd9824a, transparent: true, opacity: 0.32 }));
   bLines.frustumCulled = false; wing.add(bLines);
   const bpos = new Float32Array((brakeAtt.length * 2 + 8) * 3 * 2); bLines.geometry.setAttribute('position', new THREE.BufferAttribute(bpos, 3));
 
@@ -114,11 +116,16 @@ export function buildGlider(opts = {}) {
   const mSkin = new THREE.MeshStandardMaterial({ color: 0x1f1f22, roughness: 0.8 });   // Handschuhe
   const part = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; pilot.add(o); return o; };
   // Liegegurtzeug (Pod): vom Rücken bis über die Füsse, leicht nach vorne geneigt
-  part(new THREE.CapsuleGeometry(0.2, 1.05, 6, 14), mHarness, 0, -0.42, 0.28, Math.PI / 2 - 0.22, 0, 0);
-  part(new THREE.CapsuleGeometry(0.17, 0.22, 6, 12), mHarness, 0, -0.35, -0.22, 0.5, 0, 0);       // Rückenteil / Protektor
+  const pod = part(new THREE.CapsuleGeometry(0.2, 1.05, 6, 14), mHarness, 0, -0.42, 0.28, Math.PI / 2 - 0.22, 0, 0);
+  const back = part(new THREE.CapsuleGeometry(0.17, 0.22, 6, 12), mHarness, 0, -0.35, -0.22, 0.5, 0, 0);       // Rückenteil / Protektor
+  // Beine zum Stehen und Laufen (am Boden statt Liegegurtzeug)
+  const mPants = new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.8 });
+  const legs = [-1, 1].map(sd => { const L = new THREE.Group(); L.position.set(sd * 0.11, -0.28, -0.05); const th = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.36, 4, 8), mPants); th.position.y = -0.22; th.castShadow = true; L.add(th);
+    const kn = new THREE.Group(); kn.position.y = -0.44; L.add(kn); const sh2 = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.36, 4, 8), mPants); sh2.position.y = -0.2; sh2.castShadow = true; kn.add(sh2);
+    const ft = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.24), mHarness); ft.position.set(0, -0.42, 0.06); ft.castShadow = true; kn.add(ft); L.userData.kn = kn; L.visible = false; pilot.add(L); return L; });
   part(new THREE.BoxGeometry(0.26, 0.12, 0.18), mHarness, 0, -0.18, 0.18, -0.2, 0, 0);            // Frontcontainer (Retter)
   // Oberkörper leicht zurückgelehnt
-  part(new THREE.CapsuleGeometry(0.16, 0.36, 6, 12), mJacket, 0, -0.05, -0.08, -0.42, 0, 0);
+  const torso = part(new THREE.CapsuleGeometry(0.16, 0.36, 6, 12), mJacket, 0, -0.05, -0.08, -0.42, 0, 0);
   // Kopf mit Helm
   part(new THREE.SphereGeometry(0.14, 20, 14), mHelmet, 0, 0.27, -0.17);
   part(new THREE.SphereGeometry(0.135, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2.6), mVisor, 0, 0.255, -0.12, 1.25, 0, 0);
@@ -135,9 +142,10 @@ export function buildGlider(opts = {}) {
   for (const sd of [-1, 1]) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 0.012), mStrap); st.position.set(sd * 0.22, 0.21, 0.02); st.castShadow = true; pilot.add(st); }
 
   // ---------- Verformung ----------
-  const tmp = new THREE.Vector3();
+  const tmp = new THREE.Vector3(), isBot = k => k >= NU * NV;
   function deform(st) {
     const fold = st.fold || 0, side = st.foldSide || -1, bl = st.brakeL || 0, br = st.brakeR || 0, fl = st.flutter || 0, t = st.time || 0;
+    const ears = st.ears || 0, front = st.front || 0, stall = st.stall || 0, lay = st.lay || 0, gY = st.groundY ?? -1.02;
     const sh = side * half * 0.32;           // Faltlinie
     for (let k = 0; k < nVert; k++) {
       let x = base[k * 3], y = base[k * 3 + 1], z = base[k * 3 + 2];
@@ -158,6 +166,35 @@ export function buildGlider(opts = {}) {
         x = hx + px * ca - py * sa; y = hy + px * sa + py * ca;
         // eingeklapptes Tuch hängt etwas durch und liegt näher an der Kappe
         y -= fold * 0.25 * dd; z -= fold * 0.15 * dd * (1 - xc);
+      }
+      // Ohren: Flügelenden aussen der Faltlinie klappen nach unten und hängen etwas nach hinten
+      if (ears > 0 && Math.abs(s) > half * 0.62) {
+        const sd = Math.sign(s), she = sd * half * 0.62, dd = (Math.abs(s) - half * 0.62) / (half * 0.38);
+        const ang = ears * Math.PI * 0.88 * smooth(0, 0.3, dd) * (1 - 0.25 * xc);
+        const phi0 = she / R, hx = R * Math.sin(phi0), hy = HC - R * (1 - Math.cos(phi0));
+        const px = x - hx, py = y - hy, th = -sd * ang, ca = Math.cos(th), sa = Math.sin(th);
+        x = hx + px * ca - py * sa; y = hy + px * sa + py * ca; z -= ears * 0.35 * dd; y -= ears * 0.15 * dd;
+      }
+      // Frontklapper: vordere Profilhälfte klappt über die ganze Spannweite nach unten, die Enden kommen nach vorne (Hufeisen)
+      if (front > 0) {
+        const xf = 0.68, c = chord(s), pz = zle(s) - xf * c;
+        if (xc < xf) { const ang = front * 2.6 * smooth(xf, 0.05, xc) * (0.6 + 0.4 * (1 - Math.abs(s) / half)), dy = y - (HC - R * (1 - Math.cos(s / R))), dz = z - pz, ca = Math.cos(ang), sa = Math.sin(ang);
+          const by = HC - R * (1 - Math.cos(s / R)); y = by + dy * ca - dz * sa - front * 0.7 * (1 - xc / xf); z = pz + dz * ca + dy * sa; }
+        z += front * 1.3 * (s / half) ** 2; x *= 1 - 0.12 * front;
+      }
+      // Strömungsabriss (Full Stall): Kappe rafft sich zur Rosette, Enden nach vorne, Mitte sackt, alles flattert
+      if (stall > 0) {
+        const a2 = (s / half) ** 2;
+        x *= 1 - 0.38 * stall; z += stall * (2.2 * a2 - 0.4) + stall * 0.25 * Math.sin(t * 7 + s * 2); y -= stall * (0.9 * (1 - a2) - 0.3) + stall * 0.12 * Math.sin(t * 11 + s * 3 + xc * 4);
+      }
+      // am Boden ausgelegt (lay 1) bis offen über dem Piloten (lay 0): Polarwinkel um den Karabiner, Vorderkante in der Mitte steigt zuerst
+      if (lay > 0) {
+        const a2 = (s / half) ** 2, dist = 7.4 + 1.6 * (1 - a2) + xArr[k] * chord(s) * 1.05;
+        const fx = s * 1.06, fz = -dist, fy = (st.ground ? st.ground(fx, fz) : gY + (st.laySlope || 0) * dist) + (isBot(k) ? 0.3 : 0.24);
+        const delay = 0.2 * Math.abs(s) / half + 0.16 * xc, e = smooth(delay, delay + 0.5, 1 - lay);
+        const r0 = Math.hypot(fy, fz), r1 = Math.hypot(y, z), a0 = Math.atan2(fz, fy), a1 = Math.atan2(z, y);
+        const r = r0 + (r1 - r0) * e, a = a0 + (a1 - a0) * e;
+        x = fx + (x - fx) * e; z = r * Math.sin(a); y = Math.max((st.ground ? st.ground(x, z) : gY + (st.laySlope || 0) * Math.max(0, -z)) + 0.2, r * Math.cos(a));
       }
       pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
     }
@@ -191,8 +228,33 @@ export function buildGlider(opts = {}) {
     bLines.geometry.setDrawRange(0, ob / 3); bLines.geometry.attributes.position.needsUpdate = true;
     // Hände folgen der Bremse
     for (const a of arms) { const b = a.sd < 0 ? bl : br; a.gl.position.y = 0.36 - b * 0.35; a.lo.position.y = 0.24 - b * 0.22; a.lo.rotation.z = a.sd * (-0.1 + b * 0.25); }
+    // Pilot: stehen/laufen oder im Gurtzeug liegen
+    const stand = (st.stand || 0) > 0.5, run = st.run || 0;
+    pod.visible = !stand; for (const L of legs) L.visible = stand;
+    torso.rotation.x = stand ? -0.05 - (st.lean || 0) : -0.42;
+    if (stand) legs.forEach((L, i) => { const ph = t * 9 + i * Math.PI, sw = run * Math.sin(ph); L.rotation.x = sw * 0.75 - (st.sit || 0) * 1.2; L.userData.kn.rotation.x = run * Math.max(0, Math.sin(ph + 1.2)) * 1.1 + (st.sit || 0) * 1.4; });
   }
   deform({});
   g.userData = { wing, pilot, canopy, update: deform, span: SPAN, height: HC };
   return g;
+}
+
+// Rettungsschirm: runde Kappe mit Bahnen, Leinen zur Verbindungsleine. open 0..1 (zusammengefaltet bis voll offen)
+export function buildReserve(opts = {}) {
+  const g = new THREE.Group(), N = 20, RR = 3.6, LL = 6.5;
+  const geo = new THREE.SphereGeometry(RR, N * 2, 12, 0, Math.PI * 2, 0, Math.PI * 0.42);
+  const c = [], pos = geo.attributes.position, c1 = new THREE.Color(opts.color || '#f2f2ee'), c2 = new THREE.Color(opts.color2 || '#d23a2a');
+  for (let i = 0; i < pos.count; i++) { const a = Math.atan2(pos.getZ(i), pos.getX(i)), k = Math.floor((a + Math.PI) / (Math.PI * 2) * N) % 2; const cc = k ? c1 : c2; c.push(cc.r, cc.g, cc.b); }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  const can = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide })); can.castShadow = true; g.add(can);
+  const lp = new Float32Array(N * 6), lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(lp, 3));
+  const ln = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x555a63, transparent: true, opacity: 0.6 })); ln.frustumCulled = false; g.add(ln);
+  function set(open, t = 0) {
+    const o = Math.max(0.02, open), breathe = 1 + 0.03 * Math.sin(t * 3.1);
+    can.scale.set(o * breathe, 0.35 + 0.65 * o, o * breathe); can.position.y = LL * (0.4 + 0.6 * Math.min(1, open * 1.5)) - RR * Math.cos(Math.PI * 0.42) * (0.35 + 0.65 * o);
+    const rimY = can.position.y + RR * Math.cos(Math.PI * 0.42) * can.scale.y, rimR = RR * Math.sin(Math.PI * 0.42) * o * breathe;
+    for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2; lp.set([Math.cos(a) * rimR, rimY, Math.sin(a) * rimR, 0, 0, 0], i * 6); }
+    lg.attributes.position.needsUpdate = true;
+  }
+  set(1); g.userData = { set }; return g;
 }
