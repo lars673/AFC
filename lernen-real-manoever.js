@@ -667,6 +667,112 @@ function tumbling(E) {
   };
 }
 
+// ---------- Thermik ----------
+// Aufwindsäule als orange Spiralfäden (kind 3), mit dem Wind geneigt
+function column(E, x, z, y0, y1, o = {}) {
+  const r = lcg(o.seed || 31), lines = [], drift = o.drift || [0, 0];
+  for (let k = 0; k < (o.n || 16); k++) { const pts = [], r0 = (o.r || 45) * (.35 + r() * .75), ph = r() * 6.28, n = Math.round((y1 - y0) / 4);
+    for (let i = 0; i <= n; i++) { const y = y0 + i * 4, u = i / n, a = ph + i * .2; pts.push(x + Math.cos(a) * r0 * (1 + u * .5) + drift[0] * u, y, z + Math.sin(a) * r0 * (1 + u * .5) + drift[1] * u); }
+    lines.push({ pts, kind: 3 }); }
+  E.flow(lines);
+}
+function thermik1(E) {
+  const { THREE, ll, hAt, ss, s5 } = E;
+  const g = E.glider({ top: '#1f6fd1', accent: '#f2c230' });
+  const C = ll(46.7080, 7.7800), CY = hAt(C.x, C.z), core = new THREE.Vector3(C.x, 0, C.z + 35), wind = [0, -1.6];
+  column(E, core.x, core.z, CY + 20, 2750, { r: 50, drift: [0, -260], seed: 5 });
+  const w = .29, rate = t => (t > 6.2 ? w : 0) * (1 - .75 * ss(14.6, 15, t) * (1 - ss(17, 17.4, t)));
+  const path = t => flight(THREE, t, { p0: new THREE.Vector3(C.x - 75, CY + 70, C.z + 55), yaw0: Math.PI / 2, rate, speed: () => 10, sink: t => t < 3 ? 1.1 : -(.8 + 1.6 * ss(5, 8, t) + .8 * ss(16, 19, t)), wind: t > 6 ? wind : null });
+  return {
+    labels: [
+      { txt: 'Warme Luft löst sich an der Felskante', at: () => new THREE.Vector3(C.x, CY + 30, C.z + 30), t0: .4, t1: 3.3, cls: 'warn' },
+      { txt: 'Linker Flügel hebt sich, Vario piepst', at: lab(THREE, 4.5), t0: 3.4, t1: 6, cls: 'info' },
+      { txt: 'Zur angehobenen Seite eindrehen', at: lab(THREE, 4.5), t0: 6.3, t1: 10 },
+      { txt: 'Stärkere Seite: kurz flacher, dann wieder eindrehen', at: lab(THREE, 4.5), t0: 14.6, t1: 19 },
+      { txt: 'Wind versetzt die Thermik', at: lab(THREE, 4.5), t0: 19.6, t1: 24, cls: 'info' },
+      { txt: 'Hinter der Krete: Lee', at: () => new THREE.Vector3(C.x + 40, CY + 260, C.z - 380), t0: 21, t1: 28, cls: 'warn' }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), r = rate(t), lift = ss(3.2, 3.6, t) * (1 - ss(5, 5.6, t));
+      pose(g, { p, yaw, roll: r * 1.25 - lift * .14 + Math.sin(t * 1.4) * .02, t, wingPitch: -lift * .1 + Math.sin(t * 2.1) * .02, brakeL: .12 + r * .9, brakeR: .14 + r * .25, flutter: .3, pilotRoll: r * .4 });
+      return { p, cu: [{ x: core.x + 10, z: core.z - 300, base: 2800, r: 620, top: 3500, a: ss(0, 4, t) * .85 + .1 }, { ...ll(46.68, 7.86), base: 2850, r: 520, top: 3300, a: .7 }], cloudTime: t * 4, show: [0, 0, 0, .9], local: 0 };
+    },
+    cam(t, st) {
+      const p = st.p, yaw = path(t).yaw;
+      const K = [[0, { pos: new THREE.Vector3(C.x - 150, CY + 110, C.z + 160), look: new THREE.Vector3(C.x - 20, CY + 60, C.z + 20) }], [3.2, chase(THREE, p, yaw, -10, 2, -13, 3)], [6.2, chase(THREE, p, yaw, -13, 4, 12, 3)],
+        [13, { pos: new THREE.Vector3(core.x - 20, p.y + 18, core.z + 85), look: new THREE.Vector3(core.x, p.y, core.z) }], [19, { pos: new THREE.Vector3(core.x - 40, p.y + 25, core.z + 100), look: new THREE.Vector3(core.x, p.y, core.z - 40) }],
+        [28, { pos: new THREE.Vector3(core.x + 160, p.y + 120, core.z + 330), look: new THREE.Vector3(core.x, p.y, core.z - 160) }]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+function thermik2(E) {
+  const { THREE, ll, hAt, ss, s5 } = E;
+  const C = ll(46.7120, 7.8130), CY = hAt(C.x, C.z), Y = CY + 260;
+  column(E, C.x, C.z, CY + 30, 2900, { r: 55, drift: [120, 0], seed: 9 });
+  const g = E.glider({ top: '#d8452b', accent: '#f4f1e8' }), o1 = E.glider({ top: '#2f9e5a' }), o2 = E.glider({ top: '#e8b21d' });
+  const w = .3, R = 10 / w;
+  const circ = (a0, y0, cl) => t => { const a = a0 + w * t; return { p: new THREE.Vector3(C.x + Math.cos(a) * R, y0 + cl * t, C.z - Math.sin(a) * R), yaw: a + Math.PI }; };
+  const O1 = circ(.5, Y + 30, 1.8), O2 = circ(2.6, Y + 90, 1.8);
+  // eigener Schirm: tangential in den Kreis (gleiche Drehrichtung), enger, aktiv, später Bart verloren und gegen den Wind zurück
+  const rate = t => t < 3 ? 0 : t < 20.5 ? w * (1 + .3 * ss(5.5, 7, t)) : ss(20.5, 21, t) * (t < 22 ? -.5 : 0) + (t > 25.5 ? w * ss(25.5, 26.5, t) : 0);
+  const a0 = O1(0).p;
+  const path = t => flight(THREE, t, { p0: new THREE.Vector3(C.x + R + 30 * 0 - 30 * 0, Y - 10, C.z + 30 * 10 / 10 + 30), yaw0: Math.PI, rate, speed: t => 10 - .8 * ss(5.5, 7, t), sink: t => t < 20.5 ? -1.6 : t < 25.5 ? 1.5 : -1, wind: t > 20.5 ? [2, 0] : null });
+  void a0;
+  return {
+    labels: [
+      { txt: 'Tangential einfliegen, gleiche Richtung', at: lab(THREE, 4.5), t0: .5, t1: 5.4 },
+      { txt: 'Enger: Gewicht innen, äussere stützt', at: lab(THREE, 4.5), t0: 5.6, t1: 10 },
+      { txt: 'Im Kern nickt er zurück: freigeben', at: lab(THREE, 4.5), t0: 10.2, t1: 15.8 },
+      { txt: 'Abstand und Blickkontakt', at: st => st.q1.clone().add(new THREE.Vector3(0, 4.5, 0)), t0: 16, t1: 20.3, cls: 'info' },
+      { txt: 'Bart verloren: gegen den Wind zurück', at: lab(THREE, 4.5), t0: 20.8, t1: 27 }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), r = rate(t), q1 = O1(t), q2 = O2(t);
+      const nod = ss(10, 10.5, t) * (1 - ss(15.5, 16, t)) * Math.sin(t * 2.6) * .12;
+      pose(g, { p, yaw, roll: r * 1.6, t, wingPitch: nod + Math.sin(t * 2.1) * .02, brakeL: .12 + Math.max(0, r) * 1.2 + Math.max(0, nod) * 1.2, brakeR: .14 + Math.max(0, r) * .3 + Math.max(0, nod) * 1.2, flutter: .3, pilotRoll: Math.max(0, r) * .5 });
+      pose(o1, { p: q1.p, yaw: q1.yaw, roll: .45, t: t + 1, brakeL: .4, brakeR: .16 }); pose(o2, { p: q2.p, yaw: q2.yaw, roll: .45, t: t + 2, brakeL: .4, brakeR: .16 });
+      return { p, q1: q1.p, cu: [{ x: C.x + 200, z: C.z - 150, base: 3000, r: 650, top: 3700, a: .85 }, { ...ll(46.68, 7.86), base: 3050, r: 520, top: 3500, a: .7 }], cloudTime: t * 4, show: [0, 0, 0, .85], local: 0 };
+    },
+    cam(t, st) {
+      const p = st.p, yaw = path(t).yaw;
+      const K = [[0, chase(THREE, p, yaw, -12, 6, 22, 0)], [5.5, chase(THREE, p, yaw, 14, 4, -12, 3)], [10, chase(THREE, p, yaw, 10, 2, -11, 3.5)],
+        [16, { pos: new THREE.Vector3(C.x + 150, Y + 80, C.z + 160), look: new THREE.Vector3(C.x, st.q1.y + 20, C.z) }], [20.5, { pos: new THREE.Vector3(C.x + 160, p.y + 50, C.z + 170), look: new THREE.Vector3(C.x, p.y + 10, C.z) }],
+        [28, chase(THREE, p, yaw, -18, 6, 20, 0)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+function thermik3(E) {
+  const { THREE, ll, hAt, ss, s5 } = E;
+  const C = ll(46.7000, 7.8000), CY = hAt(C.x, C.z), BASE = 2450, D = ll(46.688, 7.840), N = ll(46.712, 7.860);
+  column(E, C.x, C.z, CY + 30, BASE, { r: 45, n: 20, seed: 13 });
+  const g = E.glider({ top: '#7a2ad6', accent: '#f2c230' }), w = .34;
+  const rate = t => t > 6 && t < 19.5 ? w : 0;
+  const path = t => flight(THREE, t, { p0: new THREE.Vector3(C.x - 57, 1980, C.z + 28), yaw0: Math.PI / 2, rate, speed: t => t > 19.5 ? 11 : 9.5, sink: t => t < 6 ? 1 : t < 19.5 ? -(3.6 + 1.2 * ss(13, 16, t)) * (1 - ss(17.5, 19.5, t)) : 1.3 });
+  return {
+    labels: [
+      { txt: 'Junger Cumulus, scharfe Ränder: trägt', at: () => new THREE.Vector3(C.x, BASE + 350, C.z - 100), t0: .5, t1: 6, cls: 'info' },
+      { txt: 'Franst aus: zerfällt, Schatten kühlt', at: () => new THREE.Vector3(D.x, BASE + 250, D.z), t0: 1.5, t1: 6, cls: 'warn' },
+      { txt: 'Über 4 m/s: eng und gleichmässig', at: lab(THREE, 4.5), t0: 6.5, t1: 13.5 },
+      { txt: 'Nahe der Basis: rechtzeitig abfliegen', at: lab(THREE, 4.5), t0: 14.2, t1: 19.3, cls: 'warn' },
+      { txt: 'Zur wachsenden Wolke', at: () => new THREE.Vector3(N.x, BASE + 200, N.z), t0: 19.8, t1: 26 }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), r = rate(t), rough = ss(6, 7, t) * (1 - ss(19, 20, t));
+      pose(g, { p, yaw, roll: r * 1.5 + Math.sin(t * 3.7) * .04 * rough, t, wingPitch: Math.sin(t * 2.9) * .07 * rough + Math.sin(t * 2.1) * .02, brakeL: .14 + r * 1.3, brakeR: .2 + r * .4, flutter: .3 + rough * .4, pilotRoll: r * .45 });
+      return { p, cu: [{ x: C.x + 30, z: C.z - 120, base: BASE, r: 520, top: BASE + 1100, a: .95 }, { x: D.x, z: D.z, base: BASE + 30, r: 600, top: BASE + 700, a: .35, shade: 1 }, { x: N.x, z: N.z, base: BASE + 10, r: 420 + 120 * ss(10, 26, t), top: BASE + 500 + 400 * ss(10, 26, t), a: .5 + .4 * ss(8, 22, t) }],
+        cloudTime: t * 5, show: [0, 0, 0, .85], local: 0 };
+    },
+    cam(t, st) {
+      const p = st.p, yaw = path(t).yaw;
+      const K = [[0, { pos: new THREE.Vector3(p.x - 50, p.y - 15, p.z + 80), look: new THREE.Vector3(p.x + 30, p.y + 60, p.z - 50) }], [5.5, chase(THREE, p, yaw, -12, 3, -13, 3)], [13, { pos: new THREE.Vector3(C.x + 30, p.y - 25, C.z + 75), look: new THREE.Vector3(C.x, p.y + 25, C.z - 20) }],
+        [19, { pos: new THREE.Vector3(C.x + 35, p.y - 20, C.z + 80), look: new THREE.Vector3(C.x, p.y + 25, C.z - 30) }], [21, chase(THREE, p, yaw, -10, 4, 20, 2)], [26, chase(THREE, p, yaw, -12, 8, 26, 0)]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
 export const MANOEUVRES = {
   start: { dur: 17, still: 6, summer: true, snow: 2900, exposure: .7, sun: { az: 150, el: 50 },
     steps: [
@@ -814,4 +920,31 @@ export const MANOEUVRES = {
       { t: 16, h: 'Der Weg dahin', p: 'Die Trickmap der Swiss Acro League Stufe für Stufe, über Jahre, mit spezialisierten Acro-Trainern.' },
     ],
     setup: tumbling },
+  'thermik-1': { dur: 28, still: 8, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Erkennen', p: 'Warme Luft löst sich an der Felskante. Hinweise von weitem: ein Cumulus darüber, kreisende Piloten, Vögel.' },
+      { t: 3.4, h: 'Der Schirm meldet sich', p: 'Er nickt zurück, der linke Flügel hebt sich, das Vario piepst.' },
+      { t: 5, h: 'Hineinfliegen', p: 'Kurz geradeaus weiter, bis das Steigen spürbar ist.' },
+      { t: 6.2, h: 'Zur angehobenen Seite drehen', p: 'Links hob es an, also links eindrehen. Gewicht nach innen, innere Bremse dosiert, äussere leicht mitführen.' },
+      { t: 14.6, h: 'Kreis verschieben', p: 'Auf der stärkeren Seite 2 bis 3 Sekunden flacher fliegen, dann wieder eindrehen. So rutscht der Kreis in den Kern.' },
+      { t: 19.5, h: 'Wind beachten', p: 'Die Thermik wird mit dem Wind versetzt. Nicht hinter die Krete ins Lee treiben lassen.' },
+    ],
+    setup: thermik1 },
+  'thermik-2': { dur: 28, still: 8, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Tangential einfliegen', p: 'Zwei Piloten kreisen schon links. Du fliegst tangential in ihren Kreis, nicht quer durch, und drehst gleich.' },
+      { t: 5.5, h: 'Enger kreisen', p: 'Mehr Gewicht nach innen, innere Bremse etwas mehr, äussere stützt. Schräglage halten.' },
+      { t: 10, h: 'Aktiv bleiben', p: 'Im starken Kern nickt der Schirm zurück: freigeben. Beim Ausflug nickt er vor: anbremsen.' },
+      { t: 16, h: 'Mit den anderen', p: 'Gleiche Drehrichtung, Abstand halten, immer Blickkontakt. Wer tiefer ist, steigt dir entgegen.' },
+      { t: 20.5, h: 'Verlieren und wiederfinden', p: 'Bart verloren? Zuerst gegen den Wind zurückfliegen. Dort hat er angefangen.' },
+    ],
+    setup: thermik2 },
+  'thermik-3': { dur: 26, still: 10, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Wolken lesen', p: 'Ein junger Cumulus mit scharfen Rändern trägt. Ein ausfransender zerfällt, sein Schatten kühlt den Boden.' },
+      { t: 6, h: 'Starker Kern', p: 'Über 4 m/s, ruppiger Rand. Eng und gleichmässig kreisen, Druck in den Bremsen halten.' },
+      { t: 14, h: 'Nahe der Basis', p: 'Unter der Wolke zieht es stärker. Rechtzeitig abfliegen, bevor dich die Wolke einsaugt.' },
+      { t: 19.5, h: 'Zum nächsten Bart', p: 'Weg von der Basis, hin zur wachsenden Wolke. Ruhig bleiben und Reserven behalten.' },
+    ],
+    setup: thermik3 },
 };
