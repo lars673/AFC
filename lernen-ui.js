@@ -39,6 +39,10 @@
     const h = b.h ? `<h3>${E(b.h)}</h3>` : '';
     if (b.anim) return `<div class="panel">${h}<div class="ln-fig" data-anim="${E(b.anim)}"><svg viewBox="0 0 320 320" role="img" aria-label="${E(b.h || 'Animation')}"></svg></div>
       <div class="ln-figrow"><span class="ln-cap"></span><b class="ln-var"></b></div><p class="fine">Eigene Animation von AFC. ${E(b.cap || '')}</p></div>`;
+    if (b.photos) return `<div class="panel">${h}<div class="ln-photos${b.photos.length > 1 ? ' multi' : ''}">${b.photos.map(f => `<figure class="ln-photo">
+      <img src="/lernen-fotos/${E(f.file)}" srcset="/lernen-fotos/${E(f.file.replace(/\.jpg$/, '-640.jpg'))} 640w, /lernen-fotos/${E(f.file)} 1280w" sizes="(min-width: 700px) 640px, 92vw" alt="${E(f.alt)}" loading="lazy" decoding="async">
+      <figcaption>${f.cap ? `<span>${E(f.cap)}</span>` : ''}<small>Foto: ${E(f.by)}, <a href="${E(f.licUrl)}" target="_blank" rel="noopener">${E(f.lic)}</a>, <a href="${E(f.src)}" target="_blank" rel="noopener">Wikimedia Commons</a>${f.mod ? ', zugeschnitten' : ''}</small></figcaption></figure>`).join('')}</div>
+      ${b.photos.length > 1 ? '<p class="fine">Wischen für weitere Bilder.</p>' : ''}</div>`;
     if (b.anim3d) return `<div class="panel">${h}<div class="ln-3d l3d" data-scene="${E(b.anim3d)}" role="img" aria-label="${E(b.h || '3D-Animation')}"></div>
       <p class="fine">Eigene 3D-Animation von AFC. ${E(b.cap || '')}</p></div>`;
     if (b.steps) return `<div class="panel">${h}${b.note ? `<p class="fine">${E(b.note)}</p>` : ''}<ol class="ln-steps">${b.steps.map(([a, t]) => `<li><b>${E(a)}</b> ${E(t)}</li>`).join('')}</ol></div>`;

@@ -2265,6 +2265,7 @@ const STATIC = new Map([
   ...['layers', 'layers-2x', 'marker-icon', 'marker-icon-2x', 'marker-shadow'].map(n => [`/vendor/leaflet/images/${n}.png`, [`vendor/leaflet/images/${n}.png`, 'image/png']]),
   // Schrift Barlow (SIL OFL) auf dem eigenen Server statt bei Google Fonts: keine IP-Adressen an Google
   ['/vendor/fonts/fonts.css', ['vendor/fonts/fonts.css', 'text/css; charset=utf-8']],
+  ...(fsc.existsSync(path.join(ROOT, 'lernen-fotos')) ? fsc.readdirSync(path.join(ROOT, 'lernen-fotos')).filter(n => /^[a-z0-9-]+\.jpg$/.test(n)).map(n => [`/lernen-fotos/${n}`, [`lernen-fotos/${n}`, 'image/jpeg']]) : []),
   ...fsc.readdirSync(path.join(ROOT, 'vendor/fonts')).filter(n => /^[a-z0-9-]+\.woff2$/.test(n)).map(n => [`/vendor/fonts/${n}`, [`vendor/fonts/${n}`, 'font/woff2']])
 ]);
 const fileCache = new Map();

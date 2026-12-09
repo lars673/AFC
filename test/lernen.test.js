@@ -72,3 +72,22 @@ test('Lernen 3D: jede Seite hat eine eigene Szene, Abläufe fest, Vorwärtsstart
   assert.match(server, /\['\/lernen-3d\.js', \['lernen-3d\.js'/); assert.match(server, /\['\/lernen-3d-szenen\.js', \['lernen-3d-szenen\.js'/);
   assert.match(ui, /lernen-3d-szenen\.js/);
 });
+
+test('Lernen Fotos: nur freie Lizenzen mit Urheber, Dateien vorhanden (gross und klein), Wetterseiten zeigen zuerst ein Foto', async () => {
+  const { PHOTO_LIC } = await import('../lib/lernen.js');
+  for (const ok of ['CC BY-SA 4.0', 'CC BY 2.0', 'CC0', 'Public domain']) assert.ok(PHOTO_LIC.test(ok), ok);
+  for (const bad of ['CC BY-NC 4.0', 'CC BY-ND 3.0', 'CC BY-NC-SA 2.0', 'Fair use', '']) assert.ok(!PHOTO_LIC.test(bad), bad);
+  const bad = structuredClone(LESSONS.find(l => l.blocks.some(b => b.photos)));
+  bad.blocks.find(b => b.photos).photos[0].lic = 'CC BY-NC 2.0';
+  assert.ok(checkLessons([bad]).some(e => /Lizenz/.test(e)));
+  let n = 0;
+  for (const l of LESSONS) for (const b of l.blocks) for (const f of b.photos || []) {
+    n++;
+    for (const v of [f.file, f.file.replace(/\.jpg$/, '-640.jpg')]) assert.ok(fs.existsSync(new URL(`../lernen-fotos/${v}`, import.meta.url)), v);
+  }
+  assert.ok(n >= 6, 'mindestens 6 Fotos');
+  for (const id of ['foehn', 'gewitter', 'wolken', 'inversion']) {
+    const l = lessonById(id), iP = l.blocks.findIndex(b => b.photos), i3 = l.blocks.findIndex(b => b.anim3d);
+    assert.ok(iP >= 0 && iP < i3, `${id}: Foto vor dem 3D-Schema`);
+  }
+});

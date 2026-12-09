@@ -1734,6 +1734,14 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 .ln-fig .ln-txt { fill: var(--muted); font: 500 12px var(--f-body); }
 .ln-3d { position: relative; aspect-ratio: 4 / 5; max-height: 520px; margin: 0 auto; border-radius: 12px; overflow: hidden; background: #b9d3ea; }
 @media (min-width: 640px) { .ln-3d { aspect-ratio: 16 / 10; } }
+.ln-photos { display: grid; gap: 10px; }
+.ln-photos.multi { grid-auto-flow: column; grid-auto-columns: 92%; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin: 0 -4px; padding: 0 4px; }
+.ln-photos.multi::-webkit-scrollbar { display: none; }
+.ln-photo { margin: 0; scroll-snap-align: start; }
+.ln-photo img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 12px; background: #c9d9e6; }
+.ln-photo figcaption { display: flex; flex-direction: column; gap: 2px; padding: 6px 2px 0; font-size: 14px; }
+.ln-photo figcaption small { font-size: 11px; opacity: .7; }
+.ln-photo figcaption a { color: inherit; }
 .l3d .l3d-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .l3d .l3d-cap { position: absolute; left: 12px; top: 10px; right: 12px; display: flex; flex-direction: column; gap: 2px; max-width: 480px; color: #fff; text-shadow: 0 1px 3px #0009; font: 500 14px/1.3 var(--f-body); pointer-events: none; }
 .l3d .l3d-h { font-weight: 700; }
