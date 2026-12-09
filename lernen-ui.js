@@ -292,7 +292,23 @@
       .then(() => { if (!window.AFCLearn3D) throw new Error('3D fehlt'); return window.AFCLearn3D; })
       .catch(e => { load3d = null; throw e; });
   }
+  // Szenen in der neuen, realistischen Technik (lernen-real.js, braucht WebGL 2). Sonst die bisherige Szene.
+  const REAL = ['foehn'];
+  let realOk = null;
+  function canReal() { if (realOk === null) { try { realOk = !!document.createElement('canvas').getContext('webgl2'); } catch { realOk = false; } } return realOk; }
   function mount3d(box) {
+    const id = box.dataset.scene;
+    if (REAL.includes(id) && canReal() && !/[?&]alt3d=1/.test(location.search)) {
+      import('/lernen-real.js').then(m => {
+        if (!box.isConnected) return;
+        const h = m.mount(box, id); mounts.push(h);
+        h.whenReady.catch(() => { h.destroy(); if (box.isConnected) { box.classList.remove('l3d-real'); mountOld(box); } });
+      }).catch(() => { if (box.isConnected) mountOld(box); });
+      return;
+    }
+    mountOld(box);
+  }
+  function mountOld(box) {
     need3d().then(A => { if (box.isConnected) mounts.push(A.mount(box, box.dataset.scene)); })
       .catch(() => { if (box.isConnected) box.innerHTML = '<p class="l3d-none">Die 3D-Animation lädt gerade nicht. Später nochmals versuchen.</p>'; });
   }
@@ -328,5 +344,5 @@
     }
     return false;
   }
-  window.AFCLearnUI = { render, act, open: id => { st.open = id; }, figs: Object.keys(FIGS) };
+  window.AFCLearnUI = { render, act, open: id => { st.open = id; }, figs: Object.keys(FIGS), real: REAL };
 })();

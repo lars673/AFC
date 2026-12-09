@@ -109,3 +109,29 @@ test('Lernen Theorie: Schemabilder vorhanden und genutzt, neue Bereiche gefüllt
   for (const id of ['talwind', 'talwind-beo', 'luftschichtung', 'fronten', 'wind-lesen']) assert.ok(lessonById(id).blocks.some(b => b.photos), `${id}: Foto`);
   assert.ok(LESSONS.filter(isReady).length >= 54);
 });
+
+test('Lernen realistische 3D-Szenen: Liste in lernen-ui passt zu den Szenen, Daten und Routen vorhanden', async () => {
+  const src = fs.readFileSync(new URL('../lernen-ui.js', import.meta.url), 'utf8');
+  const win = {};
+  new Function('window', 'matchMedia', 'localStorage', src)(win, () => ({ matches: false }), { getItem: () => null, setItem() {} });
+  const { SCENES } = await import('../lernen-real-szenen.js');
+  assert.ok(win.AFCLearnUI.real.length >= 1);
+  for (const id of win.AFCLearnUI.real) {
+    assert.ok(SCENES[id], `realistische Szene ${id} fehlt`);
+    assert.ok(ANIM_3D.includes(id), `${id}: bisherige Szene als Rückfall fehlt`);
+    const S = SCENES[id];
+    assert.ok(S.dur > 0 && S.steps.length >= 2 && S.steps[0].t === 0 && typeof S.setup === 'function', `${id}: Aufbau`);
+    for (let i = 1; i < S.steps.length; i++) assert.ok(S.steps[i].t > S.steps[i - 1].t && S.steps[i].t < S.dur, `${id}: Schritte in Reihenfolge`);
+  }
+  const meta = JSON.parse(fs.readFileSync(new URL('../lernen-3d/gelaende.json', import.meta.url), 'utf8'));
+  assert.equal(fs.statSync(new URL('../lernen-3d/gelaende.bin', import.meta.url)).size, meta.nx * meta.ny * 2, 'Geländedatei passt zur Beschreibung');
+  assert.equal(fs.statSync(new URL('../lernen-3d/wind-sued.bin', import.meta.url)).size, meta.wind.nx * meta.wind.ny * 2, 'Winddatei passt zur Beschreibung');
+  const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  for (const r of ['/lernen-real.js', '/lernen-real-szenen.js', '/lernen-schirm.js', '/vendor/three/three.module.js', '/vendor/three/three.core.js', '/vendor/three/addons/objects/Sky.js', '/lernen-3d/gelaende.bin', '/lernen-3d/wind-sued.bin', '/lernen-3d/gelaende.json'])
+    assert.ok(server.includes(`'${r}'`), `Route ${r}`);
+  // Module importieren nur eigene Dateien (CSP: script-src 'self', keine Import-Map)
+  for (const f of ['lernen-real.js', 'lernen-schirm.js', 'vendor/three/addons/objects/Sky.js']) {
+    const t = fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+    for (const m of t.matchAll(/^(?:import|\}).*from\s+'([^']+)'/gm)) assert.ok(/^(\/|\.\.?\/)/.test(m[1]), `${f}: Import ${m[1]} ohne Pfad`);
+  }
+});

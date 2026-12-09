@@ -1931,3 +1931,12 @@ button.pers-chip:hover { background: color-mix(in srgb, var(--accent) 20%, trans
 .ln-fig .f-H { fill: #4a90d9; font-weight: 800; font-size: 20px; } .ln-fig .f-T { fill: var(--no); font-weight: 800; font-size: 20px; }
 .ln-fig .f-wingp { fill: var(--accent); fill-opacity: .85; }
 .ln-legend { margin: 8px 0 0; padding-left: 22px; font-size: 14px; } .ln-legend li { margin: 2px 0; }
+/* Realistische Lern-Szenen (lernen-real.js) */
+.l3d-real { background: #8fb4d9; }
+.l3d .l3d-pin { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; pointer-events: none; opacity: 0; will-change: transform; }
+.l3d .l3d-pin b { padding: 3px 9px; border-radius: 999px; background: #0f1b2acc; color: #fff; font: 600 12px/1.35 var(--f-body); white-space: nowrap; }
+.l3d .l3d-pin i { width: 1.5px; height: 16px; background: #fffd; box-shadow: 0 0 2px #0007; margin-top: 3px; }
+.l3d .l3d-pin.warn b { background: #c0392bdd; }
+.l3d .l3d-pin.info b { background: #1f6fb2dd; }
+.l3d .l3d-load { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 600 14px var(--f-body); text-shadow: 0 1px 3px #0008; background: linear-gradient(#7fa6cf, #b9d3ea); }
+.l3d .l3d-src { position: absolute; left: 12px; bottom: 52px; color: #fffc; font-size: 10px; text-shadow: 0 1px 2px #0009; pointer-events: none; max-width: 60%; }

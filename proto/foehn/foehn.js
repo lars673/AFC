@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { buildGlider } from '/proto/foehn/glider.js';
+import { buildGlider } from '/lernen-schirm.js';
 
 const Q = new URLSearchParams(location.search);
 const HI = Q.get('q') !== 'lo';
@@ -552,8 +552,8 @@ const flowMat = new THREE.ShaderMaterial({
     uniform float uTime, uFogD, uLocal; uniform vec4 uShow;
     varying vec2 vSl; varying float vKind, vOff, vDist, vSide;
     void main(){
-      float speed = vKind > 3.5 ? 15. : vKind > 2.5 ? 26. : vKind > 1.5 ? 16. : 30.;
-      float period = vKind > 3.5 ? 70. : vKind > 1.5 && vKind < 2.5 ? 900. : 1600.;
+      float speed = vKind > 3.5 ? 6.5 : vKind > 2.5 ? 11. : vKind > 1.5 ? 8. : 13.;
+      float period = vKind > 3.5 ? 110. : vKind > 1.5 && vKind < 2.5 ? 900. : 1600.;
       float ph = fract((vSl.x - uTime * speed * 1.0) / period + vOff);
       float tail = smoothstep(.45, .97, ph) * (1. - smoothstep(.975, 1., ph));
       float eL = vKind > 3.5 ? 60. : 600.; float ends = smoothstep(0., eL, vSl.x) * (1. - smoothstep(vSl.y - eL * 1.5, vSl.y, vSl.x));

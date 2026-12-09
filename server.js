@@ -2253,6 +2253,10 @@ const STATIC = new Map([
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],
   ['/igc.js', ['lib/igc.js', 'text/javascript; charset=utf-8']],
   ['/lernen.js', ['lib/lernen.js', 'text/javascript; charset=utf-8']], ['/lernen-ui.js', ['lernen-ui.js', 'text/javascript; charset=utf-8']], ['/lernen-3d.js', ['lernen-3d.js', 'text/javascript; charset=utf-8']], ['/lernen-3d-szenen.js', ['lernen-3d-szenen.js', 'text/javascript; charset=utf-8']],
+  // Realistische Lern-Szenen (Three.js, MIT) mit Gelände und Wind
+  ['/lernen-real.js', ['lernen-real.js', 'text/javascript; charset=utf-8']], ['/lernen-real-szenen.js', ['lernen-real-szenen.js', 'text/javascript; charset=utf-8']], ['/lernen-schirm.js', ['lernen-schirm.js', 'text/javascript; charset=utf-8']],
+  ['/vendor/three/three.module.js', ['vendor/three/three.module.js', 'text/javascript; charset=utf-8']], ['/vendor/three/three.core.js', ['vendor/three/three.core.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/objects/Sky.js', ['vendor/three/addons/objects/Sky.js', 'text/javascript; charset=utf-8']],
+  ['/lernen-3d/gelaende.json', ['lernen-3d/gelaende.json', 'application/json; charset=utf-8']], ['/lernen-3d/gelaende.bin', ['lernen-3d/gelaende.bin', 'application/octet-stream']], ['/lernen-3d/wind-sued.bin', ['lernen-3d/wind-sued.bin', 'application/octet-stream']],
   ['/terrain-grid.bin', ['lib/terrain-grid.bin', 'application/octet-stream']],
   ['/landcover-grid.bin', ['lib/landcover-grid.bin', 'application/octet-stream']],
   ['/proto/motion', ['proto/motion.html', 'text/html; charset=utf-8']],   // Prototyp: Wind- und Thermik-Motion (nicht verlinkt)

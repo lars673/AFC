@@ -4,7 +4,7 @@
  * Lokales System: x = rechts, y = oben, z = Flugrichtung; Ursprung = Karabiner des Piloten. Masse in Metern.
  * update({ fold, foldSide, brakeL, brakeR, flutter, time }) verformt die Kappe (Klapper, Bremsen, Flattern).
  */
-import * as THREE from 'three';
+import * as THREE from '/vendor/three/three.module.js';
 
 const SPAN = 11.0, R = 6.7, HC = 7.1, C0 = 2.65, CELLS = 48, NU = 240, NV = 34;
 
