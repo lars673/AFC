@@ -102,6 +102,86 @@ function slopeLines(E, box, n, seed) {   // Hangaufwind: kurze Linien bergauf an
 
 export const SCENES = {
 
+  // Thermik entsteht: Grindelwald, Sonnenhang unter First. Wärmebild, Blase löst sich an der Felskante, Basis, Tageszeit
+  'thermik-entsteht': {
+    dur: 28, still: 12, summer: true, snow: 2900, exposure: .68, sun: { az: 135, el: 50 },
+    steps: [
+      { t: 0, h: 'Die Sonne wärmt den Boden', p: 'Nicht die Luft. Fels, Geröll und Äcker werden schnell warm, Wald, Wiese und See bleiben kühler. Hier als Wärmebild.' },
+      { t: 5, h: 'Ablösung an der Kante', p: 'Die warme Luft am Boden ist leichter. Sie sammelt sich, fliesst den Hang hinauf und löst sich an einer Kante, hier am Felsband.' },
+      { t: 9.5, h: 'Steigen und abkühlen', p: 'Die Blase kühlt beim Steigen um etwa 1 °C pro 100 m ab. Solange sie wärmer bleibt als die Luft rundherum, steigt sie weiter.' },
+      { t: 14.5, h: 'Die Basis', p: 'Beim Taupunkt wird der Wasserdampf sichtbar: ein Cumulus. Basis ungefähr 125 m mal Abstand von Temperatur und Taupunkt am Boden.' },
+      { t: 20.5, h: 'Die Tageszeit', p: 'Morgens wärmt die Sonne zuerst die Osthänge, mittags die Südhänge, am Nachmittag die Westhänge. Im Zeitraffer.' }
+    ],
+    setup(E) {
+      const { THREE, ll, hAt, V3, ss, s5 } = E;
+      const P0 = ll(46.6505, 8.0315), K = ll(46.6565, 8.0295), BASE = 2980;
+      const y0 = hAt(P0.x, P0.z), yK = hAt(K.x, K.z);
+      // Warmluftblase: weiche, leuchtende Kugel mit wabernder Form
+      const bMat = new THREE.ShaderMaterial({ uniforms: { uA: { value: 0 }, uT: { value: 0 } }, transparent: true, depthWrite: false,
+        vertexShader: `uniform float uT; varying vec3 vN, vV; void main(){ vec3 p = position; float w = sin(p.x*3.1+uT*1.3)*sin(p.y*2.7+uT*1.1)*sin(p.z*2.9+uT*.9); p *= 1. + .12*w; p.y *= .78; vec4 mv = modelViewMatrix*vec4(p,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
+        fragmentShader: `uniform float uA; varying vec3 vN, vV; void main(){ float f = abs(dot(normalize(vN), normalize(vV))); float a = (pow(1.-f, 1.6)*.75 + .18) * uA; gl_FragColor = vec4(mix(vec3(1.,.45,.12), vec3(1.,.8,.4), f), a); }` });
+      const bubbles = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), bMat.clone()); m.renderOrder = 6; E.scene.add(m); return m; });
+      // Blasenweg: sammelt sich im Hang, fliesst zur Kante, löst sich und steigt (Zeitraffer)
+      const bub = (u) => {
+        if (u < 0) return null;
+        const a = ss(0, 1.2, u);
+        if (u < 3) { const k = ss(0, 3, u); const x = P0.x + (K.x - P0.x) * k, z = P0.z + (K.z - P0.z) * k; const r = 40 + 50 * ss(0, 2, u); return { p: new THREE.Vector3(x, hAt(x, z) + r * .55, z), r, a }; }
+        const k = u - 3, y = yK + 60 + k * 95 + k * k * 6, r = 90 + k * 14;
+        return { p: new THREE.Vector3(K.x + Math.sin(k * .5) * 15 + k * 8, Math.min(y, BASE + 60), K.z - k * 6), r, a: a * (1 - ss(BASE - 250, BASE + 50, y)) };
+      };
+      // Aufwindfäden in der Säule über der Kante
+      const rnd = lcg(77), col = [];
+      for (let k = 0; k < 22; k++) { const pts = [], r0 = 30 + rnd() * 70, ph = rnd() * 6.28; for (let i = 0; i < 260; i++) { const y = yK + 30 + i * 3.4, a = ph + i * .09; pts.push(K.x + 20 + Math.cos(a) * r0 * (1 + i / 400) + i * .5, y, K.z - 10 + Math.sin(a) * r0 * (1 + i / 400)); if (y > BASE - 20) break; } col.push({ pts, kind: 3 }); }
+      E.flow(col);
+      const glider = E.glider({ top: '#1f5fbf', accent: '#f2f2f2' });
+      const GP = t => { const u = t - 15.5, a = u * .55; return new THREE.Vector3(K.x + 30 + Math.cos(a) * 70, Math.min(BASE - 110, 2690 + u * 30), K.z - 20 + Math.sin(a) * 70); };
+      const SUN = [[0, 135, 50], [20.5, 135, 50], [22, 95, 28], [24.5, 175, 62], [27, 255, 34], [28, 262, 30]];
+      const sunAt = t => { let i = 0; while (i < SUN.length - 2 && t > SUN[i + 1][0]) i++; const [t0, a0, e0] = SUN[i], [t1, a1, e1] = SUN[i + 1], k = s5(t0, t1, t); return { az: a0 + (a1 - a0) * k, el: e0 + (e1 - e0) * k }; };
+      const T0 = 5.2;
+      return {
+        labels: [
+          { txt: 'Fels und Geröll: warm', at: () => new THREE.Vector3(K.x, yK + 40, K.z + 60), t0: 1.2, t1: 5, cls: 'warn' },
+          { txt: 'Wald: kühler', at: () => V3(46.641, 8.052, 1500), t0: 1.8, t1: 5, cls: 'info' },
+          { txt: 'Eiger-Nordwand im Schatten: kalt', at: () => V3(46.585, 8.005, 3000), t0: 2.4, t1: 5, cls: 'info' },
+          { txt: 'Warme Luft sammelt sich', at: st => st.B0 ? st.B0.p.clone().add(new THREE.Vector3(0, st.B0.r + 15, 0)) : new THREE.Vector3(), t0: 5.8, t1: 8 },
+          { txt: 'Löst sich an der Felskante', at: st => st.B0 ? st.B0.p.clone().add(new THREE.Vector3(0, st.B0.r + 15, 0)) : new THREE.Vector3(), t0: 8.2, t1: 10.2 },
+          { txt: '+2 °C wärmer als die Umgebung', at: st => st.B0 ? st.B0.p.clone().add(new THREE.Vector3(0, st.B0.r + 20, 0)) : new THREE.Vector3(), t0: 10.4, t1: 12.4, cls: 'warn' },
+          { txt: 'kühlt 1 °C pro 100 m ab', at: st => st.B0 ? st.B0.p.clone().add(new THREE.Vector3(0, st.B0.r + 20, 0)) : new THREE.Vector3(), t0: 12.5, t1: 14.6 },
+          { txt: 'Taupunkt erreicht: Basis', at: () => new THREE.Vector3(K.x + 60, BASE - 30, K.z - 40), t0: 15, t1: 20 },
+          { txt: 'Osthänge zuerst warm', at: () => V3(46.66, 8.08, 2200), t0: 21.2, t1: 23.3, cls: 'warn' },
+          { txt: 'Mittags die Südhänge', at: () => V3(46.656, 8.03, 2300), t0: 23.6, t1: 25.4, cls: 'warn' },
+          { txt: 'Nachmittags die Westhänge', at: () => V3(46.64, 8.0, 2000), t0: 25.7, t1: 28, cls: 'warn' }
+        ],
+        at(t) {
+          const B0 = bub(t - T0), B1 = bub(t - T0 - 6.5);
+          [B0, B1].forEach((B, i) => { const m = bubbles[i]; m.visible = !!B && B.a > .01; if (m.visible) { m.position.copy(B.p); m.scale.setScalar(B.r); m.material.uniforms.uA.value = B.a * (1 - ss(19.5, 20.5, t)) * (i ? 1 - ss(14.5, 15.5, t) : 1); m.material.uniforms.uT.value = t; } });
+          const gv = t > 15.3 && t < 20.6; glider.visible = gv;
+          const gp = gv ? fly(glider, GP, t, { bank: 1.2 }) : GP(15.5);
+          const cuA = ss(13.2, 17.5, t), cu = [{ ...K, x: K.x + 60, z: K.z - 60, base: BASE, r: 700, top: BASE + 1300, a: cuA }];
+          cu.push({ x: K.x + 2600, z: K.z - 900, base: BASE + 40, r: 650, top: BASE + 1000, a: cuA * .8 * ss(15, 19, t) }, { x: K.x - 2400, z: K.z - 300, base: BASE + 20, r: 600, top: BASE + 900, a: cuA * .75 * ss(16, 20, t) });
+          const heat = (1 - ss(4.2, 6, t)) * .95 + ss(20, 21.5, t) * .95;
+          return { B0, gp, sun: sunAt(t), heat, cu, cloudTime: t * 5, show: [0, 0, 0, ss(9, 11, t) * (1 - ss(19.5, 20.5, t))], local: 0 };
+        },
+        cam(t, st) {
+          const g = st.gp, b = st.B0 ? st.B0.p : new THREE.Vector3(K.x, yK, K.z);
+          const S = [
+            [0, { pos: V3(46.603, 7.995, 2900), look: V3(46.645, 8.035, 1700) }],
+            [4.5, { pos: V3(46.622, 8.012, 2500), look: V3(46.652, 8.031, 2000) }],
+            [8, { pos: new THREE.Vector3(K.x - 650, yK + 120, K.z + 900), look: new THREE.Vector3(K.x, yK + 40, K.z) }],
+            [10, { pos: new THREE.Vector3(b.x - 700, b.y + 60, b.z + 1000), look: b.clone() }],
+            [14, { pos: new THREE.Vector3(b.x - 1100, b.y + 120, b.z + 1700), look: b.clone() }],
+            [16.5, { pos: new THREE.Vector3(K.x - 80, g.y - 22, K.z + 105), look: new THREE.Vector3(K.x + 30, g.y + 95, K.z - 20) }],
+            [20, { pos: new THREE.Vector3(K.x - 100, g.y - 18, K.z + 125), look: new THREE.Vector3(K.x + 30, g.y + 100, K.z - 20) }],
+            [22, { pos: V3(46.592, 8.03, 4200), look: V3(46.648, 8.04, 1800) }],
+            [28, { pos: V3(46.592, 8.02, 4300), look: V3(46.648, 8.035, 1800) }]
+          ];
+          const c = keyCam(S, t, s5);
+          return { ...c, near: c.pos.distanceTo(g) < 600 ? .5 : 4, fov: 50 + 18 * E.win(t, 15.2, 21, 1.2) };
+        }
+      };
+    }
+  },
+
   // Inversion und Nebelmeer: Thunersee und Bödeli unter Hochnebel, Niederhorn in der Sonne
   inversion: {
     dur: 26, still: 7, snow: 950, exposure: .8, sun: { az: 168, el: 24 }, fog: [.62, .72, .88],

@@ -139,9 +139,9 @@ const TERRAIN_COLOR = /* glsl */`
   if (uDim.y > 0.) col *= 1. - uDim.y * smoothstep(uDim.x + 30., uDim.x - 60., hh);   // unter dem Hochnebel: kein direktes Sonnenlicht
   if (uHeat > 0.) {   // Wärmebild: sonnige Flächen, Fels und Geröll warm, Wald, Wiese im Schatten und See kühl
     float sunF = clamp(dot(nW, uSunD), 0., 1.);
-    float warm = clamp(sunF * (.55 + .5 * rock - .4 * forest) * (1. - lake) * (1. - snow * .8), 0., 1.);
+    float warm = clamp(sunF * sunF * (.42 + .75 * rock - .5 * forest) * (1. - lake) * (1. - snow * .85), 0., 1.);
     vec3 hc = mix(mix(vec3(.02,.05,.22), vec3(.25,.05,.25), smoothstep(.1,.35,warm)), mix(vec3(.9,.25,.04), vec3(1.,.8,.25), smoothstep(.7,.95,warm)), smoothstep(.3,.7,warm));
-    col = mix(col, hc * .55, uHeat * .7);
+    col = mix(col, hc * .7, uHeat * .8);
   }
   diffuseColor.rgb = col;
 `;
@@ -591,7 +591,7 @@ function build(el, S, W, opts) {
     // Kamera: Szenenweg plus Drehen/Zoomen des Nutzers um den Blickpunkt
     const C = sc.cam(t, st);
     _off.copy(C.pos).sub(C.look);
-    const r = _off.length() * cam.zoom, yaw = Math.atan2(_off.x, _off.z) + cam.az, pit = clamp(Math.asin(clamp(_off.y / (r / cam.zoom), -1, 1)) + cam.el, -.2, 1.35);
+    const r = _off.length() * cam.zoom, yaw = Math.atan2(_off.x, _off.z) + cam.az, pit = clamp(Math.asin(clamp(_off.y / (r / cam.zoom), -1, 1)) + cam.el, -1.3, 1.4);
     camera.position.set(C.look.x + Math.sin(yaw) * Math.cos(pit) * r, C.look.y + Math.sin(pit) * r, C.look.z + Math.cos(yaw) * Math.cos(pit) * r);
     camera.position.y = Math.max(camera.position.y, hAt(camera.position.x, camera.position.z) + (C.near < 1 ? 25 : 120));
     camera.near = C.near ?? 4; camera.fov = C.fov ?? 50; camera.updateProjectionMatrix();
