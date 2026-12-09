@@ -5,7 +5,7 @@
 (() => {
   'use strict';
   const A = window.AFCLearn3D; if (!A) return;
-  const { D2R, clamp, mix, sstep, pulse, hexc, mixc, add, sub, scl, dot, crs, len, nrm, lerp3, rotAx, hash, G, FLOOR, FIELD, CABLE, LAKE,
+  const { D2R, clamp, mix, sstep, pulse, hexc, mixc, add, sub, scl, dot, crs, len, nrm, lerp3, rotAx, hash, Gf: G, FLOOR, FIELD, CABLE, LAKE,
     frameOnPath, frameFrom, yawOf, azFor, spline, pathByLength, kOff, legDrop, segM, basis, boxM } = A.U;
   const def = A.def;
   const ID_FRAME = o => ({ o, f: [1, 0, 0], u: [0, 1, 0], r: [0, 0, 1] });
@@ -822,7 +822,7 @@
           const hit = water.P(w0), dt = tt - w0, sink = Math.min(1, dt / 0.6);
           const o = add([hit[0] + dt * 1.2, FLOOR - 2 + 0.6, hit[2]], [0, 0, 0]);
           const awayZ = sstep(1.5, 5, dt) * 3.5;
-          return [{ X: frameFrom(add(o, [-dt * 0.4, 0, awayZ]), 0, 0, 0), noShadow: true, noLines: false, w: { theta: mix(10, 85, sstep(0, 2.5, dt)), lay: sstep(1.6, 3, dt) * 0.85, infl: mix(1, 0.2, sstep(0.5, 3, dt)), flutter: 0.3 },
+          return [{ X: frameFrom(add(o, [-dt * 0.4, 0, awayZ]), 0, 0, 0), noShadow: true, noLines: false, w: { theta: mix(10, 85, sstep(0, 2.5, dt)), lay: sstep(1.6, 3, dt) * 0.85, layY: -0.55, infl: mix(1, 0.2, sstep(0.5, 3, dt)), flutter: 0.3 },
             p: { sit: 0.4, lean: 10, head: 6, handL: [0.5, 0.2, -0.5], handR: [0.5, 0.2, 0.5] } }];
         },
         cam(t, c) {
