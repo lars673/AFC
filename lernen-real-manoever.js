@@ -360,6 +360,50 @@ function abstieg(E) {
   };
 }
 
+// Notschirm: unkontrollierbarer Schirm, Griff, werfen, Hauptschirm einholen, landen mit Abrollen (Feld bei Matten)
+function notschirm(E) {
+  const { THREE, ll, hAt, ss, s5 } = E;
+  const g = E.glider({ top: '#3b5bd6', accent: '#f2c230' }), rs = E.reserve({});
+  const C = ll(46.6815, 7.8705), GY = hAt(C.x, C.z), sp = t => 1 - ss(5, 7, t);
+  const raw = t => flight(THREE, t, { p0: new THREE.Vector3(C.x, GY + 125, C.z), yaw0: .4, rate: t => 2.1 * sp(t), speed: t => 8 * sp(t) + .9, sink: t => 7.5 * sp(t) + 5.3 * ss(6.5, 8.5, t) + 1.5 * (1 - ss(6.5, 8.5, t)) * (1 - sp(t)) });
+  let tL = 28; for (let u = 9; u < 28; u += .05) { const q = raw(u); if (q.p.y <= hAt(q.p.x, q.p.z) + 1.02) { tL = u; break; } }
+  const path = t => { const q = raw(Math.min(t, tL)); q.p.y = Math.max(q.p.y, hAt(q.p.x, q.p.z) + 1.02); return q; };
+  E.trees(46.6815, 7.8705, 900, 500, [[C.x, C.z, 160]]);
+  return {
+    labels: [
+      { txt: 'Nicht mehr kontrollierbar', at: lab(THREE, 4.5), t0: .5, t1: 3, cls: 'warn' },
+      { txt: 'Zum Griff schauen', at: lab(THREE, 1.2), t0: 3, t1: 4.5 },
+      { txt: 'Kräftig in den freien Raum werfen', at: lab(THREE, 4.5), t0: 4.6, t1: 8 },
+      { txt: 'Hauptschirm einholen', at: lab(THREE, 3), t0: 8.6, t1: 13.5 },
+      { txt: 'Füsse zusammen, abrollen', at: lab(THREE, 3), t0: tL - 4, t1: tL + 3 }
+    ],
+    at(t) {
+      const { p, yaw } = path(t), throwK = ss(4.5, 5.6, t), op = ss(5.6, 7.2, t), inn = ss(8.6, 11.5, t), land = ss(tL, tL + .7, t), down = ss(tL + 1, tL + 4, t);
+      const spin = sp(t);
+      // Hauptschirm: Klapper und Drehen, dann eingeholt (Stall, hängt hinten), am Boden ausgelegt
+      const lay = ss(tL + .5, tL + 3, t);
+      pose(g, { p, yaw, roll: .9 * spin, t, cy: 0, fold: .8 * spin + .3 * (1 - spin) * (1 - inn), foldSide: -1, stall: .55 * (1 - spin) + .4 * inn, wingPitch: (-.5 * (1 - spin) - 1.0 * inn) * (1 - lay), wingRoll: .3 * (1 - spin) * (1 - inn),
+        brakeL: .3 + .6 * inn, brakeR: .3 + .6 * inn, flutter: 1.2, stand: t > 6.5 ? 1 : 0, sit: 0, pilotPitch: -1.35 * land, pilotRoll: -.3 * spin, lay, ground: lay > 0 ? (lx, lz) => GY - p.y : null, groundY: -1.02 });
+      if (t > tL) g.position.y -= land * .6;
+      // Retter: aus dem Container seitlich weg, öffnet, zieht nach oben; nach der Landung fällt er um
+      const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), up = new THREE.Vector3(0, 1, 0);
+      rs.visible = t > 4.5;
+      const out = side.clone().multiplyScalar(throwK * 5 * (1 - op * .9)).add(up.clone().multiplyScalar(1.1 + throwK * 1.5 * (1 - op)));
+      rs.position.copy(p).add(out); rs.position.y -= land * .6;
+      rs.rotation.set(0, 0, 0); rs.rotateOnWorldAxis(new THREE.Vector3(-side.z, 0, side.x), (1 - op) * 1.3 * (1 - throwK * .3) + down * 1.45);
+      rs.userData.set(Math.max(.02, op * (1 - down * .85)), t);
+      return { p, ...SKY(ll, t) };
+    },
+    cam(t, st) {
+      const p = st.p, yaw = path(t).yaw;
+      const K = [[0, chase(THREE, p, yaw, -9, 2, -11, 3)], [4.3, chase(THREE, p, yaw, -8, 1, -9, 1.5)], [5.6, { pos: new THREE.Vector3(p.x + 16, p.y + 1, p.z + 14), look: new THREE.Vector3(p.x, p.y + 3, p.z) }],
+        [9, { pos: new THREE.Vector3(p.x + 15, p.y + 3, p.z + 12), look: new THREE.Vector3(p.x, p.y + 4, p.z) }], [Math.max(14, tL - 5), { pos: new THREE.Vector3(p.x + 14, p.y - 4, p.z + 10), look: new THREE.Vector3(p.x, p.y + 3, p.z) }],
+        [tL, { pos: new THREE.Vector3(p.x + 12, p.y + 1, p.z + 10), look: new THREE.Vector3(p.x, p.y + 1.5, p.z) }], [28, { pos: new THREE.Vector3(p.x + 13, p.y + 3, p.z + 11), look: new THREE.Vector3(p.x, p.y, p.z) }]];
+      return { ...keyCam(K, t, s5), near: .3 };
+    }
+  };
+}
+
 export const MANOEUVRES = {
   start: { dur: 17, still: 6, summer: true, snow: 2900, exposure: .7, sun: { az: 150, el: 50 },
     steps: [
@@ -434,4 +478,13 @@ export const MANOEUVRES = {
       { t: 28, h: 'Ausleiten', p: 'Gewicht zur Mitte, innere Bremse langsam freigeben, über mehrere Runden. Nicht abrupt, sonst schiesst er hoch.' },
     ],
     setup: abstieg },
+  notschirm: { dur: 28, still: 7.5, summer: true, snow: 2900, exposure: .7, sun: { az: 165, el: 52 },
+    steps: [
+      { t: 0, h: 'Wann ziehen', p: 'Nach einer Kollision, bei einem Schirm, der sich nicht kontrollieren lässt, oder tief in Not. Nicht zu lange warten.' },
+      { t: 3, h: 'Schauen', p: 'Zum Griff schauen. Im Stress findet die Hand ihn sonst nicht.' },
+      { t: 4.4, h: 'Greifen, ziehen, werfen', p: 'Griff fest packen, Container mit einer klaren Bewegung öffnen, kräftig in den freien Luftraum werfen, loslassen.' },
+      { t: 8.5, h: 'Hauptschirm einholen', p: 'Hintere Gurte kräftig und tief ziehen, damit die beiden Schirme nicht gegeneinander arbeiten.' },
+      { t: 15, h: 'Landen', p: 'Aufrecht hängen, Füsse und Beine zusammen, Knie leicht gebeugt. Nie stehend landen, immer abrollen.' },
+    ],
+    setup: notschirm },
 };
