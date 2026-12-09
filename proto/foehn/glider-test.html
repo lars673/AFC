@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset=utf-8><style>body{margin:0;background:#9cc3e8}</style></head><body>
+<script type=module>
+import * as THREE from '/vendor/three/three.module.js';
+import { buildGlider, buildReserve } from '/lernen-schirm.js';
+const q = new URLSearchParams(location.search), states = JSON.parse(q.get('s') || '[{}]'), W = innerWidth, H = innerHeight;
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); document.body.appendChild(r.domElement); r.shadowMap.enabled = true;
+r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = .9;
+const sc = new THREE.Scene(); sc.background = new THREE.Color(0x9cc3e8);
+sc.add(new THREE.HemisphereLight(0xcfe3ff, 0x556644, 1.2)); const sun = new THREE.DirectionalLight(0xffffff, 2.5); sun.position.set(20, 40, 15); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60 }); sc.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x4f7a3a })); ground.rotation.x = -Math.PI / 2; ground.position.y = -1.02; ground.receiveShadow = true; sc.add(ground);
+const n = states.length, cols = Math.ceil(Math.sqrt(n));
+states.forEach((st, i) => {
+  const g = st.reserve ? buildReserve() : buildGlider(); g.position.set((i % cols) * 16, 0, Math.floor(i / cols) * -18); if (st.yaw) g.rotation.y = st.yaw;
+  if (st.reserve) g.userData.set(st.open ?? 1); else { if (st.wingPitch) g.userData.wing.rotation.x = st.wingPitch; g.userData.update({ time: 1, ...st }); }
+  sc.add(g);
+});
+const cam = new THREE.PerspectiveCamera(40, W / H, .1, 2000);
+const cx = (cols - 1) * 8, cz = -(Math.ceil(n / cols) - 1) * 9;
+const v = JSON.parse(q.get('v') || '[1,0.6,1]'), d = Number(q.get('d') || 26 + cols * 10);
+cam.position.set(cx + v[0] * d, 4 + v[1] * d, cz + v[2] * d); cam.lookAt(cx, 3, cz);
+r.render(sc, cam); window.READY = true;
+</script></body></html>

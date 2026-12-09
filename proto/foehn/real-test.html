@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width"><link rel=stylesheet href="/app.css">
+<style>body{margin:0;background:#000} #b{width:100vw;height:100vh;aspect-ratio:auto;max-height:none;border-radius:0}</style></head><body>
+<div id=b class="ln-3d l3d"></div>
+<script type=module>
+const q = new URLSearchParams(location.search);
+const m = await import('/lernen-real.js');
+const h = m.mount(document.getElementById('b'), q.get('id') || 'talwind', { capture: true, t: Number(q.get('t') || 0), quality: q.get('q') || 'hi', dpr: 1, acc: Number(q.get('acc') || 2) });
+await h.whenReady; window.H = h; window.READY = true;
+</script></body></html>
