@@ -699,7 +699,8 @@
         // fertig entpackte Bilder hochladen (höchstens 10 je Bild)
         g.up = 0;
         if (g.wait) for (const [k, ent] of g.tiles) { if (!ent.src) continue; if (g.up >= 10) break; const nd = this._wtNode(k); if (!nd) { g.tiles.delete(k); this._wtFree(ent); g.wait--; continue; } this._wtUpload(ent, nd); g.wait--; g.up++; }
-        const k = this.canvas.height / (2 * Math.tan(fov * D2R / 2)), reach = W.reach;
+        // Detail nach Bildpunkten, aber auf Retina-Handys nicht für jedes Gerätepixel (spart rund die Hälfte der Kacheln, kaum sichtbar)
+        const k = this.canvas.height * Math.min(1, 1.5 / Math.max(1, this.canvas.height / Math.max(1, this.h))) / (2 * Math.tan(fov * D2R / 2)), reach = W.reach;
         this._wtList = AW.select(W.w, W, { eye, mvp, k }, { tau: W.tau, ready: nd => this._wtReady(nd), clip: b => Math.hypot(Math.max(b[0], 0, -b[3]), Math.max(b[2], 0, -b[5])) < reach });
         // zu viele Kacheln: etwas gröber; wieder Luft: feiner (nie feiner als der Grundwert)
         const n = this._wtList.length, base = this.o.spin ? 1.6 : 1.25;
@@ -728,7 +729,7 @@
         if (!e || !e.tex) continue;
         if (!e.t0) e.t0 = now;
         e.used = fr;
-        const m = this.o.manual || this.still ? 0 : 1 - clamp((now - e.t0) / 550, 0, 1);
+        const m = this.o.manual || this.still ? 0 : 1 - clamp((now - e.t0) / 300, 0, 1);
         if (m > 0) busy = true;
         gl.uniform1f(P.u.u_morph, m * m);
         gl.bindTexture(gl.TEXTURE_2D, e.tex);

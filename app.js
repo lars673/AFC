@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '12.29.1';
+const APP_VER = '12.29.2';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -5840,7 +5840,7 @@ function v3dScene(g, area) {
   sc.setDrape(BASES.photo.url).then(ok => { if (V3.scene !== sc || !ok) return; $('#v3dBaseBtn').hidden = false; $('#v3dAttr').hidden = !V3.base; });
   // Echte Welt (swisstopo-Kacheln): Schnee aus der Schneekarte bzw. nach Jahreszeit des gewählten Tags
   sc.setSnow(SNOW.data, v3dMonth());
-  sc.onWelt = ok => { if (V3.scene !== sc || !ok) return; $('#v3dBaseBtn').hidden = false; v3dAttr(); };
+  sc.onWelt = ok => { if (V3.scene !== sc || !ok) return; $('#v3dBaseBtn').hidden = false; v3dAttr(); if (V3.reg) { V3.reg.mk = null; v3dRegionMarkers(); } };
   $('#v3dLoad').hidden = true;
   return sc;
 }
@@ -6584,13 +6584,15 @@ const PIL_COL = s => (s >= 85 ? [0.25, 1, 0.55] : s >= 80 ? [0.5, 1, 0.35] : s >
     Nadel wachsen mit dem Score, die Zahl steht darüber. Klar technisch, damit es nicht wie Thermik aussieht. */
 const pilF = s => Math.min(1, Math.max(0.04, s / 100));
 /** Höhe der Nadel über Grund (m): dort steht die Zahl. */
-const pilH = (sc, s, big = 1) => sc.R * 0.12 * (big > 1 ? 1.2 : 1) * (0.25 + 0.75 * pilF(s));
+// In der echten Welt (Lars 2026-12-12: «viel zu gross und störend») klein und nah am Boden: die Landschaft steht im Vordergrund.
+const pilH = (sc, s, big = 1) => (sc.welt ? Math.min(sc.R * 0.12, 220) : sc.R * 0.12) * (big > 1 ? 1.2 : 1) * (0.25 + 0.75 * pilF(s));
 function pilSet(sc, items, big = 1) {
   const R = sc.R, f = pilF;
-  sc.setPillars(items.map(p => ({ lat: p.o.lat, lon: p.o.lon, h: pilH(sc, p.s, big), color: PIL_COL(p.s), w: 13 * big, f: f(p.s) })), 2);
+  const wl = sc.welt, rr = wl ? Math.min(R * 0.035, 90) : R * 0.035;
+  sc.setPillars(items.map(p => ({ lat: p.o.lat, lon: p.o.lon, h: pilH(sc, p.s, big), color: PIL_COL(p.s), w: (wl ? 4 : 13) * big, f: f(p.s) })), 2);
   const kLo = Math.cos(46.7 * D2R) * 111320, ring = (o, r) => Array.from({ length: 41 }, (_, i) => [o.lat + Math.sin(i / 40 * 2 * Math.PI) * r / 111320, o.lon + Math.cos(i / 40 * 2 * Math.PI) * r / kLo, null]);
   const col = s => [...PIL_COL(s), 0.95];
-  sc.setLines('pilRing', items.flatMap(p => { const r = R * 0.035 * f(p.s); return [{ pts: ring(p.o, r), color: col(p.s), width: 2.6 * big, agl: 12 }, { pts: ring(p.o, R * 0.035), color: [1, 1, 1, 0.35], width: 1.2 * big, agl: 12, dash: 60 }]; }), { bias: 0.002 });
+  sc.setLines('pilRing', items.flatMap(p => { const r = rr * f(p.s); return [{ pts: ring(p.o, r), color: col(p.s), width: (wl ? 1.6 : 2.6) * big, agl: wl ? 3 : 12 }, { pts: ring(p.o, rr), color: [1, 1, 1, 0.35], width: (wl ? 0.8 : 1.2) * big, agl: wl ? 3 : 12, dash: wl ? 20 : 60 }]; }), { bias: 0.002 });
 }
 function v3dPillars(sites) {
   const sc = V3.scene; if (!sc) return;
