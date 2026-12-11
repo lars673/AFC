@@ -1,0 +1,205 @@
+// Echte 3D-Welt mit Three.js (WebGPU, sonst WebGL2): Gelände und Luftbild aus welt.js (window.AFCWelt), Himmel mit Lichtstreuung,
+// Seen mit Spiegelung, Sonnenschatten, Dunst. Daten, Kachelwahl und Netze teilt sie mit der bisherigen Ansicht (view3d.js).
+import * as THREE from './vendor/three/three.webgpu.js';
+import { attribute, texture, vec3, vec4, float, mix, smoothstep, fog, rangeFogFactor, uniform, positionWorld, cameraPosition, length, exp, max, min, normalWorld, dot, pow, clamp } from './vendor/three/three.tsl.js';
+import { SkyMesh } from './vendor/three/addons/gpu/SkyMesh.js';
+
+const D2R = Math.PI / 180, M_LAT = 111320;
+
+/** Sonnenstand (Grad) für Zeit ms an einem Ort: { elev, az } (az wie ein Kompass). */
+export function sunAt(ms, latDeg, lonDeg) {
+  const jd = ms / 86400000 + 2440587.5, T = (jd - 2451545) / 36525, Mr = ((357.52911 + 35999.05029 * T) % 360) * D2R;
+  const C = (1.914602 - 0.004817 * T) * Math.sin(Mr) + 0.019993 * Math.sin(2 * Mr) + 0.000289 * Math.sin(3 * Mr);
+  const lam = (((280.46 + 36000.77 * T) % 360) + C) * D2R, eps = (23.439291 - 0.0130042 * T) * D2R, dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+  const gmst = (280.46061837 + 360.98564736629 * (jd - 2451545)) % 360, ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+  const H = (gmst + lonDeg) * D2R - ra, la = latDeg * D2R;
+  const elev = Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(H));
+  const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(la) - Math.tan(dec) * Math.cos(la));
+  return { elev: elev / D2R, az: (az / D2R + 540) % 360 };
+}
+
+export class Welt3 {
+  /**
+   * host: Element, o: { lat, lon, base ('/welt'), maxTiles }. Danach setView() und setSun(); ready: Promise, sobald die groben Kacheln da sind.
+   */
+  constructor(host, o = {}) {
+    const AW = window.AFCWelt;
+    this.host = host; this.o = o; this.AW = AW;
+    this.lat = o.lat; this.lon = o.lon;
+    this.mLon = M_LAT * Math.cos(o.lat * D2R);
+    this.w = AW.shared(o.base || '/welt');
+    this.sc = { key: 'w3:' + o.lat + ',' + o.lon, lat: o.lat, lon: o.lon, mLon: this.mLon, ex: 1, grid: null };
+    this.tau = o.tau || 1.25;
+    this.view = { t: [0, 0, 0], az: 200, el: 20, dist: 3000 };
+    this.tiles = new Map(); this.frame = 0; this.up = 0; this.cap = o.maxTiles || ((innerWidth < 700) ? 320 : 600);
+
+    const r = this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: !!o.webgl });
+    r.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+    r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 0.95;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    host.appendChild(r.domElement); r.domElement.style.display = 'block'; r.domElement.style.width = '100%'; r.domElement.style.height = '100%';
+
+    const S = this.scene = new THREE.Scene();
+    this.cam = new THREE.PerspectiveCamera(o.fov || 38, 1, 5, 120000);
+
+    // Himmel: physikalische Lichtstreuung (Rayleigh + Mie)
+    const sky = this.sky = new SkyMesh(); sky.scale.setScalar(200000);
+    sky.turbidity.value = 2.2; sky.rayleigh.value = 1.1; sky.mieCoefficient.value = 0.004; sky.mieDirectionalG.value = 0.8;
+    S.add(sky);
+
+    // Licht: Sonne mit Schatten, Himmelslicht aus der Umgebung
+    const sun = this.sun = new THREE.DirectionalLight(0xffffff, 3.2);
+    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 1.5;
+    const sc = sun.shadow.camera; sc.near = 10; sc.far = 40000;
+    S.add(sun); S.add(sun.target);
+    this.hemi = new THREE.HemisphereLight(0xbcd4f0, 0x5a5040, 0.9); S.add(this.hemi);
+
+    // Dunst: Farbe des Horizonts, nimmt mit Entfernung zu
+    this.hazeCol = uniform(new THREE.Color(0.70, 0.78, 0.88));
+    this.hazeNear = uniform(1500); this.hazeFar = uniform(60000);
+    S.fogNode = fog(this.hazeCol, rangeFogFactor(this.hazeNear, this.hazeFar).pow(1.4).mul(0.8));
+
+    this.ix = AW.buildIndex(); this.uv = new THREE.BufferAttribute(AW.buildUV(), 2);
+    this.indexAttr = new THREE.BufferAttribute(this.ix.I, 1);
+    this.root = new THREE.Group(); S.add(this.root);
+
+    this._resize = () => this.resize(); addEventListener('resize', this._resize); this.resize();
+    this.setSun(Date.now());
+    this.ready = (async () => {
+      await r.init();
+      await this.w.prefetch(o.lat, o.lon, 4000, 7, 12000);
+      this._env();
+      return this.w.root.st === 2;
+    })();
+    this._off = this.w.onLoad(() => this.dirty = true);
+  }
+  resize() {
+    const w = Math.max(2, this.host.clientWidth), h = Math.max(2, this.host.clientHeight);
+    this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.dirty = true;
+  }
+  /** Szenenkoordinaten (m) eines Orts; y = Höhe über Meer. */
+  toLocal(lat, lon, h = 0) { return [(lon - this.lon) * this.mLon, h, -(lat - this.lat) * M_LAT]; }
+  ground(lat, lon) { return this.w.height(lat, lon) ?? 0; }
+  /** Kamera: Blick auf lat/lon aus Richtung az (Kompass), Neigung el, Abstand dist (m). */
+  setView(v) {
+    const t = this.toLocal(v.lat, v.lon, this.ground(v.lat, v.lon));
+    Object.assign(this.view, { t, az: v.az ?? this.view.az, el: v.el ?? this.view.el, dist: v.dist ?? this.view.dist });
+    this.dirty = true;
+  }
+  setSun(ms) {
+    const s = sunAt(ms, this.lat, this.lon); this.sunDeg = s;
+    const e = Math.max(-4, s.elev) * D2R, a = s.az * D2R;
+    this.sunDir = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize();
+    this.sky.sunPosition.value.copy(this.sunDir);
+    // tiefe Sonne: wärmer und schwächer, mehr Dunst in Sonnenfarbe
+    const k = THREE.MathUtils.clamp(s.elev / 35, 0, 1);
+    this.sun.color.setRGB(1, 0.78 + 0.22 * k, 0.55 + 0.45 * k); this.sun.intensity = 0.8 + 3.2 * Math.sqrt(k);
+    this.hemi.intensity = 0.2 + 0.35 * k;
+    this.hazeCol.value.setRGB(0.62 + 0.1 * k, 0.66 + 0.14 * k, 0.72 + 0.16 * k);
+    this._envDirty = true; this.dirty = true;
+  }
+  _env() {
+    // Umgebungslicht und Spiegelung aus dem Himmel (vorgefiltert)
+    const env = new THREE.Scene(), sky = new SkyMesh(); sky.scale.setScalar(1000);
+    for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) sky[k].value = this.sky[k].value;
+    sky.sunPosition.value.copy(this.sunDir); env.add(sky);
+    this.pmrem ||= new THREE.PMREMGenerator(this.renderer);
+    const rt = this.pmrem.fromScene(env, 0, 1, 2000);
+    this.scene.environment = rt.texture; this.scene.environmentIntensity = 0.3;
+    this._envDirty = false;
+  }
+
+  _material(tex) {
+    const m = new THREE.MeshStandardNodeMaterial();
+    const t = texture(tex), water = smoothstep(0.85, 0.7, t.a).mul(smoothstep(0.5, 0.9, attribute('seeEben', 'float')));   // Alpha 160 und völlig eben: See
+    m.colorNode = mix(t.rgb, t.rgb.mul(vec3(0.55, 0.62, 0.68)), water);
+    m.roughnessNode = mix(float(0.93), float(0.04), water);
+    m.metalnessNode = float(0);
+    return m;
+  }
+  _ready(nd) {
+    let e = this.tiles.get(nd.k);
+    if (e) { e.used = this.frame; return !!e.mesh; }
+    e = { used: this.frame, mesh: null };
+    this.tiles.set(nd.k, e);
+    createImageBitmap(nd.img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).then(bm => { e.bm = bm; this.dirty = true; }, () => this.tiles.delete(nd.k));
+    return false;
+  }
+  _build(e, nd) {
+    const AW = this.AW, m = AW.buildMesh(nd, this.sc), V = m.V, n = V.length / AW.STRIDE;
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), flat = new Float32Array(n);
+    // Seen sind im Höhenmodell völlig eben: Punkt eben, wenn alle Nachbarn gleich hoch sind
+    const H = nd.h, NB = AW.NB, NV = AW.NV, VQ = NV + 1, fl = (i, j) => { const k = (j + 1) * NB + i + 1, h = H[k]; return Math.abs(H[k - 1] - h) < 0.05 && Math.abs(H[k + 1] - h) < 0.05 && Math.abs(H[k - NB] - h) < 0.05 && Math.abs(H[k + NB] - h) < 0.05 ? 1 : 0; };
+    for (let j = 0; j < VQ; j++) for (let i = 0; i < VQ; i++) flat[j * VQ + i] = fl(i, j);
+    for (let i = 0; i < n; i++) {
+      const o = i * AW.STRIDE, nx = V[o + 4], nz = V[o + 5];
+      pos[i * 3] = V[o]; pos[i * 3 + 1] = V[o + 1]; pos[i * 3 + 2] = V[o + 2];
+      nor[i * 3] = nx; nor[i * 3 + 1] = Math.sqrt(Math.max(0, 1 - nx * nx - nz * nz)); nor[i * 3 + 2] = nz;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('uv', this.uv); g.setAttribute('seeEben', new THREE.BufferAttribute(flat, 1)); g.setIndex(this.indexAttr);
+    g.boundingBox = new THREE.Box3(new THREE.Vector3(m.box[0], m.box[1], m.box[2]), new THREE.Vector3(m.box[3], m.box[4], m.box[5]));
+    g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
+    const tex = new THREE.Texture(e.bm); tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false;
+    tex.anisotropy = 8; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.needsUpdate = true;
+    const mesh = new THREE.Mesh(g, this._material(tex));
+    mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.frustumCulled = false;
+    e.mesh = mesh; e.tex = tex; e.q = -1; e.bm = null; nd._mk = this.sc.key; nd._mbox = m.box;
+  }
+  _free(e) { if (!e.mesh) return; e.mesh.geometry.dispose(); e.mesh.material.dispose(); e.tex.dispose(); this.root.remove(e.mesh); }
+
+  _camera() {
+    const v = this.view, a = v.az * D2R, el = v.el * D2R, h = v.dist * Math.cos(el);
+    const eye = [v.t[0] - Math.sin(a) * h, v.t[1] + v.dist * Math.sin(el), v.t[2] + Math.cos(a) * h];
+    const c = this.cam; c.position.set(...eye); c.lookAt(v.t[0], v.t[1], v.t[2]);
+    c.near = Math.max(4, v.dist * 0.02); c.far = 120000; c.updateProjectionMatrix(); c.updateMatrixWorld();
+    return eye;
+  }
+  /** Ein Bild: Kacheln wählen, fertige hochladen, zeichnen. Gibt true zurück, wenn noch etwas lädt. */
+  async render() {
+    this.frame++;
+    const eye = this._camera(), c = this.cam, AW = this.AW;
+    if (this._envDirty && this.pmrem) this._env();
+    // fertig entpackte Luftbilder zu Netzen (höchstens 12 je Bild)
+    let up = 0;
+    for (const [k, e] of this.tiles) { if (!e.bm || e.mesh) continue; if (up++ >= 12) break; const nd = this._node(k); if (nd) this._build(e, nd); else { e.bm.close?.(); this.tiles.delete(k); } }
+    const mvp = new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).elements;
+    const k = this.renderer.domElement.height / (2 * Math.tan(c.fov * D2R / 2));
+    const list = AW.select(this.w, this.sc, { eye, mvp: Float32Array.from(mvp), k }, { tau: this.tau, ready: nd => this._ready(nd) });
+    const on = new Set();
+    for (const { nd, q } of list) {
+      const e = this.tiles.get(nd.k); if (!e || !e.mesh) continue;
+      on.add(e); e.used = this.frame;
+      if (e.q !== q) {
+        const g = e.mesh.geometry; g.clearGroups();
+        if (q === 15) g.addGroup(0, this.ix.I.length, 0); else for (let i = 0; i < 4; i++) if (q & (1 << i)) { const r = this.ix.ranges[i]; g.addGroup(r[0], r[1], 0); }
+        e.mesh.material = Array.isArray(e.mesh.material) ? e.mesh.material : [e.mesh.material];
+        e.q = q;
+      }
+      if (!e.mesh.parent) this.root.add(e.mesh);
+    }
+    for (const e of this.tiles.values()) if (e.mesh && e.mesh.parent && !on.has(e)) this.root.remove(e.mesh);
+    // Grafikspeicher: lange Unbenutztes weg
+    if (this.tiles.size > this.cap) {
+      const old = [...this.tiles].filter(([, e]) => this.frame - e.used > 30).sort((a, b) => a[1].used - b[1].used);
+      for (let i = 0; i < old.length && this.tiles.size > this.cap * 0.85; i++) { this._free(old[i][1]); this.tiles.delete(old[i][0]); }
+    }
+    this.tilesOn = on.size;
+    // Schatten folgt dem Blickziel
+    const t = this.view.t, R = Math.min(9000, Math.max(1500, this.view.dist * 1.4)), sd = this.sunDir;
+    const sh = this.sun.shadow.camera; sh.left = -R; sh.right = R; sh.top = R; sh.bottom = -R; sh.updateProjectionMatrix();
+    this.sun.target.position.set(t[0], t[1], t[2]); this.sun.position.set(t[0] + sd.x * 20000, t[1] + sd.y * 20000, t[2] + sd.z * 20000);
+    this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld();
+    this.hazeNear.value = Math.max(800, this.view.dist * 0.6);
+    this.renderer.render(this.scene, c);
+    return !!(this.w.loading || this.w.queue.size || [...this.tiles.values()].some(e => e.bm && !e.mesh) || [...this.tiles.values()].some(e => !e.mesh));
+  }
+  _node(k) {
+    // Schlüssel z/x/y zurück zum Knoten im Baum
+    const [z, x, y] = k.split('/').map(Number); let nd = this.w.root;
+    for (let l = 1; l <= z; l++) { const s = z - l, i = ((x >> s) & 1) | (((y >> s) & 1) << 1); if (!nd.kids || !nd.kids[i]) return null; nd = nd.kids[i]; }
+    return nd.st === 2 ? nd : null;
+  }
+  destroy() { this._off?.(); removeEventListener('resize', this._resize); for (const e of this.tiles.values()) this._free(e); this.renderer.dispose(); this.renderer.domElement.remove(); }
+}
