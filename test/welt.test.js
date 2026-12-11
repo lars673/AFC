@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import zlib from 'node:zlib';
+import vm from 'node:vm';
+import { packOf, parseIndex, buildPack, createWelt, serveWelt, s3Sign, remoteFromUrl } from '../lib/welt.js';
+
+// welt.js läuft im Browser (window.AFCWelt); hier in einer kleinen Sandbox laden
+function loadClient() {
+  const ctx = { window: {}, performance: { now: () => 0 }, console, URL, Math };
+  vm.runInNewContext(fs.readFileSync(new URL('../welt.js', import.meta.url), 'utf8'), ctx);
+  return ctx.window.AFCWelt;
+}
+const AW = loadClient();
+
+/** Höhenkachel wie tools/welt/bauen.py: Kopf, dann 67×67 Werte als dm-Unterschiede */
+function makeH(h, kids = 0, flags = 0) {
+  const NB = AW.NB, head = Buffer.alloc(16);
+  head.write('AFH1', 0, 'latin1'); head[4] = kids; head[5] = flags;
+  let lo = Infinity, hi = -Infinity; for (const v of h) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  head.writeFloatLE(lo, 8); head.writeFloatLE(hi, 12);
+  const d = new Int16Array(NB * NB), q = h.map(v => Math.round(v * 10));
+  for (let j = 0; j < NB; j++) for (let i = 0; i < NB; i++) {
+    const k = j * NB + i;
+    d[k] = i === 0 ? (j === 0 ? q[k] : q[k] - q[(j - 1) * NB]) : q[k] - q[k - 1];
+  }
+  return zlib.gzipSync(Buffer.concat([head, Buffer.from(d.buffer)]));
+}
+
+test('Koordinaten: LV95 hin und zurück auf unter 1 m (Eiger)', () => {
+  const [e, n] = AW.toLV(46.5776, 8.0053);
+  assert.ok(Math.abs(e - 2642200) < 1500 && Math.abs(n - 1158500) < 1500, `${e} ${n}`);
+  const [la, lo] = AW.toWGS(e, n);
+  assert.ok(Math.abs(la - 46.5776) * 111320 < 1 && Math.abs(lo - 8.0053) * 76000 < 1);
+});
+
+test('Höhenkachel entschlüsseln: Kinder, Zusätze, Höhen genau auf 10 cm', () => {
+  const NB = AW.NB, h = Array.from({ length: NB * NB }, (_, k) => 600 + (k % NB) * 1.3 + Math.floor(k / NB) * 2.1);
+  const buf = makeH(h, 0b1010, 3), raw = zlib.gunzipSync(buf);
+  const d = AW.decodeH(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+  assert.equal(d.kids, 0b1010); assert.equal(d.flags, 3);
+  for (const k of [0, 1, NB, NB * NB - 1, 1234]) assert.ok(Math.abs(d.h[k] - h[k]) <= 0.051, `${k}: ${d.h[k]} vs ${h[k]}`);
+});
+
+test('Häuser (.b) und Bäume (.t) entschlüsseln und in die Szene legen', () => {
+  // ein Dreieck, Sockel 1000 m
+  const head = Buffer.alloc(20); head.write('AFB1', 0, 'latin1'); head.writeUInt32LE(3, 4); head.writeUInt32LE(3, 8); head.writeFloatLE(1000, 12); head[16] = 2;
+  const pos = Buffer.from(new Int16Array([0, 0, 0, 100, 0, 50, 0, 100, 80]).buffer), col = Buffer.from([10, 20, 30, 40, 50, 60, 70, 80, 90]), idx = Buffer.from(new Uint16Array([0, 1, 2]).buffer);
+  const b = Buffer.concat([head, pos, col, idx]);
+  const B = AW.decodeB(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+  assert.equal(B.nv, 3); assert.equal(B.ni, 3); assert.equal(B.base, 1000); assert.deepEqual([...B.idx], [0, 1, 2]);
+  const w = new AW.Welt('/welt'), nd = w.root;
+  nd.z = 9; nd.s = AW.size(9); nd.e0 = 2630000; nd.n0 = 1160000;
+  const [la, lo] = AW.toWGS(nd.e0, nd.n0), sc = { lat: la, lon: lo, mLon: 111320 * Math.cos(la * Math.PI / 180), ex: 1 };
+  const V = AW.buildHouses(nd, B, sc);
+  assert.ok(Math.abs(V[0]) < 0.5 && Math.abs(V[2]) < 0.5 && Math.abs(V[1] - 1000) < 1e-6, 'erster Punkt an der Kachelecke');
+  assert.ok(Math.abs(V[6] - 10) < 0.3 && Math.abs(V[7] - 1005) < 1e-3, '10 m östlich, 5 m höher');
+  assert.ok(Math.abs(V[14] + 10) < 0.3, '10 m nördlich = -z');
+  const t = Buffer.alloc(8 + 12); t.write('AFT1', 0, 'latin1'); t.writeUInt32LE(1, 4);
+  t.writeUInt16LE(500, 8); t.writeUInt16LE(250, 10); t.writeUInt16LE(2350, 12); t[14] = 31; t[15] = 1; t[16] = 40; t[17] = 70; t[18] = 30;
+  const T = AW.decodeT(t.buffer.slice(t.byteOffset, t.byteOffset + t.length));
+  assert.deepEqual({ x: T[0].x, y: T[0].y, h: T[0].h, r: T[0].r, k: T[0].k }, { x: 50, y: 25, h: 23.5, r: 3.1, k: 1 });
+  const I = AW.buildTrees(nd, T, sc, () => 1200);
+  assert.equal(I.L.length, 0); assert.equal(I.N.length, 9);
+  assert.ok(Math.abs(I.N[1] - 1199.4) < 1e-3 && I.N[3] === 23.5);
+  const S = AW.treeShapes();
+  assert.ok(S.nL > 0 && S.nN > 0 && S.V.length === (S.nL + S.nN) * 6);
+});
+
+test('Netz: Rand mit Schürze, Index passt zu den Vierteln', () => {
+  const ix = AW.buildIndex();
+  let n = 0; for (const r of ix.ranges) n += r[1];
+  assert.equal(n, ix.I.length);
+  let mx = 0; for (const v of ix.I) mx = Math.max(mx, v);
+  assert.ok(mx < AW.NVERT);
+});
+
+test('Pakete: Name je Block, Index lesen, Teilstücke finden', () => {
+  assert.equal(packOf(3, 1, 2), 'basis');
+  assert.equal(packOf(9, 300, 170), `b${300 >> 5}_${170 >> 5}`);
+  const files = [{ z: 9, x: 300, y: 170, ext: 'h', buf: Buffer.from('abc') }, { z: 9, x: 300, y: 170, ext: 'webp', buf: Buffer.from('defgh') }];
+  const pk = buildPack(files), ix = parseIndex(pk);
+  assert.equal(ix.n, 2);
+  const [o, l] = ix.m.get('9/300/170.webp');
+  assert.equal(pk.subarray(o, o + l).toString(), 'defgh');
+});
+
+test('Server: Kachel aus Paket, gzip-Kopf, 404 und Namen-Datei', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'welt-'));
+  fs.mkdirSync(path.join(dir, 'packs'));
+  const hz = zlib.gzipSync(Buffer.from('hoehe'));
+  fs.writeFileSync(path.join(dir, 'packs', 'basis.afcp'), buildPack([{ z: 0, x: 0, y: 0, ext: 'h', buf: hz }, { z: 0, x: 0, y: 0, ext: 'webp', buf: Buffer.from('RIFF') }]));
+  fs.writeFileSync(path.join(dir, 'namen.v'), zlib.gzipSync(Buffer.from('{"namen":[]}')));
+  const W = createWelt({ dir });
+  const srv = http.createServer(async (req, res) => { if (!(await serveWelt(W, req, res, new URL(req.url, 'http://x').pathname))) { res.writeHead(400); res.end(); } });
+  await new Promise(r => srv.listen(0, r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    let r = await fetch(base + '/welt/v1/0/0/0.h');
+    assert.equal(r.status, 200); assert.equal(await r.text(), 'hoehe');   // fetch packt gzip selbst aus
+    assert.match(r.headers.get('cache-control'), /immutable/);
+    r = await fetch(base + '/welt/v1/0/0/0.webp'); assert.equal(r.headers.get('content-type'), 'image/webp');
+    r = await fetch(base + '/welt/v1/5/1/1.h'); assert.equal(r.status, 404);
+    r = await fetch(base + '/welt/v1/namen.v'); assert.equal(r.status, 200); assert.deepEqual(await r.json(), { namen: [] });
+    r = await fetch(base + '/welt/v1/../../x.v'); assert.notEqual(r.status, 200);
+  } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Paketquelle über HTTPS-Adresse: Weiterleitung, Range, fehlendes Paket', async () => {
+  const pk = buildPack([{ z: 7, x: 40, y: 20, ext: 'h', buf: Buffer.from('xyz') }]);
+  let hits = 0;
+  const srv = http.createServer((req, res) => {
+    hits++;
+    if (req.url === '/dl/b5_2.afcp') { res.writeHead(302, { location: '/obj/b5_2.afcp?sig=1' }); return res.end(); }
+    if (req.url.startsWith('/obj/b5_2.afcp')) {
+      const m = /bytes=(\d+)-(\d+)/.exec(req.headers.range || ''); const a = m ? +m[1] : 0, b = m ? +m[2] : pk.length - 1;
+      res.writeHead(m ? 206 : 200); return res.end(pk.subarray(a, b + 1));
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => srv.listen(0, r));
+  try {
+    // remoteFromUrl spricht https; für den Test eine http-Variante über denselben Code-Weg ist nicht nötig: Index und Lesen prüfen
+    // wir mit einer gleich gebauten Quelle
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    const src = { async get(name, range) { const r = await fetch(`${base}/dl/${name}`, { headers: range ? { range } : {} }); return r.status === 404 ? null : Buffer.from(await r.arrayBuffer()); } };
+    const W = createWelt({ remote: src });
+    assert.equal((await W.get(7, 40, 20, 'h')).toString(), 'xyz');
+    assert.equal(await W.get(7, 41, 20, 'h'), null);
+    assert.equal(await W.get(6, 99, 99, 'h'), null);
+    assert.ok(hits >= 3);
+    assert.equal(typeof remoteFromUrl('https://example.org/x/').get, 'function');
+    assert.equal(remoteFromUrl(''), null);
+  } finally { srv.close(); }
+});
+
+test('S3-Signatur: gleiche Eingabe, gleiche Unterschrift; Bereich wird mit unterschrieben', () => {
+  const o = { method: 'GET', url: 'https://bucket.t3.storageapi.dev/welt/v1/basis.afcp', region: 'auto', key: 'K', secret: 'S', now: new Date('2026-12-11T10:00:00Z') };
+  const a = s3Sign(o), b = s3Sign(o), c = s3Sign({ ...o, headers: { range: 'bytes=0-7' } });
+  assert.equal(a.authorization, b.authorization);
+  assert.notEqual(a.authorization, c.authorization);
+  assert.match(c.authorization, /SignedHeaders=host;range;x-amz-content-sha256;x-amz-date/);
+});

@@ -28,6 +28,19 @@
     }
     return new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0, -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1]);
   }
+  /** Umkehrmatrix (4×4, Spalten wie WebGL); für die Blickrichtung je Himmelspixel */
+  function inv4(m) {
+    const a = m, o = new Float32Array(16);
+    const b00 = a[0] * a[5] - a[1] * a[4], b01 = a[0] * a[6] - a[2] * a[4], b02 = a[0] * a[7] - a[3] * a[4], b03 = a[1] * a[6] - a[2] * a[5];
+    const b04 = a[1] * a[7] - a[3] * a[5], b05 = a[2] * a[7] - a[3] * a[6], b06 = a[8] * a[13] - a[9] * a[12], b07 = a[8] * a[14] - a[10] * a[12];
+    const b08 = a[8] * a[15] - a[11] * a[12], b09 = a[9] * a[14] - a[10] * a[13], b10 = a[9] * a[15] - a[11] * a[13], b11 = a[10] * a[15] - a[11] * a[14];
+    let d = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06; if (!d) return o; d = 1 / d;
+    o[0] = (a[5] * b11 - a[6] * b10 + a[7] * b09) * d; o[1] = (a[2] * b10 - a[1] * b11 - a[3] * b09) * d; o[2] = (a[13] * b05 - a[14] * b04 + a[15] * b03) * d; o[3] = (a[10] * b04 - a[9] * b05 - a[11] * b03) * d;
+    o[4] = (a[6] * b08 - a[4] * b11 - a[7] * b07) * d; o[5] = (a[0] * b11 - a[2] * b08 + a[3] * b07) * d; o[6] = (a[14] * b02 - a[12] * b05 - a[15] * b01) * d; o[7] = (a[8] * b05 - a[10] * b02 + a[11] * b01) * d;
+    o[8] = (a[4] * b10 - a[5] * b08 + a[7] * b06) * d; o[9] = (a[1] * b08 - a[0] * b10 - a[3] * b06) * d; o[10] = (a[12] * b04 - a[13] * b02 + a[15] * b00) * d; o[11] = (a[9] * b02 - a[8] * b04 - a[11] * b00) * d;
+    o[12] = (a[5] * b07 - a[4] * b09 - a[6] * b06) * d; o[13] = (a[0] * b09 - a[1] * b07 + a[2] * b06) * d; o[14] = (a[13] * b01 - a[12] * b03 - a[14] * b00) * d; o[15] = (a[8] * b03 - a[9] * b01 + a[10] * b00) * d;
+    return o;
+  }
   function mul(a, b) {
     const o = new Float32Array(16);
     for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
@@ -166,8 +179,21 @@
 
   /* ---- Shader */
   const HI = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
-  const VS_SKY = 'attribute vec2 a_p; varying float v_y; void main(){ v_y = a_p.y*.5+.5; gl_Position = vec4(a_p, 0.999, 1.); }';
-  const FS_SKY = HI + 'varying float v_y; uniform vec3 u_top, u_bot; void main(){ gl_FragColor = vec4(mix(u_bot, u_top, smoothstep(.25, 1., v_y)), 1.); }';
+  /* Himmel nach Blickrichtung: oben tiefblau, zum Horizont hell und dunstig, um die Sonne ein Schein, bei tiefer Sonne warm.
+     Dieselbe Farbe nimmt der Dunst über dem echten Gelände an (fern verschwimmen die Berge im Himmel). */
+  const SKYF = `uniform vec3 u_top, u_fog, u_sunD; uniform float u_warm, u_sg;
+    vec3 skyCol(vec3 d){
+      float h = max(d.y, 0.), mu = dot(d, u_sunD), hg = exp(-h*3.2);
+      vec3 c = mix(u_top, u_fog, exp(-h*5.));
+      c += vec3(.48, .2, -.03)*u_warm*hg*pow(mu*.5 + .5, 5.);
+      c += vec3(1., .92, .78)*(pow(max(mu, 0.), 10.)*.16 + pow(max(mu, 0.), 90.)*.3)*u_sg*(1. - .5*u_warm);
+      return c;
+    }`;
+  const VS_SKY = 'attribute vec2 a_p; uniform mat4 u_ivp; varying vec3 v_d; varying float v_y; void main(){ vec4 a = u_ivp*vec4(a_p, -1., 1.), b = u_ivp*vec4(a_p, 1., 1.); v_d = b.xyz/b.w - a.xyz/a.w; v_y = a_p.y*.5+.5; gl_Position = vec4(a_p, 0.999, 1.); }';
+  const FS_SKY = HI + SKYF + `varying vec3 v_d; varying float v_y; uniform float u_flat; uniform vec3 u_bot;
+    void main(){ vec3 d = normalize(v_d);
+      vec3 c = u_flat > .5 ? mix(u_bot, u_top, smoothstep(.25, 1., v_y)) : skyCol(d) + vec3(1., .95, .85)*smoothstep(.99985, .99993, dot(d, u_sunD))*u_sg;
+      gl_FragColor = vec4(c, 1.); }`;
   const VS_TER = `attribute vec3 a_pos, a_n; attribute vec2 a_uv, a_duv; attribute float a_w, a_sh, a_cv;
     uniform mat4 u_mvp; varying vec3 v_pos, v_n; varying vec2 v_uv, v_duv; varying float v_w, v_sh, v_cv;
     void main(){ v_pos = a_pos; v_n = a_n; v_uv = a_uv; v_duv = a_duv; v_w = a_w; v_sh = a_sh; v_cv = a_cv; gl_Position = u_mvp*vec4(a_pos, 1.); }`;
@@ -305,6 +331,159 @@
       }
       gl_FragColor = vec4(c, a*edge*u_a);
     }`;
+  /* Echtes Gelände (AFC-Welt): Kacheln mit Luftbild, sanft eingeblendet (Höhe wächst aus der Elternkachel) */
+  const VS_WT = `attribute vec3 a_pos; attribute float a_hp; attribute vec2 a_n, a_uv, a_img; attribute float a_cv;
+    uniform mat4 u_mvp; uniform float u_morph; varying vec3 v_pos; varying vec2 v_n, v_uv, v_img; varying float v_cv;
+    void main(){ vec3 p = vec3(a_pos.x, mix(a_pos.y, a_hp, u_morph), a_pos.z); v_pos = p; v_n = a_n; v_uv = a_uv; v_img = a_img; v_cv = a_cv; gl_Position = u_mvp*vec4(p, 1.); }`;
+  const FS_WT = d => (d ? '#extension GL_OES_standard_derivatives : enable\n' : '') + HI + `
+    varying vec3 v_pos; varying vec2 v_n, v_uv, v_img; varying float v_cv;
+    uniform vec3 u_sun, u_sunCol, u_amb, u_eye; uniform vec2 u_c; uniform vec3 u_f;
+    uniform sampler2D u_img, u_ov0, u_ov1, u_noise, u_cov, u_sh; uniform float u_ovMix, u_ovA, u_drape, u_ex, u_glow, u_disc, u_time; uniform sampler2D u_snow; uniform vec4 u_snw;` + SKYF + SMF + `
+    uniform vec4 u_cv, u_cl, u_shr, u_hz; uniform vec2 u_coff, u_sunH;   // u_shr: Schattenbild (Mitte, 1/Breite, an); u_hz: Dunst (Sichtweite m, Stärke, Höhe m, Ende m)
+    void main(){
+      float r = length(v_pos.xz - u_c), edge = u_disc > 0. ? 1. - smoothstep(u_disc*.94, u_disc, r) : 1.;
+      if (edge < .01) discard;
+      vec3 n = normalize(vec3(v_n.x, sqrt(max(.02, 1. - dot(v_n, v_n))), v_n.y)); float h = v_pos.y/u_ex;
+      // gezeichnete Farben (wenn das Luftbild aus ist), wie beim Relief
+      vec3 c = mix(vec3(.45,.58,.34), vec3(.29,.43,.27), smoothstep(650., 1500., h));
+      c = mix(c, vec3(.57,.61,.39), smoothstep(1750., 2150., h));
+      c = mix(c, vec3(.60,.58,.55), smoothstep(2250., 2700., h));
+      float steep = smoothstep(.82, .60, n.y);
+      c = mix(c, vec3(.53,.51,.49), steep*.85);
+      c = mix(c, vec3(.95,.97,1.), smoothstep(2750., 3150., h)*(1. - steep*.5));
+      c *= 1. + v_cv*.3;
+      vec4 im = texture2D(u_img, v_img); vec3 ph = im.rgb; float wa = 1. - smoothstep(.70, .90, im.a);   // Alpha 160/255: See
+      float cs = 0., fg = 0.;
+      if (u_cl.x > 0.) {
+        vec2 sp = v_pos.xz + u_sunH*max(0., u_cl.y - v_pos.y);
+        float cov = texture2D(u_cov, sp*u_cv.xy + u_cv.zw).r, th = 1.02 - cov*1.04;
+        cs = smoothstep(th, th + .09, texture2D(u_noise, sp/u_cl.z + u_coff).r)*step(v_pos.y, u_cl.y)*u_cl.x;
+      }
+      if (u_cl.w > 0. && v_pos.y < u_cl.w) fg = smoothstep(.5, .8, texture2D(u_cov, v_pos.xz*u_cv.xy + u_cv.zw).g);
+      vec2 st = (v_pos.xz - u_shr.xy)*u_shr.z + .5;
+      float sh = u_shr.w > 0. && st.x > 0. && st.y > 0. && st.x < 1. && st.y < 1. ? texture2D(u_sh, st).r : 1.;
+      sh = mixSh(sh, v_pos, n);
+      if (u_smi.z > 1.5) { gl_FragColor = vec4(vec3(u_smi.z > 2.5 ? sh : mixSh(1., v_pos, n)), 1.); return; }   // Prüfansicht
+      float dif = max(dot(n, u_sun), 0.)*sh*(1. - .8*cs)*(1. - .85*fg);
+      float hemi = .8 + .28*n.y;
+      vec3 L = u_amb*hemi*(1. - .16*cs) + u_sunCol*dif;
+      vec3 lit = c*L;
+      // Luftbild: es trägt schon das Licht des Aufnahmetags. Darum nur zur Hälfte neu beleuchten: Tageszeit,
+      // Bergschatten und Wolkenschatten wirken, die echten Farben bleiben.
+      float day = clamp(dot(u_amb, vec3(.33)) * 1.9 - .45, 0., 1.);
+      // tiefe Sonne: das Licht des Aufnahmetags tritt zurück, Hänge zur Sonne glühen, abgewandte liegen im Schatten
+      float lowK = smoothstep(.04, .45, u_sun.y);
+      vec3 pl = ph*(.42*(.35 + .65*day)*(.4 + .6*lowK)*vec3(1.) + (.78 + .42*(1. - lowK))*L)*(1. + v_cv*.10);
+      // Schnee über dem Sommer-Luftbild: aus der Schneekarte (ICON-CH1, je Zelle 0-100 %) oder aus der Schneegrenze der Jahreszeit.
+      // Er liegt zuerst oben, auf flachem Gelände und an Schattenhängen; steile Wände und Wald bleiben länger dunkel.
+      if (u_snw.x > .5) {
+        float sd = u_snw.z > .5 ? texture2D(u_snow, v_uv).r : 1.;
+        float cover = sd < .99 ? sd*2.55 : smoothstep(u_snw.y - 180., u_snw.y + 260., h);
+        float lum = dot(ph, vec3(.3, .55, .15)), forest = smoothstep(.34, .18, lum)*smoothstep(-.02, .04, ph.g - ph.r);
+        float nz = texture2D(u_noise, v_pos.xz/170.).r*.5 + texture2D(u_noise, v_pos.xz/37.).g*.5;
+        float k = cover*1.3 - smoothstep(.55, .25, n.y)*.55 - forest*.45 + (nz - .5)*.35 + max(0., -dot(n.xz, u_sun.xz))*.08;
+        float sw = smoothstep(.42, .62, k)*(1. - wa)*(1. - .7*forest);   // im Wald bleibt es dunkel, nur etwas Schnee zwischen den Bäumen
+        // Schnee: hell, aber mit Relief; Schatten bläulich (Himmelslicht), Sonnenseite warm
+        vec3 sc = vec3(.84, .87, .93)*(u_amb*vec3(.8, .87, 1.02)*(.7 + .3*n.y) + u_sunCol*dif*.74)*(1. + v_cv*.12);
+        pl = mix(pl, sc, sw);
+      }
+      if (wa > .01) {
+        // See: Himmel spiegelt sich (je flacher der Blick, desto mehr), kleine Wellen, Glitzern in der Sonne; die Farbe
+        // des Wassers aus dem Luftbild bleibt darunter sichtbar (Brienzersee türkis, Thunersee blau)
+        vec2 q = v_pos.xz;
+        vec2 rp = (texture2D(u_noise, q/53. + vec2(u_time*.011, u_time*.007)).gb + texture2D(u_noise, q/19. - vec2(u_time*.017, -u_time*.013)).gb - 1.)*.07;
+        vec3 wn = normalize(vec3(rp.x, 1., rp.y)), vd = normalize(v_pos - u_eye), rf = reflect(vd, wn);
+        float fr = .03 + .97*pow(1. - max(dot(-vd, wn), 0.), 5.);
+        vec3 sky = skyCol(vec3(rf.x, max(rf.y, .02), rf.z));
+        float gl2 = pow(max(dot(rf, u_sun), 0.), 380.)*7. + pow(max(dot(rf, u_sun), 0.), 40.)*.25;
+        vec3 wc = ph*(.30 + .55*dot(u_amb, vec3(.33)))*(1. - .5*cs);
+        wc = mix(wc, sky*(.75 + .25*sh), clamp(fr*1.25, 0., 1.)) + u_sunCol*gl2*sh*(1. - cs)*(1. - fg);
+        pl = mix(pl, wc, wa);
+      }
+      lit = mix(lit, pl, u_drape);
+      vec4 ov = mix(texture2D(u_ov0, v_uv), texture2D(u_ov1, v_uv), u_ovMix)*u_ovA;
+      lit = lit*(1. - ov.a) + ov.rgb*(.72 + .28*dif);
+      if (u_glow > .001) {
+        vec3 nt = lit*vec3(.50, .54, .72)*(1. + v_cv*.35) + vec3(.012, .010, .040);
+        ${d ? 'float g5 = h/500., gw = fwidth(g5), g1 = h/100., gw1 = fwidth(g1); nt += vec3(.17, .94, 1.)*((1. - smoothstep(0., 1.4*gw, abs(fract(g5 - .5) - .5)))*.07 + (1. - smoothstep(0., 1.2*gw1, abs(fract(g1 - .5) - .5)))*.035*clamp(1. - gw1*2.5, 0., 1.));' : ''}
+        lit = mix(lit, nt, u_glow);
+        float lum = dot(lit, vec3(.3, .55, .15));
+        lit *= 1. - .42*smoothstep(.45, .95, lum)*clamp(u_glow*2., 0., 1.);
+      }
+      // Dunst: ferne Berge werden blasser und blauer (Luftperspektive), unten dichter als oben; am Rand ganz im Himmel
+      float fd = length(v_pos - u_eye), hk = exp(-max(0., min(v_pos.y, u_eye.y)/u_ex - 400.)/u_hz.z);
+      float hz = (1. - exp(-fd/u_hz.x*(.55 + .45*hk)))*u_hz.y;
+      hz = max(hz, smoothstep(u_hz.w*.7, u_hz.w, fd));
+      vec3 vd2 = v_pos - u_eye; lit = mix(lit, skyCol(normalize(vec3(vd2.x, max(vd2.y, 0.)*.25 + .015*fd, vd2.z))), clamp(hz, 0., 1.));
+      gl_FragColor = vec4(lit, edge);
+    }`;
+  /* Feine Schatten (Schattenbild aus Sonnensicht, Tiefe in RGBA verpackt): Grate, Häuser und Bäume werfen scharfe Schatten.
+     Ausserhalb mischt sich der grobe Bergschatten ein. */
+  const SMF = `uniform highp sampler2D u_smap; uniform mat4 u_smvp; uniform vec4 u_smi;   // u_smi: Texel, Versatz, an, Normalenversatz (m)
+    float unpk(vec4 c){ return dot(c, vec4(1., 1./255., 1./65025., 1./16581375.)); }
+    float mixSh(float coarse, vec3 p, vec3 n){
+      if (u_smi.z < .5 || coarse < -1.) return coarse;
+      vec4 s = u_smvp*vec4(p + n*u_smi.w, 1.); vec3 q = s.xyz/s.w*.5 + .5; vec2 e = min(q.xy, 1. - q.xy);
+      float w = smoothstep(0., .06, min(e.x, e.y)); if (w <= 0. || q.z > 1.) return coarse;
+      float d = q.z - u_smi.y, t = u_smi.x, r = 0.;
+      for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) r += step(d, unpk(texture2D(u_smap, q.xy + vec2(float(i), float(j))*t)));
+      return mix(coarse, min(r/9., smoothstep(.12, .5, coarse)), w);
+    }`;
+  const VS_SM = 'attribute vec3 a_pos; uniform mat4 u_mvp; void main(){ gl_Position = u_mvp*vec4(a_pos, 1.); }';
+  const FS_SM = HI + 'void main(){ vec4 e = fract(gl_FragCoord.z*vec4(1., 255., 65025., 16581375.)); e -= e.yzww*vec4(1./255., 1./255., 1./255., 0.); gl_FragColor = e; }';
+  // Schneegrenze nach Monat (Berner Oberland, Mittel der letzten Jahre), wenn keine Schneekarte da ist
+  const SNOWLINE = [900, 1000, 1300, 1700, 2200, 2600, 3000, 3100, 2900, 2300, 1500, 1000];
+  /* Häuser und Bäume der echten Welt: gleiche Beleuchtung, Schatten und gleicher Dunst wie das Gelände */
+  const WX_COM = SKYF + SMF + `uniform vec3 u_sun, u_sunCol, u_amb, u_eye; uniform vec4 u_hz, u_shr; uniform float u_ex; uniform sampler2D u_sh;
+    float shAt(vec3 p, vec3 n){ vec2 st = (p.xz - u_shr.xy)*u_shr.z + .5; return mixSh(u_shr.w > 0. && st.x > 0. && st.y > 0. && st.x < 1. && st.y < 1. ? texture2D(u_sh, st).r : 1., p, n); }
+    float dayK(){ return clamp(dot(u_amb, vec3(.33))*1.9 - .45, 0., 1.); }
+    vec3 haze(vec3 c, vec3 p){ float fd = length(p - u_eye), hk = exp(-max(0., min(p.y, u_eye.y)/u_ex - 400.)/u_hz.z);
+      float hz = max((1. - exp(-fd/u_hz.x*(.55 + .45*hk)))*u_hz.y, smoothstep(u_hz.w*.7, u_hz.w, fd)); vec3 v = p - u_eye; return mix(c, skyCol(normalize(vec3(v.x, max(v.y, 0.)*.25 + .015*fd, v.z))), clamp(hz, 0., 1.)); }`;
+  const VS_BD = `attribute vec3 a_pos, a_col; uniform mat4 u_mvp; uniform float u_base, u_grow; varying vec3 v_pos, v_col;
+    void main(){ vec3 p = vec3(a_pos.x, u_base + (a_pos.y - u_base)*u_grow, a_pos.z); v_pos = p; v_col = a_col; gl_Position = u_mvp*vec4(p, 1.); }`;
+  const FS_BD = d => (d ? '#extension GL_OES_standard_derivatives : enable\n' : '') + HI + WX_COM + `
+    varying vec3 v_pos, v_col; uniform float u_base, u_glow; uniform vec4 u_snw;
+    void main(){
+      ${d ? 'vec3 n = normalize(cross(dFdx(v_pos), dFdy(v_pos))); if (dot(n, u_eye - v_pos) < 0.) n = -n;' : 'vec3 n = vec3(0., 1., 0.);'}
+      float roof = smoothstep(.35, .62, n.y), sh = shAt(v_pos, n), dif = max(dot(n, u_sun), 0.)*sh, lowK = smoothstep(.04, .45, u_sun.y);
+      vec3 L = u_amb*(.62 + .4*n.y) + u_sunCol*dif*1.12;
+      // Dach: Farbe aus dem Luftbild (trägt schon Licht, darum nur zur Hälfte neu beleuchtet); Wände: heller Verputz, leicht in Dachfarbe
+      vec3 rc = v_col*(.42*(.35 + .65*dayK())*(.4 + .6*lowK) + (.78 + .42*(1. - lowK))*L);
+      // Wände: unten heller Verputz, oben Holz wie bei Chalets (in den Bergdörfern meist, im Tal seltener)
+      float hb = (v_pos.y - u_base)/u_ex, wood = smoothstep(2.6, 3.4, hb)*(u_base/u_ex > 700. ? .75 : .25);
+      vec3 wc = mix(mix(vec3(.86, .83, .77), vec3(.50, .34, .21), wood), v_col, .12)*L*1.05;
+      float ao = .72 + .28*smoothstep(0., 3.5*u_ex, v_pos.y - u_base);
+      // Schnee auf Dächern über der Schneegrenze (flache Dächer zuerst)
+      if (u_snw.x > .5) rc = mix(rc, vec3(.86, .89, .95)*(u_amb*vec3(.8, .87, 1.02) + u_sunCol*dif*.74), smoothstep(u_snw.y - 150., u_snw.y + 150., v_pos.y/u_ex)*smoothstep(.55, .8, n.y));
+      vec3 c = mix(wc*ao, rc, roof);
+      c = mix(c, c*vec3(.5, .55, .8) + vec3(.03, .02, .06), u_glow);
+      gl_FragColor = vec4(haze(c, v_pos), 1.);
+    }`;
+  const VS_TR = `attribute vec3 a_v, a_vn, a_ip, a_is, a_ic; uniform mat4 u_mvp; uniform vec3 u_eye; uniform float u_far, u_time, u_ex; varying vec3 v_pos, v_n, v_col, v_lp; varying float v_y;
+    void main(){
+      float k = 1. - smoothstep(u_far*.72, u_far, length(a_ip.xz - u_eye.xz));
+      float rnd = fract(sin(dot(a_ip.xz, vec2(12.9898, 78.233)))*43758.55), ca = cos(rnd*6.28), sa = sin(rnd*6.28);
+      float w = 2.*a_is.y*k*(a_is.z > .5 ? 1.3 : 1.45)*(.88 + .24*rnd), hgt = a_is.x*k;
+      vec2 r2 = vec2(a_v.x*ca - a_v.z*sa, a_v.x*sa + a_v.z*ca);                 // jeder Baum etwas anders gedreht und geformt
+      vec3 p = a_ip + vec3(r2.x*w*(1. + .12*sin(a_v.y*9. + rnd*20.)), a_v.y*hgt, r2.y*w*(1. + .12*cos(a_v.y*7. + rnd*13.)));
+      v_lp = vec3(r2.x, a_v.y*2., r2.y)*3. + rnd*17.;
+      float ph = u_time*1.3 + a_ip.x*.21 + a_ip.z*.17; p.xz += vec2(sin(ph), cos(ph*.8))*.14*a_v.y*k;
+      v_pos = p; v_n = normalize(vec3(a_vn.x/w, a_vn.y/max(hgt, .1), a_vn.z/w)); v_col = a_ic; v_y = a_v.y;
+      gl_Position = u_mvp*vec4(p, 1.);
+    }`;
+  const FS_TR = HI + WX_COM + `
+    varying vec3 v_pos, v_n, v_col, v_lp; varying float v_y; uniform float u_glow;
+    void main(){
+      // Laub in Büscheln: etwas Rauschen in der Normalen und Helligkeit, sonst sehen Kronen aus wie Ballone
+      vec3 q = v_lp; float nz = sin(q.x*2.1 + sin(q.y*1.7))*sin(q.z*2.3 + sin(q.x*1.3))*sin(q.y*2.7 + q.z*.9);
+      vec3 n = normalize(v_n + vec3(sin(q.y*3.1 + q.x), cos(q.z*2.9 - q.y), sin(q.x*2.7 + q.z))*.35); float sh = shAt(v_pos, n), nd = dot(n, u_sun);
+      float dif = (max(nd, 0.)*.85 + max(-nd, 0.)*.12)*sh;          // etwas Licht scheint durchs Laub
+      vec3 L = u_amb*(.72 + .3*n.y) + u_sunCol*dif;
+      vec3 base = mix(vec3(dot(v_col, vec3(.33))), v_col, 1.25)*.82;
+      vec3 c = base*(.40*(.35 + .65*dayK()) + .85*L)*(.5 + .5*v_y)*(.82 + .3*nz);
+      c = mix(c, c*vec3(.5, .55, .8) + vec3(.01, .01, .04), u_glow);
+      gl_FragColor = vec4(haze(c, v_pos), 1.);
+    }`;
   const VS_FLAT = 'attribute vec3 a_pos; attribute vec4 a_col; uniform mat4 u_mvp; varying vec4 v_col; void main(){ v_col = a_col; gl_Position = u_mvp*vec4(a_pos, 1.); }';
   const FS_FLAT = HI + 'varying vec4 v_col; uniform float u_alpha; void main(){ gl_FragColor = vec4(v_col.rgb, v_col.a*u_alpha); }';
 
@@ -329,6 +508,7 @@
       c.className = 'v3d-c'; c.setAttribute('role', 'img'); c.tabIndex = o.interactive === false ? -1 : 0;
       if (host) {
         host.appendChild(c);
+        this.nm = document.createElement('div'); this.nm.className = 'v3d-labels v3d-names'; host.appendChild(this.nm);
         this.lab = document.createElement('div'); this.lab.className = 'v3d-labels'; host.appendChild(this.lab);
       }
       const opt = { antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!o.keep };
@@ -365,7 +545,9 @@
     _initGL() {
       const gl = this.gl, deriv = !!gl.getExtension('OES_standard_derivatives');
       this._u32 = !!gl.getExtension('OES_element_index_uint');      // erlaubt ein Relief mit mehr als 65 000 Punkten
-      this.P = { sky: this._prog(VS_SKY, FS_SKY), ter: this._prog(VS_TER, FS_TER(deriv)), line: this._prog(VS_LINE, FS_LINE), flat: this._prog(VS_FLAT, FS_FLAT), cld: this._prog(VS_CLD, FS_CLD), str: this._prog(VS_STR, FS_STR), blur: this._prog(VS_Q, FS_BLUR), fl: this._prog(VS_FL, FS_FL), dot: this._prog(VS_DOT, FS_DOT), pil: this._prog(VS_PIL, FS_PIL) };
+      this.P = { sky: this._prog(VS_SKY, FS_SKY), ter: this._prog(VS_TER, FS_TER(deriv)), line: this._prog(VS_LINE, FS_LINE), flat: this._prog(VS_FLAT, FS_FLAT), cld: this._prog(VS_CLD, FS_CLD), str: this._prog(VS_STR, FS_STR), blur: this._prog(VS_Q, FS_BLUR), fl: this._prog(VS_FL, FS_FL), dot: this._prog(VS_DOT, FS_DOT), pil: this._prog(VS_PIL, FS_PIL), wt: this._prog(VS_WT, FS_WT(deriv)), bd: this._prog(VS_BD, FS_BD(deriv)), tr: this._prog(VS_TR, FS_TR), sm: this._prog(VS_SM, FS_SM), smt: this._prog(VS_TR, FS_SM) };
+      this._inst = gl.getExtension('ANGLE_instanced_arrays');
+      this._wt = null; this._aniso = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
       this.B = { sky: gl.createBuffer(), ter: gl.createBuffer(), sh: gl.createBuffer(), idx: gl.createBuffer(), cld: gl.createBuffer(), cldF: gl.createBuffer(), cldI: gl.createBuffer() };
       gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sky); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       this.X = { ov0: this._tex(), ov1: this._tex(), dr: this._tex(), cov: this._tex(), noise: gl.createTexture() };
@@ -436,13 +618,494 @@
       this._shadow();
       this.cam.t = [0, this.ground(lat, lon) * ex, 0];
       if (this._cl) this._cl.dirty = true;
+      this._weltSetup(lat, lon);
       this._upload(); this.invalidate();
+    }
+
+    /* ---- Echte Welt (welt.js): Luftbild und feine Höhen in Kacheln mit Detailstufen. Bis die Kacheln da sind, bleibt das Relief. */
+    _weltSetup(lat, lon) {
+      const AW = typeof window !== 'undefined' ? window.AFCWelt : null;
+      this._wtOff?.(); this._wtOff = null;
+      if (this.o.welt === false || !AW || !this._u32) { this.W = null; return; }
+      const w = AW.shared(this.o.weltBase);
+      if (!w.covers(lat, lon)) { this.W = null; return; }
+      const W = this.W = { w, ok: false, key: [lat, lon, this.ex].join(','), lat, lon, mLon: this.mLon, ex: this.ex, grid: this.g, tau: this.o.spin ? 1.6 : 1.25, reach: Math.max(this.R * 6, 42000) };
+      const coarse = this._groundBase || (this._groundBase = this.ground);
+      this._groundBase = coarse;
+      this.ground = (la, lo) => (this.W === W && W.ok ? w.height(la, lo) ?? coarse(la, lo) : coarse(la, lo));
+      this._wtOff = w.onLoad(() => { if (this.W === W && W.ok) this.invalidate(); });
+      W.ready = w.prefetch(lat, lon, Math.min(this.R, 4000), this.o.spin ? 8 : 7, this.o.weltWait ?? 9000).then(() => {
+        if (this.W !== W || this._dead) return false;
+        W.ok = w.root.st === 2; this._wtShDirty = true; this.invalidate(); this.onWelt?.(W.ok);
+        return W.ok;
+      });
+    }
+    /** Ist das echte Gelände im Bild (statt dem gezeichneten Relief)? */
+    get welt() { return !!(this.W && this.W.ok); }
+    _weltGL() {
+      const gl = this.gl, AW = window.AFCWelt, ix = AW.buildIndex(), g = { tiles: new Map(), ranges: ix.ranges, n: ix.I.length, up: 0 };
+      g.idx = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.idx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix.I, gl.STATIC_DRAW);
+      g.uv = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, g.uv); gl.bufferData(gl.ARRAY_BUFFER, AW.buildUV(), gl.STATIC_DRAW);
+      g.sh = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, g.sh);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 1, 1, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, new Uint8Array([255]));
+      this._wtShDirty = true;
+      g.cap = this.o.weltCap || ((typeof innerWidth !== 'undefined' && innerWidth < 700) ? 260 : 480);
+      return g;
+    }
+    /** Kachel fürs Zeichnen bereit? Sonst Bild entpacken und hochladen (höchstens einige je Bild, damit nichts ruckelt). */
+    _wtReady(nd) {
+      const g = this._wt, W = this.W, e = g.tiles.get(nd.k);
+      if (e && e.tex && e.key === W.key) return true;
+      if (e && e.tex && e.key !== W.key) {                     // neue Szenenmitte: nur das Netz neu
+        if (g.up >= 12) return false;
+        g.up++; this._wtMesh(e, nd); return true;
+      }
+      if (e) return false;                                       // wird gerade entpackt
+      const ent = { tex: null, vbo: null, key: null, t0: 0, used: 0 };
+      g.tiles.set(nd.k, ent);
+      const done = src => {
+        if (this._dead || this._wt !== g || this.gl.isContextLost()) { src?.close?.(); return; }
+        ent.src = src; g.wait = (g.wait || 0) + 1; this.invalidate();
+      };
+      if (typeof createImageBitmap === 'function') createImageBitmap(nd.img, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).then(done, () => g.tiles.delete(nd.k));
+      else { const im = new Image(), u = URL.createObjectURL(nd.img); im.onload = () => { URL.revokeObjectURL(u); done(im); }; im.onerror = () => { URL.revokeObjectURL(u); g.tiles.delete(nd.k); }; im.src = u; }
+      return false;
+    }
+    _wtUpload(ent, nd) {
+      const gl = this.gl;
+      ent.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, ent.tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ent.src); ent.src.close?.(); ent.src = null;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      if (this._aniso) gl.texParameterf(gl.TEXTURE_2D, this._aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(this._aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      this._wtMesh(ent, nd);
+    }
+    _wtMesh(ent, nd) {
+      const gl = this.gl, W = this.W, m = window.AFCWelt.buildMesh(nd, W);
+      if (!ent.vbo) ent.vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, ent.vbo); gl.bufferData(gl.ARRAY_BUFFER, m.V, gl.STATIC_DRAW);
+      ent.key = W.key; nd._mk = W.key; nd._mbox = m.box;
+    }
+    _wtFree(ent) { const gl = this.gl; if (ent.tex) gl.deleteTexture(ent.tex); if (ent.vbo) gl.deleteBuffer(ent.vbo); ent.src?.close?.(); }
+    /** Kacheln wählen und zeichnen. depth: nur Tiefe (Bloom-Puffer), mit der Auswahl vom letzten Mal. */
+    _weltDraw(P, mvp, eye, fov, depth = false) {
+      const gl = this.gl, W = this.W, AW = window.AFCWelt, g = this._wt || (this._wt = this._weltGL());
+      if (!depth) {
+        // fertig entpackte Bilder hochladen (höchstens 10 je Bild)
+        g.up = 0;
+        if (g.wait) for (const [k, ent] of g.tiles) { if (!ent.src) continue; if (g.up >= 10) break; const nd = this._wtNode(k); if (!nd) { g.tiles.delete(k); this._wtFree(ent); g.wait--; continue; } this._wtUpload(ent, nd); g.wait--; g.up++; }
+        const k = this.canvas.height / (2 * Math.tan(fov * D2R / 2)), reach = W.reach;
+        this._wtList = AW.select(W.w, W, { eye, mvp, k }, { tau: W.tau, ready: nd => this._wtReady(nd), clip: b => Math.hypot(Math.max(b[0], 0, -b[3]), Math.max(b[2], 0, -b[5])) < reach });
+        // zu viele Kacheln: etwas gröber; wieder Luft: feiner (nie feiner als der Grundwert)
+        const n = this._wtList.length, base = this.o.spin ? 1.6 : 1.25;
+        if (n > g.cap * 0.8) W.tau = Math.min(6, W.tau * 1.12); else if (n < g.cap * 0.5 && W.tau > base) W.tau = Math.max(base, W.tau / 1.06);
+        if (this._wtShDirty && this.SH) {
+          const N = this.N, b = new Uint8Array(N * N); for (let i = 0; i < b.length; i++) b[i] = Math.round(this.SH[i] * 255);
+          gl.bindTexture(gl.TEXTURE_2D, g.sh); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, N, N, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, b); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+          this._wtShDirty = false;
+        }
+        gl.uniform4f(P.u.u_shr, 0, 0, 1 / (2 * this.R), this.SH ? 1 : 0);
+        gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, g.sh); gl.uniform1i(P.u.u_sh, 6);
+        const vis = this.vis || 42000;
+        gl.uniform4f(P.u.u_hz, vis, this._glow > 0.5 ? 0.6 : 0.92, 2600, reach);
+        gl.uniform1f(P.u.u_disc, this.o.bg ? this.R : 0); gl.uniform1f(P.u.u_time, this.time); this._skyUni(P); this._smUni(P);
+        this._snowUni(P);
+      }
+      const list = this._wtList || [], A = P.a, now = performance.now(), fr = (g.frame = (g.frame || 0) + (depth ? 0 : 1));
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.idx);
+      gl.bindBuffer(gl.ARRAY_BUFFER, g.uv); gl.enableVertexAttribArray(A.a_img); gl.vertexAttribPointer(A.a_img, 2, gl.FLOAT, false, 8, 0);
+      for (const k of ['a_pos', 'a_hp', 'a_n', 'a_uv', 'a_cv']) if (A[k] >= 0) gl.enableVertexAttribArray(A[k]);
+      gl.activeTexture(gl.TEXTURE5); gl.uniform1i(P.u.u_img, 5);
+      let busy = false;
+      const ST = AW.STRIDE * 4;
+      for (const { nd, q } of list) {
+        const e = g.tiles.get(nd.k);
+        if (!e || !e.tex) continue;
+        if (!e.t0) e.t0 = now;
+        e.used = fr;
+        const m = this.o.manual || this.still ? 0 : 1 - clamp((now - e.t0) / 550, 0, 1);
+        if (m > 0) busy = true;
+        gl.uniform1f(P.u.u_morph, m * m);
+        gl.bindTexture(gl.TEXTURE_2D, e.tex);
+        gl.bindBuffer(gl.ARRAY_BUFFER, e.vbo);
+        gl.vertexAttribPointer(A.a_pos, 3, gl.FLOAT, false, ST, 0);
+        if (A.a_hp >= 0) gl.vertexAttribPointer(A.a_hp, 1, gl.FLOAT, false, ST, 12);
+        if (A.a_n >= 0) gl.vertexAttribPointer(A.a_n, 2, gl.FLOAT, false, ST, 16);
+        if (A.a_uv >= 0) gl.vertexAttribPointer(A.a_uv, 2, gl.FLOAT, false, ST, 24);
+        if (A.a_cv >= 0) gl.vertexAttribPointer(A.a_cv, 1, gl.FLOAT, false, ST, 32);
+        if (q === 15) gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0);
+        else for (let i = 0; i < 4; i++) if (q & (1 << i)) { const r = g.ranges[i]; gl.drawElements(gl.TRIANGLES, r[1], gl.UNSIGNED_SHORT, r[0] * 2); }
+      }
+      for (const k of ['a_pos', 'a_hp', 'a_n', 'a_uv', 'a_cv', 'a_img']) if (A[k] >= 0) gl.disableVertexAttribArray(A[k]);
+      if (!depth && g.tiles.size > g.cap) {
+        // Grafikspeicher: was länger nicht gezeichnet wurde, fliegt raus
+        const old = [...g.tiles].filter(([, e]) => e.tex && fr - e.used > 30).sort((a, b) => a[1].used - b[1].used);
+        for (let i = 0; i < old.length && g.tiles.size > g.cap * 0.85; i++) { this._wtFree(old[i][1]); g.tiles.delete(old[i][0]); }
+      }
+      if (!depth && (busy || g.wait || W.w.loading || W.w.queue.size)) this._wtBusy = true;
+    }
+    /** Häuser (z9-Kacheln) und Bäume (z10-Kacheln) dort, wo feines Gelände liegt. Nah zuerst; fern werden sie kleiner und verschwinden. */
+    _weltExtras(mvp, eye, U) {
+      const gl = this.gl, W = this.W, AW = window.AFCWelt, w = W.w, g = this._wt, list = this._wtList;
+      if (!g || !list || this.o.spin || this.extrasOn === false) return;
+      // Kabinenpositionen hängen an der Zeit: this.time läuft nur, solange gezeichnet wird
+      const phone = g.cap < 400, hD = this.o.houseDist || (phone ? 3500 : 6000), tD = this._treeD = this.o.treeDist || (phone ? 1600 : 2800);
+      const X = g.ex || (g.ex = new Map()), now = performance.now(), fr = g.frame;
+      const centre = nd => { if (nd._ck !== W.key) { const A = AW.affine(nd, W); nd._ck = W.key; nd._c = [A.x0 + (A.xe + A.xn) * nd.s / 2, A.z0 + (A.ze + A.zn) * nd.s / 2]; } return nd._c; };
+      const want = { b: new Set(), t: new Set() };
+      for (const { nd } of list) {
+        if (nd.z < 9) continue;
+        let a = nd; while (a.z > 9) a = a.p;
+        if (!want.b.has(a) && (a.flags & 1)) { const c = centre(a); if (Math.hypot(c[0] - eye[0], c[1] - eye[2]) < hD + 200) want.b.add(a); }
+        if (nd.z >= 10) { let t = nd; while (t.z > 10) t = t.p; if (!want.t.has(t) && (t.flags & 2)) { const c = centre(t); if (Math.hypot(c[0] - eye[0], c[1] - eye[2]) < tD + 120) want.t.add(t); } }
+      }
+      let built = 0, busy = false;
+      const ent = (nd, kind) => {
+        const k = kind + nd.k; let e = X.get(k);
+        const data = w.extra(nd, kind);
+        if (!data) return null;
+        if (!e) { e = { t0: 0 }; X.set(k, e); }
+        e.used = fr;
+        if (e.key === W.key && !(kind === 't' && e.lz < (w.leaf(nd.e0 + nd.s / 2, nd.n0 + nd.s / 2)?.z ?? 0) && built < 3)) return e;
+        if (built >= 3) return e.key ? e : null;            // höchstens drei neue Netze je Bild
+        built++;
+        if (kind === 'b') {
+          const V = AW.buildHouses(nd, data, W);
+          e.vb ||= gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, e.vb); gl.bufferData(gl.ARRAY_BUFFER, V, gl.STATIC_DRAW);
+          if (!e.ib) { e.ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.idx, gl.STATIC_DRAW); }
+          e.n = data.ni; e.u32 = data.idx instanceof Uint32Array; e.base = data.base * W.ex;
+        } else {
+          const T = AW.buildTrees(nd, data, W, (ee, nn) => w.leaf(ee, nn)?.at(ee, nn));
+          e.lz = w.leaf(nd.e0 + nd.s / 2, nd.n0 + nd.s / 2)?.z ?? 0;
+          for (const s of ['L', 'N']) { e[s] ||= gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, e[s]); gl.bufferData(gl.ARRAY_BUFFER, T[s], gl.STATIC_DRAW); e['n' + s] = T[s].length / 9; }
+        }
+        if (!e.key) e.t0 = now;
+        e.key = W.key;
+        return e;
+      };
+      const uni = P => {
+        gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.u_mvp, false, mvp);
+        gl.uniform3fv(P.u.u_sun, U.sv); gl.uniform3fv(P.u.u_sunCol, U.sc); gl.uniform3fv(P.u.u_amb, U.amb); gl.uniform3fv(P.u.u_eye, eye); gl.uniform3fv(P.u.u_fog, U.fog); this._skyUni(P); this._smUni(P);
+        if (P.u.u_snw) { const S = this._snow || {}, m = S.month ?? new Date().getMonth(); gl.uniform4f(P.u.u_snw, S.off ? 0 : 1, SNOWLINE[m], 0, 0); }
+        gl.uniform4f(P.u.u_hz, this.vis || 42000, U.tk > 0.5 ? 0.6 : 0.92, 2600, W.reach); gl.uniform4f(P.u.u_shr, 0, 0, 1 / (2 * this.R), this.SH ? 1 : 0);
+        gl.uniform1f(P.u.u_ex, this.ex); gl.uniform1f(P.u.u_glow, U.tk);
+        gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, g.sh); gl.uniform1i(P.u.u_sh, 6);
+      };
+      gl.disable(gl.BLEND);
+      // Häuser
+      if (want.b.size) {
+        const P = this.P.bd; uni(P);
+        gl.enableVertexAttribArray(P.a.a_pos); gl.enableVertexAttribArray(P.a.a_col);
+        for (const nd of want.b) {
+          const e = ent(nd, 'b'); if (!e || !e.key) continue;
+          const gr = this.o.manual || this.still ? 1 : clamp((now - e.t0) / 700, 0, 1); if (gr < 1) busy = true;
+          gl.uniform1f(P.u.u_base, e.base); gl.uniform1f(P.u.u_grow, 1 - (1 - gr) * (1 - gr) * (1 - gr));
+          gl.bindBuffer(gl.ARRAY_BUFFER, e.vb); gl.vertexAttribPointer(P.a.a_pos, 3, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(P.a.a_col, 3, gl.FLOAT, false, 24, 12);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e.ib); gl.drawElements(gl.TRIANGLES, e.n, e.u32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+        }
+        gl.disableVertexAttribArray(P.a.a_pos); gl.disableVertexAttribArray(P.a.a_col);
+      }
+      // Bäume (Instanzen: eine Grundform, tausendfach versetzt)
+      const I = this._inst;
+      if (want.t.size && I) {
+        const P = this.P.tr; uni(P); gl.uniform1f(P.u.u_far, tD); gl.uniform1f(P.u.u_time, this.time);
+        if (!g.shape) { const S = AW.treeShapes(); g.shape = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, g.shape); gl.bufferData(gl.ARRAY_BUFFER, S.V, gl.STATIC_DRAW); g.nL = S.nL; g.nN = S.nN; }
+        const A = P.a, ia = ['a_ip', 'a_is', 'a_ic'];
+        gl.enableVertexAttribArray(A.a_v); gl.enableVertexAttribArray(A.a_vn);
+        gl.bindBuffer(gl.ARRAY_BUFFER, g.shape); gl.vertexAttribPointer(A.a_v, 3, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(A.a_vn, 3, gl.FLOAT, false, 24, 12);
+        for (const a of ia) { gl.enableVertexAttribArray(A[a]); I.vertexAttribDivisorANGLE(A[a], 1); }
+        for (const nd of want.t) {
+          const e = ent(nd, 't'); if (!e || !e.key) continue;
+          for (const [s, first, cnt] of [['L', 0, g.nL], ['N', g.nL, g.nN]]) {
+            if (!e['n' + s]) continue;
+            gl.bindBuffer(gl.ARRAY_BUFFER, e[s]);
+            gl.vertexAttribPointer(A.a_ip, 3, gl.FLOAT, false, 36, 0); gl.vertexAttribPointer(A.a_is, 3, gl.FLOAT, false, 36, 12); gl.vertexAttribPointer(A.a_ic, 3, gl.FLOAT, false, 36, 24);
+            I.drawArraysInstancedANGLE(gl.TRIANGLES, first, cnt, e['n' + s]);
+          }
+        }
+        for (const a of ia) { I.vertexAttribDivisorANGLE(A[a], 0); gl.disableVertexAttribArray(A[a]); }
+        gl.disableVertexAttribArray(A.a_v); gl.disableVertexAttribArray(A.a_vn);
+      }
+      this._wxBuilt = built;
+      this._weltVek();
+      if (this._weltCabins(mvp, eye) && !this.still && !this.o.manual) busy = true;
+      gl.enable(gl.BLEND);
+      if (built >= 3 || busy || w.xload) this._wtBusy = true;
+      if (X.size > 400) for (const [k, e] of X) if (fr - e.used > 60) { for (const b of [e.vb, e.ib, e.L, e.N]) if (b) gl.deleteBuffer(b); X.delete(k); }
+    }
+    /** Seilbahnen und Stromleitungen (swissTLM3D) als feine Seile mit Durchhang und Masten; Kabinen fahren darauf. */
+    _weltVek() {
+      const W = this.W, w = W.w, AW = window.AFCWelt;
+      if (this._wvKey === W.key) return;
+      const L = w.vektor('linien');
+      if (!L) return;
+      this._wvKey = W.key;
+      const R = Math.max(this.R * 2.5, 14000), lines = [], masts = [], lifts = [];
+      const geo = q => AW.toWGS(L.e0 + q[0], L.n0 + q[1]);
+      const near = ([la, lo]) => Math.abs((lo - W.lon) * W.mLon) < R && Math.abs((la - W.lat) * M_LAT) < R;
+      // Seil: an jeder Stütze h über Boden, an den Stationen etwas tiefer; dazwischen durchhängend, nie im Boden
+      const rope = (pp, h, sagK) => {
+        const G = pp.map(geo), out = [];
+        for (let i = 0; i < pp.length - 1; i++) {
+          const a = G[i], b = G[i + 1], ha = pp[i][2] + (i === 0 ? h * 0.55 : h), hb = pp[i + 1][2] + (i + 1 === pp.length - 1 ? h * 0.55 : h);
+          const span = Math.hypot(pp[i + 1][0] - pp[i][0], pp[i + 1][1] - pp[i][1]), n = clamp(Math.round(span / 40), 1, 24);
+          for (let k = i ? 1 : 0; k <= n; k++) {
+            const t = k / n, la = a[0] + (b[0] - a[0]) * t, lo = a[1] + (b[1] - a[1]) * t;
+            let alt = ha + (hb - ha) * t - sagK * span * 4 * t * (1 - t);
+            const gr = this.ground(la, lo); if (gr != null) alt = Math.max(alt, gr + 2.5);
+            out.push([la, lo, alt]);
+          }
+        }
+        return out;
+      };
+      for (const b of L.bahn) {
+        if (!b.p.length || !b.p.some(q => near(geo(q)))) continue;
+        const pts = rope(b.p, b.h, b.a === 'K' ? 0.01 : 0.035);
+        lines.push({ pts, color: b.a === 'K' ? '#3b3f44' : '#24272b', width: b.a === 'L' ? 1.1 : 0.85 });
+        for (let i = 1, last = b.p[0]; i < b.p.length - 1; i++) { if (Math.hypot(b.p[i][0] - last[0], b.p[i][1] - last[1]) < 40) continue; last = b.p[i]; const [la, lo] = geo(b.p[i]); masts.push({ pts: [[la, lo, b.p[i][2] - 1], [la, lo, b.p[i][2] + b.h + 0.6]], color: '#5b6066', width: b.a === 'L' ? 2.4 : 1.6 }); }
+        if (!b.x && 'LGS'.includes(b.a)) {
+          const P = pts.map(q => this.toLocal(q[0], q[1], q[2])), cum = [0];
+          for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], P[i][2] - P[i - 1][2]));
+          if (cum[cum.length - 1] > 60) lifts.push({ a: b.a, P, cum, len: cum[cum.length - 1], ph: (b.p[0][0] * 7.3) % 1 });
+        }
+      }
+      for (const st of L.strom) {
+        if (!st.p.some(q => near(geo(q)))) continue;
+        lines.push({ pts: rope(st.p, st.h, 0.03), color: '#2f3236', width: 0.75 });
+        // Masten: nur dort, wo die Leitung einen Knick macht oder nach genug Abstand (die Linie hat oft mehr Punkte als Masten)
+        for (let i = 0, last = null; i < st.p.length; i++) {
+          const q = st.p[i], a = st.p[i - 1], c = st.p[i + 1];
+          const bend = a && c ? Math.abs(Math.atan2(c[1] - q[1], c[0] - q[0]) - Math.atan2(q[1] - a[1], q[0] - a[0])) % (2 * Math.PI) : 1;
+          if (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < (bend > 0.05 && bend < 6.23 ? 40 : 110)) continue;
+          last = q; const [la, lo] = geo(q); masts.push({ pts: [[la, lo, st.p[i][2] - 1], [la, lo, st.p[i][2] + st.h + 1]], color: '#6a6f75', width: st.h > 30 ? 2.2 : 1.4 }); }
+      }
+      this.setLines('welt-seile', lines, { alpha: 0.85, bias: 0.0002 });
+      this.setLines('welt-masten', masts, { alpha: 0.9, bias: 0.0002 });
+      this._lifts = lifts;
+    }
+    /** Kabinen: Luftseilbahn zwei Kabinen im Pendel, Gondeln und Sessel im Umlauf (hinauf links, hinunter rechts). */
+    _weltCabins(mvp, eye) {
+      const lifts = this._lifts; if (!lifts || !lifts.length || this.liftsRun === false) return false;
+      const gl = this.gl, t = this.time, out = [], vis = 5500;
+      const box = (p, dx, dz, sz, hang, col) => {
+        const [w2, h, d2] = sz, c = [p[0] + dx, p[1] - hang, p[2] + dz], l = Math.hypot(dx, dz) || 1, ux = -dz / l, uz = dx / l;   // längs zum Seil
+        const C = (a, b, y) => [c[0] + ux * a * w2 + dx / l * b * d2, c[1] + y, c[2] + uz * a * w2 + dz / l * b * d2];
+        const v = [C(-1, -1, -h), C(1, -1, -h), C(1, 1, -h), C(-1, 1, -h), C(-1, -1, 0), C(1, -1, 0), C(1, 1, 0), C(-1, 1, 0)];
+        const f = (i, j, k, m, sh) => { for (const q of [i, j, k, i, k, m]) out.push(v[q][0], v[q][1], v[q][2], col[0] * sh, col[1] * sh, col[2] * sh, 1); };
+        f(4, 5, 6, 7, 1.05); f(0, 1, 5, 4, 0.8); f(1, 2, 6, 5, 0.66); f(2, 3, 7, 6, 0.74); f(3, 0, 4, 7, 0.6); f(0, 3, 2, 1, 0.45);
+        // Gehänge
+        const top = [p[0] + dx, p[1], p[2] + dz]; out.push(top[0] - 0.12, top[1], top[2], 0.2, 0.2, 0.2, 1, top[0] + 0.12, top[1], top[2], 0.2, 0.2, 0.2, 1, c[0], c[1], c[2], 0.2, 0.2, 0.2, 1);
+      };
+      const at = (L, s) => {
+        s = clamp(s, 0, L.len); let lo = 0, hi = L.cum.length - 1;
+        while (hi - lo > 1) { const m = (lo + hi) >> 1; if (L.cum[m] <= s) lo = m; else hi = m; }
+        const a = L.P[lo], b = L.P[hi], f = (s - L.cum[lo]) / Math.max(1e-6, L.cum[hi] - L.cum[lo]);
+        return { p: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f], dx: b[0] - a[0], dz: b[2] - a[2] };
+      };
+      for (const L of lifts) {
+        const m = L.P[L.P.length >> 1];
+        if (Math.hypot(m[0] - eye[0], m[2] - eye[2]) > vis + L.len / 2) continue;
+        const side = (q, k) => { const l = Math.hypot(q.dx, q.dz) || 1; return [-q.dz / l * k, q.dx / l * k]; };
+        if (L.a === 'L') {
+          // Pendel: Fahrt mit 8 m/s, 40 s Halt in der Station
+          const T = L.len / 8, per = 2 * T + 80, x = (t / 1 + L.ph * per) % per, u = x < T ? x / T : x < T + 40 ? 1 : x < 2 * T + 40 ? 1 - (x - T - 40) / T : 0;
+          const e = u * u * (3 - 2 * u);
+          for (const [s, k] of [[e * L.len, 4.5], [(1 - e) * L.len, -4.5]]) { const q = at(L, s), o = side(q, k); box(q.p, o[0], o[1], [1.6, 3, 3.4], 5.5 * this.ex, [0.78, 0.17, 0.15]); }
+        } else {
+          const gap = L.a === 'G' ? 70 : 28, v = L.a === 'G' ? 5 : 2.3, sz = L.a === 'G' ? [1.1, 2.2, 1.2] : [1.0, 0.5, 0.35], col = L.a === 'G' ? [0.86, 0.86, 0.84] : [0.22, 0.24, 0.27], hang = L.a === 'G' ? 3 : 2.2;
+          const off = (t * v + L.ph * gap) % gap;
+          for (let s = off; s < L.len; s += gap) {
+            const q1 = at(L, s), o1 = side(q1, 2.6); box(q1.p, o1[0], o1[1], sz, hang * this.ex, col);
+            const q2 = at(L, L.len - s), o2 = side(q2, -2.6); box(q2.p, o2[0], o2[1], sz, hang * this.ex, col);
+          }
+        }
+      }
+      if (!out.length) return false;
+      const P = this.P.flat; gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.u_mvp, false, mvp); gl.uniform1f(P.u.u_alpha, 1);
+      const g = this._wt; g.cab ||= gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, g.cab); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(P.a.a_pos); gl.enableVertexAttribArray(P.a.a_col);
+      gl.vertexAttribPointer(P.a.a_pos, 3, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(P.a.a_col, 4, gl.FLOAT, false, 28, 12);
+      gl.drawArrays(gl.TRIANGLES, 0, out.length / 7);
+      gl.disableVertexAttribArray(P.a.a_pos); gl.disableVertexAttribArray(P.a.a_col);
+      return true;
+    }
+    /** Namen aus swissNAMES3D: Gipfel (mit Höhe), Pässe, Orte, Seen. Wichtiges zuerst, nichts überlappt, hinter Bergen Verdecktes fehlt. */
+    _names() {
+      const W = this.W, nm = this.nm;
+      if (!W || !W.ok || this.namesOn === false || this.o.spin) { if (this._nmOn?.size) { for (const e of this._nmEl.values()) e.remove(); this._nmEl.clear(); this._nmOn.clear(); } return; }
+      const D = W.w.vektor('namen'); if (!D) return;
+      const AW = window.AFCWelt;
+      if (this._nmKey !== W.key) {
+        for (const e of (this._nmEl || new Map()).values()) e.remove();
+        this._nmEl = new Map(); this._nmOn = new Set(); this._nmT = 0;
+        this._nmKey = W.key; const R = W.reach;
+        this._nmL = [];
+        for (const [k, n, wt, de, dn, z] of D.namen || []) {
+          const [la, lo] = AW.toWGS(D.e0 + de, D.n0 + dn), x = (lo - W.lon) * W.mLon, zz = -(la - W.lat) * M_LAT;
+          if (Math.hypot(x, zz) > R) continue;
+          this._nmL.push({ k, n, wt, z, p: [x, (z + (k === 'g' ? 4 : k === 's' ? 2 : 12)) * this.ex, zz], t: k === 'g' && z > 1000 ? `${n} <i>${Math.round(z)}</i>` : n });
+        }
+        this._nmL.sort((a, b) => b.wt - a.wt);
+      }
+      const now = performance.now(), eye = this._eye, key = eye.join() + this.w + this.h;
+      if (key !== this._nmMk && now - this._nmT > 140) {
+        this._nmMk = key; this._nmT = now;
+        const phone = this.w < 700, max = phone ? 12 : 22, rects = [], on = new Set();
+        for (const m of this.markers || []) if (!m.off && m.sx != null) rects.push([m.sx - m.bw / 2 - 4, m.sy - m.bh - 4, m.sx + m.bw / 2 + 4, m.sy + 4]);
+        let tests = 0;
+        for (let i = 0; i < this._nmL.length && on.size < max && tests < 90; i++) {
+          const L = this._nmL[i], d = Math.hypot(L.p[0] - eye[0], L.p[1] - eye[1], L.p[2] - eye[2]);
+          if (d > 2600 * Math.pow(1.45, L.wt) || d < 60) continue;
+          const s = this.project(L.p); if (!s || s.x < 20 || s.y < 24 || s.x > this.w - 20 || s.y > this.h - 10) continue;
+          const wpx = L.n.length * 6.6 + (L.k === 'g' ? 44 : 14), r = [s.x - wpx / 2, s.y - 20, s.x + wpx / 2, s.y + 2];
+          if (rects.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) continue;
+          tests++;
+          if (this._nmHidden(L.p)) continue;
+          rects.push(r); on.add(L);
+        }
+        for (const L of on) if (!this._nmEl.has(L)) {
+          const e = document.createElement('div'); e.className = 'v3d-nm k-' + L.k + (L.wt >= 8 ? ' big' : ''); e.innerHTML = L.t;
+          nm.appendChild(e); this._nmEl.set(L, e); requestAnimationFrame(() => e.classList.add('on'));
+        }
+        for (const [L, e] of this._nmEl) if (!on.has(L)) { this._nmEl.delete(L); e.classList.remove('on'); setTimeout(() => e.remove(), 400); }
+        this._nmOn = on;
+      }
+      for (const [L, e] of this._nmEl) { const s = this.project(L.p); if (s) e.style.transform = `translate(${s.x.toFixed(1)}px,${s.y.toFixed(1)}px) translate(-50%,-100%)`; }
+    }
+    _nmHidden(p) {
+      const e = this._eye;
+      for (let i = 1; i < 24; i++) {
+        const f = i / 24, x = e[0] + (p[0] - e[0]) * f, y = e[1] + (p[1] - e[1]) * f, z = e[2] + (p[2] - e[2]) * f, [la, lo] = this.toGeo(x, z);
+        const g = this.ground(la, lo); if (g != null && g * this.ex > y + 6) return true;
+      }
+      return false;
+    }
+    /** Schattenbild aus Sonnensicht rund um den Blickpunkt (neu nur, wenn sich Sonne, Ausschnitt oder Kacheln ändern). */
+    _weltShadow(sv, eye) {
+      const gl = this.gl, W = this.W, AW = window.AFCWelt, g = this._wt;
+      if (!g || this.sun.elev < 0.5 || this.o.spin || this.fineShadows === false) { this._sm = null; return; }
+      const phone = g.cap < 400, size = phone ? 1024 : 2048;
+      let sm = g.sm;
+      if (!sm) {
+        sm = g.sm = { size, tex: gl.createTexture(), fb: gl.createFramebuffer(), rb: gl.createRenderbuffer() };
+        gl.bindTexture(gl.TEXTURE_2D, sm.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, sm.rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, size, size);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, sm.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sm.tex, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, sm.rb);
+        sm.ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+      if (!sm.ok) { this._sm = null; return; }
+      // Ausschnitt: um den Blickpunkt (Umlaufkamera) oder vor dem Auge (Pilotensicht)
+      const pv = this.pov, c = this.cam;
+      const S = clamp((pv ? 2500 : c.dist * 1.25), 900, phone ? 5000 : 7000), C = pv ? [eye[0], eye[1], eye[2]] : c.t;
+      const texel = 2 * S / size, D = S + 4500;
+      const V = look(sv, [0, 0, 0]);
+      const cx = V[0] * C[0] + V[4] * C[1] + V[8] * C[2], cy = V[1] * C[0] + V[5] * C[1] + V[9] * C[2], cz = V[2] * C[0] + V[6] * C[1] + V[10] * C[2];
+      const sx = Math.round(cx / texel) * texel, sy = Math.round(cy / texel) * texel, sz = Math.round(cz / 50) * 50;
+      const l = sx - S, r = sx + S, b = sy - S, t = sy + S, n = -sz - D, f = -sz + D;
+      const O = new Float32Array([2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, -2 / (f - n), 0, -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1]);
+      const M = mul(O, V);
+      const key = [sx, sy, sz, S, sv.map(v => v.toFixed(4)), W.key].join();
+      // dieselben Kacheln wie im Bild (vom letzten Bild): Werfer und Empfänger haben genau dieselbe Form, so gibt es keine falschen
+      // Schatten in Mulden; Berge ausserhalb des Bildes liefert der grobe Bergschatten
+      sm.list = this._wtList || [];
+      let sig = sm.list.length; for (const { nd, q } of sm.list) sig = (sig * 31 + nd.z * 7 + nd.x * 3 + nd.y + q) % 1e9;
+      const X = g.ex; if (X) for (const [k, e] of X) if (e.key === W.key && g.frame - e.used < 3) sig = (sig * 17 + k.length + (e.n || 0) + (e.nL || 0)) % 1e9;
+      sm.M = M; sm.texel = 1 / size; sm.bias = 1.2 / (f - n); sm.nOff = texel * 1.3;
+      this._sm = sm;
+      if (key === sm.key && sig === sm.sig) return;
+      sm.key = key; sm.sig = sig;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sm.fb); gl.viewport(0, 0, size, size);
+      gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND);
+      let P = this.P.sm; gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.u_mvp, false, M); gl.enableVertexAttribArray(P.a.a_pos);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.idx);
+      const ST = AW.STRIDE * 4;
+      for (const { nd, q } of sm.list) {
+        const e = g.tiles.get(nd.k); if (!e || !e.vbo || e.key !== W.key) continue;
+        gl.bindBuffer(gl.ARRAY_BUFFER, e.vbo); gl.vertexAttribPointer(P.a.a_pos, 3, gl.FLOAT, false, ST, 0);
+        if (q === 15) gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0);
+        else for (let i = 0; i < 4; i++) if (q & (1 << i)) { const rr = g.ranges[i]; gl.drawElements(gl.TRIANGLES, rr[1], gl.UNSIGNED_SHORT, rr[0] * 2); }
+      }
+      if (X) for (const e of X.values()) {
+        if (e.key !== W.key || !e.vb || g.frame - e.used > 3) continue;
+        gl.bindBuffer(gl.ARRAY_BUFFER, e.vb); gl.vertexAttribPointer(P.a.a_pos, 3, gl.FLOAT, false, 24, 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e.ib); gl.drawElements(gl.TRIANGLES, e.n, e.u32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+      }
+      gl.disableVertexAttribArray(P.a.a_pos);
+      const I = this._inst;
+      if (X && I && g.shape) {
+        P = this.P.smt; gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.u_mvp, false, M); gl.uniform3fv(P.u.u_eye, eye); gl.uniform1f(P.u.u_far, this._treeD || 2800); gl.uniform1f(P.u.u_time, 0); gl.uniform1f(P.u.u_ex, this.ex);
+        const A = P.a, ia = ['a_ip', 'a_is', 'a_ic'].filter(a => A[a] >= 0);
+        gl.enableVertexAttribArray(A.a_v); gl.bindBuffer(gl.ARRAY_BUFFER, g.shape); gl.vertexAttribPointer(A.a_v, 3, gl.FLOAT, false, 24, 0);
+        if (A.a_vn >= 0) { gl.enableVertexAttribArray(A.a_vn); gl.vertexAttribPointer(A.a_vn, 3, gl.FLOAT, false, 24, 12); }
+        for (const a of ia) { gl.enableVertexAttribArray(A[a]); I.vertexAttribDivisorANGLE(A[a], 1); }
+        for (const e of X.values()) {
+          if (e.key !== W.key || !(e.L || e.N) || g.frame - e.used > 3) continue;
+          for (const [s2, first, cnt] of [['L', 0, g.nL], ['N', g.nL, g.nN]]) {
+            if (!e['n' + s2]) continue;
+            gl.bindBuffer(gl.ARRAY_BUFFER, e[s2]);
+            for (const [a, off] of [['a_ip', 0], ['a_is', 12], ['a_ic', 24]]) if (A[a] >= 0) gl.vertexAttribPointer(A[a], 3, gl.FLOAT, false, 36, off);
+            I.drawArraysInstancedANGLE(gl.TRIANGLES, first, cnt, e['n' + s2]);
+          }
+        }
+        for (const a of ia) { I.vertexAttribDivisorANGLE(A[a], 0); gl.disableVertexAttribArray(A[a]); }
+        gl.disableVertexAttribArray(A.a_v); if (A.a_vn >= 0) gl.disableVertexAttribArray(A.a_vn);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height); gl.clearColor(0, 0, 0, 0);
+    }
+    /**
+     * Schnee für die echte Welt: data = Uint8Array auf dem Geländeraster (0-100 %, 255 = keine Daten) oder null; ohne Karte gilt die
+     * Schneegrenze der Jahreszeit (month 0-11). Abschalten: setSnow(false).
+     */
+    setSnow(data, month) {
+      const gl = this.gl, g = this.g;
+      this._snow ||= { tex: null };
+      const S = this._snow;
+      S.off = data === false; S.month = month ?? S.month ?? new Date().getMonth();
+      S.has = !!(data && g && data.length === g.nx * g.ny);
+      if (S.has) {
+        if (!S.tex) S.tex = gl.createTexture();
+        const b = new Uint8Array(data.length);
+        // Zeilen umdrehen wie das Geländeraster (Norden oben), fehlende Werte als 255 lassen
+        for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) b[(g.ny - 1 - j) * g.nx + i] = data[j * g.nx + i];
+        gl.bindTexture(gl.TEXTURE_2D, S.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, g.nx, g.ny, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, b); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      }
+      this.invalidate();
+    }
+    _snowUni(P) {
+      const gl = this.gl, S = this._snow || {}, m = S.month ?? new Date().getMonth();
+      const line = SNOWLINE[m];
+      gl.uniform4f(P.u.u_snw, S.off ? 0 : 1, line, S.has ? 1 : 0, 0);
+      if (S.has) { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, S.tex); gl.uniform1i(P.u.u_snow, 2); }
+      else { gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.X.cov); gl.uniform1i(P.u.u_snow, 2); }
+    }
+    _smUni(P) {
+      const gl = this.gl, sm = this._sm;
+      if (!sm) { gl.uniform4f(P.u.u_smi, 0, 0, 0, 0); return; }
+      gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, sm.tex); gl.uniform1i(P.u.u_smap, 7);
+      gl.uniformMatrix4fv(P.u.u_smvp, false, sm.M); gl.uniform4f(P.u.u_smi, sm.texel, sm.bias, this.debugShadow || 1, sm.nOff);
+    }
+    _skyUni(P, top, bot) {
+      const u = this._skyU; if (!u) return;
+      { const gl = this.gl; gl.uniform3fv(P.u.u_top, top || this._skyTop); if (bot) gl.uniform3fv(P.u.u_fog, bot); gl.uniform3fv(P.u.u_sunD, u.d); gl.uniform1f(P.u.u_warm, u.warm); gl.uniform1f(P.u.u_sg, u.sg); }
+    }
+    _wtNode(k) {
+      const [z, x, y] = k.split('/').map(Number);
+      let nd = this.W.w.root;
+      for (let l = 1; l <= z && nd; l++) { const sh = z - l, i = ((x >> sh) & 1) + (((y >> sh) & 1) << 1); nd = nd.kids?.[i]; }
+      return nd && nd.st === 2 ? nd : null;
     }
     toLocal(lat, lon, alt) { return [(lon - this.c.lon) * this.mLon, (alt ?? this.ground(lat, lon)) * this.ex, -(lat - this.c.lat) * M_LAT]; }
     toGeo(x, z) { return [this.c.lat - z / M_LAT, this.c.lon + x / this.mLon]; }
 
     /* ---- Sonne: Richtung, Farbe und Schattenwurf der Berge (je Geländepunkt, weichgezeichnet) */
-    setSun(pos) { if (!pos) return; this.sun = { az: pos.az, elev: pos.elev }; if (this.H) { this._shadow(); const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sh); gl.bufferData(gl.ARRAY_BUFFER, this.SH, gl.DYNAMIC_DRAW); } this.invalidate(); }
+    setSun(pos) { if (!pos) return; this.sun = { az: pos.az, elev: pos.elev }; if (this.H) { this._shadow(); this._wtShDirty = true; const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sh); gl.bufferData(gl.ARRAY_BUFFER, this.SH, gl.DYNAMIC_DRAW); } this.invalidate(); }
     _shadow() {
       const { N, H, step: s, R } = this, e = this.sun.elev, out = this.SH;
       if (e <= 0.3) { out.fill(0); return; }
@@ -782,7 +1445,7 @@
     }
     _clampCam() {
       const c = this.cam, R = this.R;
-      c.el = clamp(c.el, 5, 88); c.dist = clamp(c.dist, R * 0.1, R * 3.4);
+      c.el = clamp(c.el, 5, 88); c.dist = clamp(c.dist, this.welt ? Math.max(150, R * 0.03) : R * 0.1, R * 3.4);   // echte Welt: näher heran (Häuser, Bäume)
       const r = Math.hypot(c.t[0], c.t[2]); if (r > R * 0.85) { c.t[0] *= R * 0.85 / r; c.t[2] *= R * 0.85 / r; }
       // nie unter das Gelände: Kamera notfalls anheben
       for (let i = 0; i < 6; i++) {
@@ -898,7 +1561,9 @@
       if (this.flowing) { this.time += dt / 1000; busy = true; }
       if (Math.abs(this.glow - this._glow) > 0.002) { this._glow += (this.glow - this._glow) * Math.min(1, dt / 260); busy = true; } else this._glow = this.glow;
       if (this.streaks.size && !this.still) { this._sdt = dt / 1000; busy = true; }
+      this._wtBusy = false;
       this._draw();
+      if (this._wtBusy) busy = true;
       if (busy) this.invalidate(); else this._last = 0;
     }
     _size() {
@@ -918,7 +1583,8 @@
         const yw = (pv.yaw + pv.look[0]) * D2R, pt = clamp(pv.pitch + pv.look[1], -80, 60) * D2R;
         eye = pv.eye; at = [eye[0] + Math.sin(yw) * Math.cos(pt), eye[1] + Math.sin(pt), eye[2] - Math.cos(yw) * Math.cos(pt)];
         near = 6; far = this.R * 6; fov = 62; fogA = this.R * 0.8;
-      } else { eye = this._eyePos(); near = Math.max(20, c.dist * 0.04); far = c.dist + this.R * 5; }
+      } else { eye = this._eyePos(); near = Math.max(this.welt ? 8 : 20, c.dist * 0.04); far = c.dist + this.R * 5; }
+      if (this.welt) far = Math.max(far, this.W.reach * 1.05);
       this._eye = eye;
       const mvp = this._mvp = mul(persp(fov * D2R, cv.width / cv.height, near, far), look(eye, at, pv ? pv.roll * D2R : 0));
       gl.viewport(0, 0, cv.width, cv.height);
@@ -926,26 +1592,36 @@
       const e = this.sun.elev, day = clamp(e / 12, 0, 1), low = clamp(e / 30, 0, 1);
       const night = [0.07, 0.10, 0.17], bg = this.o.bg;
       const top = bg ? bg.slice() : this.sky.top.map((v, i) => night[i] + (v - night[i]) * day), bot = bg ? bg.slice() : this.sky.bot.map((v, i) => night[i] * 1.6 + (v - night[i] * 1.6) * day);
-      if (!bg && e > -4 && e < 12) { const w = 1 - Math.abs(e - 3) / 9; bot[0] += 0.22 * Math.max(0, w); bot[1] += 0.06 * Math.max(0, w); }
+      if (!bg && e > -4 && e < 12) { const w = 1 - Math.abs(e - 3) / 9; bot[0] += 0.12 * Math.max(0, w); bot[1] += 0.035 * Math.max(0, w); }
       const gk = this._glow, tk = gk * (this.dusk ?? 1);   // tk: wie stark Himmel und Gelände abgedunkelt werden (hell 0.3, Nacht-Look 1)
       if (tk > 0) { const gt = [0.03, 0.016, 0.11], gb = [0.09, 0.05, 0.22]; for (let i = 0; i < 3; i++) { top[i] += (gt[i] - top[i]) * tk; bot[i] += (gb[i] - bot[i]) * tk; } }
       // Himmel
       let P = this.P.sky; gl.useProgram(P.p); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sky); gl.enableVertexAttribArray(P.a.a_p); gl.vertexAttribPointer(P.a.a_p, 2, gl.FLOAT, false, 0, 0);
-      gl.uniform3fv(P.u.u_top, top); gl.uniform3fv(P.u.u_bot, bot); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disableVertexAttribArray(P.a.a_p);
+      { const es = e * D2R, as = this.sun.az * D2R, warm = clamp((14 - e) / 12, 0, 1) * clamp((e + 6) / 6, 0, 1);
+        this._skyU = { d: [Math.sin(as) * Math.cos(es), Math.sin(es), -Math.cos(as) * Math.cos(es)], warm: warm * (1 - tk), sg: clamp((e + 2) / 4, 0, 1) * (1 - tk) * (bg ? 0 : 1) };
+        gl.uniformMatrix4fv(P.u.u_ivp, false, inv4(mvp)); gl.uniform1f(P.u.u_flat, bg ? 1 : 0); this._skyUni(P, top, bot); }
+      gl.uniform3fv(P.u.u_top, top); gl.uniform3fv(P.u.u_bot, bot); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); this._skyTop = top; gl.disableVertexAttribArray(P.a.a_p);
       // Gelände
-      P = this.P.ter; gl.useProgram(P.p); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
+      const WT = this.welt;
+      if (WT && this._wt) { const es = Math.max(this.sun.elev, 0.5) * D2R, as = this.sun.az * D2R; this._weltShadow([Math.sin(as) * Math.cos(es), Math.sin(es), -Math.cos(as) * Math.cos(es)], eye); }
+      P = WT ? this.P.wt : this.P.ter; gl.useProgram(P.p); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.B.ter);
-      const st = 48, att = (loc, n, off) => { if (loc >= 0) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, st, off); } };
-      att(P.a.a_pos, 3, 0); att(P.a.a_n, 3, 12); att(P.a.a_uv, 2, 24); att(P.a.a_duv, 2, 32); att(P.a.a_w, 1, 40); att(P.a.a_cv, 1, 44);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sh); gl.enableVertexAttribArray(P.a.a_sh); gl.vertexAttribPointer(P.a.a_sh, 1, gl.FLOAT, false, 0, 0);
+      if (!WT) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.B.ter);
+        const st = 48, att = (loc, n, off) => { if (loc >= 0) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, st, off); } };
+        att(P.a.a_pos, 3, 0); att(P.a.a_n, 3, 12); att(P.a.a_uv, 2, 24); att(P.a.a_duv, 2, 32); att(P.a.a_w, 1, 40); att(P.a.a_cv, 1, 44);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sh); gl.enableVertexAttribArray(P.a.a_sh); gl.vertexAttribPointer(P.a.a_sh, 1, gl.FLOAT, false, 0, 0);
+      }
       const er = Math.max(e, 0) * D2R, sa = this.sun.az * D2R, sv = [Math.sin(sa) * Math.cos(er), Math.sin(er) * 1.0, -Math.cos(sa) * Math.cos(er)];
       const warm = 1 - low;
       gl.uniformMatrix4fv(P.u.u_mvp, false, mvp);
       gl.uniform3fv(P.u.u_sun, sv);
-      gl.uniform3f(P.u.u_sunCol, (0.78 + 0.16 * warm) * day, (0.74 - 0.06 * warm) * day, (0.66 - 0.2 * warm) * day);
-      gl.uniform3f(P.u.u_amb, 0.24 + 0.30 * day, 0.27 + 0.30 * day, 0.34 + 0.28 * day);
+      // echte Welt: tiefe Sonne kräftiger und wärmer (Abendlicht), Umgebungslicht kühler und schwächer
+      const wk = clamp(1 - e / 22, 0, 1) ** 1.6, sk = clamp((e + 1) / 6, 0, 1), dA = clamp(e / 14, 0, 1);
+      const SC = WT ? [1.0 * sk, (0.93 - 0.36 * wk) * sk, (0.84 - 0.56 * wk) * sk] : [(0.78 + 0.16 * warm) * day, (0.74 - 0.06 * warm) * day, (0.66 - 0.2 * warm) * day];
+      const AM = WT ? [0.2 + 0.32 * dA, 0.23 + 0.32 * dA, 0.33 + 0.27 * dA] : [0.24 + 0.30 * day, 0.27 + 0.30 * day, 0.34 + 0.28 * day];
+      gl.uniform3fv(P.u.u_sunCol, SC); gl.uniform3fv(P.u.u_amb, AM);
       gl.uniform3fv(P.u.u_eye, eye); gl.uniform3fv(P.u.u_fog, bot); gl.uniform2f(P.u.u_c, 0, 0);
       gl.uniform3f(P.u.u_f, this.R, fogA, fogA + this.R * 2.6);
       // Wolken: Stand für dieses Bild, Verschiebung mit dem Wind (zur Anschauung beschleunigt)
@@ -963,17 +1639,19 @@
       } else gl.uniform4f(P.u.u_cl, 0, 0, 1, 0);
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.X.noise); gl.uniform1i(P.u.u_noise, 3);
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.X.cov); gl.uniform1i(P.u.u_cov, 4);
-      gl.uniform1f(P.u.u_glow, tk); gl.uniform1f(P.u.u_ex, this.ex); gl.uniform1f(P.u.u_ovMix, this._ov.mix); gl.uniform1f(P.u.u_ovA, this.ovA ?? 1); gl.uniform1f(P.u.u_drape, this._drape.a * (this.drapeOn === false ? 0 : 1));
+      gl.uniform1f(P.u.u_glow, tk); gl.uniform1f(P.u.u_ex, this.ex); gl.uniform1f(P.u.u_ovMix, this._ov.mix); gl.uniform1f(P.u.u_ovA, this.ovA ?? 1); gl.uniform1f(P.u.u_drape, WT ? (this.drapeOn === false ? 0 : 1) : this._drape.a * (this.drapeOn === false ? 0 : 1));
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.X.ov0); gl.uniform1i(P.u.u_ov0, 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.X.ov1); gl.uniform1i(P.u.u_ov1, 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.X.dr); gl.uniform1i(P.u.u_dr, 2);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.B.idx); gl.drawElements(gl.TRIANGLES, this.I.length, this.I instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+      if (WT) { this._weltDraw(P, mvp, eye, fov); this._weltExtras(mvp, eye, { sv, sc: SC, amb: AM, fog: bot, tk }); gl.useProgram(P.p); }
+      else { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.B.idx); gl.drawElements(gl.TRIANGLES, this.I.length, this.I instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0); }
       this._bloomOn = this.streaks.size > 0 && gk > 0.3 && !this.calm && this.bloom !== false && this._bloomPrep();
       if (this._bloomOn) {
         // nur die Tiefe des Geländes in den Bloom-Puffer, damit Teilchen hinter Bergen dort nicht leuchten
         const b = this._bl; gl.bindFramebuffer(gl.FRAMEBUFFER, b.f0); gl.viewport(0, 0, b.w, b.h);
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.colorMask(false, false, false, false);
-        gl.drawElements(gl.TRIANGLES, this.I.length, this.I instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+        if (WT) this._weltDraw(P, mvp, eye, fov, true);
+        else gl.drawElements(gl.TRIANGLES, this.I.length, this.I instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
         gl.colorMask(true, true, true, true); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height);
       }
       for (const k in P.a) if (P.a[k] >= 0) gl.disableVertexAttribArray(P.a[k]);
@@ -1037,6 +1715,7 @@
       gl.depthMask(true);
       this.flowing = flow || (!!this._pil && !this.still);
       if (this.lab) this._place();
+      if (this.nm) this._names();
       this.onDraw?.();
     }
     /** Leuchtstreifen: vorrücken, hochladen und zweimal zeichnen (weicher Schein, dann heller Kern). Im Glow-Look addiert sich das Licht. */
@@ -1161,10 +1840,10 @@
     renderNow(dt = 0) { if (this._dead || this._gone) return; this.time += dt; this._sdt = dt; this._glow = this.glow; if (this.orbit) this.cam.az += this.orbit * dt; this._ov.mix = 1; if (this._drape.ok) this._drape.a = 1; this._cloudStep(true); this._draw(); }
 
     destroy() {
-      this._dead = true; cancelAnimationFrame(this._raf); this._ro?.disconnect();
+      this._dead = true; cancelAnimationFrame(this._raf); this._ro?.disconnect(); this._wtOff?.();
       this.canvas.removeEventListener('webglcontextlost', this._lost); this.canvas.removeEventListener('webglcontextrestored', this._back);
       try { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* schon weg */ }
-      this.canvas.remove(); this.lab?.remove();
+      this.canvas.remove(); this.lab?.remove(); this.nm?.remove();
     }
   }
 

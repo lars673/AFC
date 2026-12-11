@@ -1,0 +1,44 @@
+"""Welche Kacheln es pro Stufe gibt: je näher an einem Start- oder Landeplatz, desto feiner."""
+import json, math, os, sys
+from lv95 import wgs_to_lv95, size, E0, N0, S0, ZMAX
+
+# Abstand zum nächsten Platz (m), bis zu dem eine Stufe aufbereitet wird. z <= 5: ganzes Gebiet.
+REICH = {6: 60000, 7: 30000, 8: 16000, 9: 9000, 10: 3500, 11: 900}
+
+def plaetze(repo):
+    s = json.load(open(os.path.join(repo, 'lib/sites.json')))['sites']
+    return [(wgs_to_lv95(p['lat'], p['lon']), p['type']) for p in s]
+
+def kacheln(repo):
+    P = [p for p, _ in plaetze(repo)]
+    out = {}
+    for z in range(0, ZMAX + 1):
+        s, n = size(z), 1 << z
+        r = REICH.get(z)
+        keep = set()
+        if r is None:
+            keep = {(x, y) for x in range(n) for y in range(n)}
+        else:
+            for (e, nn) in P:
+                x0, x1 = int((e - r - E0) // s), int((e + r - E0) // s)
+                y0, y1 = int((nn - r - N0) // s), int((nn + r - N0) // s)
+                for x in range(max(0, x0), min(n - 1, x1) + 1):
+                    for y in range(max(0, y0), min(n - 1, y1) + 1):
+                        # kürzester Abstand Punkt-Rechteck
+                        cx = min(max(e, E0 + x * s), E0 + (x + 1) * s); cy = min(max(nn, N0 + y * s), N0 + (y + 1) * s)
+                        if math.hypot(cx - e, cy - nn) <= r:
+                            keep.add((x, y))
+        # nur Kacheln, deren Eltern es auch gibt
+        if z > 0:
+            keep = {(x, y) for (x, y) in keep if (x >> 1, y >> 1) in out[z - 1]}
+        out[z] = keep
+    return out
+
+if __name__ == '__main__':
+    K = kacheln(sys.argv[1] if len(sys.argv) > 1 else '../..')
+    tot = 0
+    for z, k in K.items():
+        a = len(k) * size(z) ** 2 / 1e6
+        tot += len(k)
+        print(z, size(z), len(k), f'{a:.0f} km2')
+    print('total', tot)

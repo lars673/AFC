@@ -40,6 +40,7 @@ import { parseOpenAir, clipToBox, bboxOf } from './lib/airspace.js';
 import { zipHas, parseObstacleKmz, indexObstacles, obstaclesInBox, obstaclesNear } from './lib/obstacles.js';
 import { httpGet } from './lib/http.js';
 import { createBahnen, bahnPayload, jungfrauPerioden, jungfrauHeute } from './lib/bahnen.js';
+import { createWelt, serveWelt, bucketFromEnv, remoteFromUrl } from './lib/welt.js';
 import { fetchEnsemble, ensembleCheck, pairDiff, ENS_MIN } from './lib/ensemble.js';
 import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
 import { accuracyData, accuracyHtml } from './lib/genau.js';
@@ -101,6 +102,10 @@ catch (e) {
   Object.assign(storageProblem, { degraded: true, reason: String(e.code || e.message), actual: fallback });
 }
 const backupsDir = path.join(dataDir, 'backups');
+// Echte 3D-Welt (swisstopo-Kacheln): Ordner (AFC_WELT_DIR oder data/welt) oder Railway Bucket (Variablen BUCKET, ENDPOINT …)
+// Ohne eigenen Speicher kommen die Pakete von der GitHub-Freigabe «welt-v1» (AFC_WELT_URL=0 schaltet das ab)
+const WELT_URL = process.env.AFC_WELT_URL ?? 'https://github.com/lars673/afc/releases/download/welt-v1/';
+const WELT = createWelt({ dir: process.env.AFC_WELT_DIR || path.join(dataDir, 'welt'), bucket: bucketFromEnv(), remote: WELT_URL && WELT_URL !== '0' ? remoteFromUrl(WELT_URL) : null });
 // Im Internet gehostet (Railway o. ä., AFC_HOSTED=1): Updates kommen per GitHub von selbst, nicht über den Knopf.
 const HOSTED = process.env.AFC_HOSTED === '1';
 // Bezahlte Version (App Store): Quellen, die nur nicht-kommerziell erlaubt sind, abschalten (kk7, Webcam-Bilder über den Server).
@@ -2242,7 +2247,7 @@ function clientErrorRoute(req, res, body) {
 /* ------------------------------------------------------------------ Statische Dateien */
 const STATIC = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']], ['/index.html', ['index.html', 'text/html; charset=utf-8']],
-  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/welt.js', ['welt.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8', true]], ['/sw_7.2.js', ['sw.js', 'text/javascript; charset=utf-8', true]],
   ['/manifest.json', ['manifest.json', 'application/manifest+json; charset=utf-8']],
   ['/seite.css', ['seite.css', 'text/css; charset=utf-8']],
@@ -2742,6 +2747,8 @@ const server = http.createServer(async (req, res) => {
       if (!fsc.existsSync(path.join(dataDir, 'kk7-grid.bin'))) return sendJson(req, res, 404, { error: 'kein kk7-Abgleich vorhanden' });
       return serveStatic(req, res, [path.join(dataDir, 'kk7-grid.bin'), 'application/octet-stream']);
     }
+    // Echte 3D-Welt: Luftbild SWISSIMAGE und Höhen swissALTI3D (© swisstopo) in Kacheln mit Detailstufen (tools/welt/)
+    if (p.startsWith('/welt/') && (req.method === 'GET' || req.method === 'HEAD') && await serveWelt(WELT, req, res, p, SEC)) return;
     // Feines Gelände aus swissALTI3D (© swisstopo), von tools/swisstopo-dem.py erzeugt: Höhenkacheln im Terrarium-Format
     const dm = /^\/dem\/(1[0-3])\/(\d{1,5})\/(\d{1,5})\.png$/.exec(p);
     if (dm && (req.method === 'GET' || req.method === 'HEAD')) {

@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '12.28';
+const APP_VER = '12.29';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -4928,7 +4928,7 @@ document.addEventListener('click', async e => {
     case 'v3dzoom': V3.scene?.zoom(Number(b.dataset.v)); break;
     case 'v3drot': if (V3.scene && !V3.scene.pov) { V3.scene.orbit = 0; v3dCam({ az: V3.scene.cam.az + Number(b.dataset.v) }, 450); } break;
     case 'v3dnorth': if (V3.scene?.pov) { V3.scene.pov.look = [0, 0]; V3.scene.invalidate(); } else v3dCam({ az: 0 }, 600); break;
-    case 'v3dbase': V3.base = !V3.base; store.set('v3dBase', V3.base); b.setAttribute('aria-pressed', String(V3.base)); $('#v3dAttr').hidden = !V3.base; if (V3.scene) { V3.scene.drapeOn = V3.base; V3.scene.invalidate(); } break;
+    case 'v3dbase': V3.base = !V3.base; store.set('v3dBase', V3.base); b.setAttribute('aria-pressed', String(V3.base)); v3dAttr(); if (V3.scene) { V3.scene.drapeOn = V3.base; V3.scene.invalidate(); } break;
     case 'glowset': MO.glow = b.dataset.v !== 'day'; MO.dark = b.dataset.v === 'dark'; store.set('v3dGlow3', MO.glow); store.set('v3dDunkel', MO.dark); WindLayer._c?.classList.toggle('dark', MO.dark); motionSync(); render(); break;
     case 'v3dview': v3dView(b.dataset.v); break;
     case 'view': mapView(b.dataset.v); break;
@@ -5838,9 +5838,20 @@ function v3dScene(g, area) {
   // Luftbild von swisstopo über das Relief; ohne Netz bleibt das gezeichnete Relief stehen
   sc.drapeOn = !!V3.base;
   sc.setDrape(BASES.photo.url).then(ok => { if (V3.scene !== sc || !ok) return; $('#v3dBaseBtn').hidden = false; $('#v3dAttr').hidden = !V3.base; });
+  // Echte Welt (swisstopo-Kacheln): Schnee aus der Schneekarte bzw. nach Jahreszeit des gewählten Tags
+  sc.setSnow(SNOW.data, v3dMonth());
+  sc.onWelt = ok => { if (V3.scene !== sc || !ok) return; $('#v3dBaseBtn').hidden = false; v3dAttr(); };
   $('#v3dLoad').hidden = true;
   return sc;
 }
+/** Quellenhinweis unten im 3D-Bild: mit der echten Welt immer sichtbar (Gelände, Häuser, Namen sind swisstopo-Daten). */
+function v3dAttr() {
+  const el = $('#v3dAttr'), sc = V3.scene; if (!el) return;
+  const w = !!sc?.welt;
+  el.hidden = !(w || V3.base);
+  el.textContent = w ? 'Gelände, Luftbild, Häuser, Bäume, Namen © swisstopo' : 'Luftbild © swisstopo';
+}
+function v3dMonth() { const d = S.plan?.dates?.[S.day]; const t = d ? Date.parse(d) : NaN; return new Date(Number.isFinite(t) ? t : Date.now()).getMonth(); }
 function v3dCam(to, ms) { V3.scene?.flyTo(to, noMotion() ? 0 : ms); }
 
 /* ---- Jeder Startplatz als kleines 3D-Modell: oben im Startplatz-Fenster dreht sich der Berg langsam, das Licht folgt der gewählten Stunde.
