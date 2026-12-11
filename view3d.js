@@ -657,6 +657,7 @@
     /** Kachel fürs Zeichnen bereit? Sonst Bild entpacken und hochladen (höchstens einige je Bild, damit nichts ruckelt). */
     _wtReady(nd) {
       const g = this._wt, W = this.W, e = g.tiles.get(nd.k);
+      if (e) e.used = g.frame || 0;                              // auch Eltern, durch die die Auswahl geht, gelten als gebraucht (sonst Hin und Her)
       if (e && e.tex && e.key === W.key) return true;
       if (e && e.tex && e.key !== W.key) {                     // neue Szenenmitte: nur das Netz neu
         if (g.up >= 12) return false;
@@ -702,7 +703,7 @@
         this._wtList = AW.select(W.w, W, { eye, mvp, k }, { tau: W.tau, ready: nd => this._wtReady(nd), clip: b => Math.hypot(Math.max(b[0], 0, -b[3]), Math.max(b[2], 0, -b[5])) < reach });
         // zu viele Kacheln: etwas gröber; wieder Luft: feiner (nie feiner als der Grundwert)
         const n = this._wtList.length, base = this.o.spin ? 1.6 : 1.25;
-        if (n > g.cap * 0.8) W.tau = Math.min(6, W.tau * 1.12); else if (n < g.cap * 0.5 && W.tau > base) W.tau = Math.max(base, W.tau / 1.06);
+        if (!(g.tauF > 0)) { if (n > g.cap * 0.8) { W.tau = Math.min(6, W.tau * 1.12); g.tauF = 20; } else if (n < g.cap * 0.45 && W.tau > base) { W.tau = Math.max(base, W.tau / 1.06); g.tauF = 20; } } else g.tauF--;   // ruhig nachregeln, nie hin und her
         if (this._wtShDirty && this.SH) {
           const N = this.N, b = new Uint8Array(N * N); for (let i = 0; i < b.length; i++) b[i] = Math.round(this.SH[i] * 255);
           gl.bindTexture(gl.TEXTURE_2D, g.sh); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, N, N, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, b); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);

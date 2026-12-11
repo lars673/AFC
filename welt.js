@@ -106,7 +106,7 @@
     constructor(base = '/welt', o = {}) {
       this.base = base.replace(/\/$/, '') + '/' + VER;
       this.root = new Node(this, 0, 0, 0, null);
-      this.maxLoad = o.maxLoad || 6;
+      this.maxLoad = o.maxLoad || 12;
       this.loading = 0; this.queue = new Map(); this.listeners = new Set(); this.frame = 0;
       this.ready = 0; this.failed = false; this.meta = null;
     }
