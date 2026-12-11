@@ -450,8 +450,8 @@
       // Dach: Farbe aus dem Luftbild (trägt schon Licht, darum nur zur Hälfte neu beleuchtet); Wände: heller Verputz, leicht in Dachfarbe
       vec3 rc = v_col*(.42*(.35 + .65*dayK())*(.4 + .6*lowK) + (.78 + .42*(1. - lowK))*L);
       // Wände: unten heller Verputz, oben Holz wie bei Chalets (in den Bergdörfern meist, im Tal seltener)
-      float hb = (v_pos.y - u_base)/u_ex, wood = smoothstep(2.6, 3.4, hb)*(u_base/u_ex > 700. ? .75 : .25);
-      vec3 wc = mix(mix(vec3(.86, .83, .77), vec3(.50, .34, .21), wood), v_col, .12)*L*1.05;
+      float hb = (v_pos.y - u_base)/u_ex, wood = smoothstep(2.6, 3.4, hb)*(u_base/u_ex > 700. ? .5 : .2);
+      vec3 wc = mix(mix(vec3(.88, .85, .79), vec3(.60, .44, .29), wood), v_col, .12)*L*1.05;
       float ao = .72 + .28*smoothstep(0., 3.5*u_ex, v_pos.y - u_base);
       // Schnee auf Dächern über der Schneegrenze (flache Dächer zuerst)
       if (u_snw.x > .5) rc = mix(rc, vec3(.86, .89, .95)*(u_amb*vec3(.8, .87, 1.02) + u_sunCol*dif*.74), smoothstep(u_snw.y - 150., u_snw.y + 150., v_pos.y/u_ex)*smoothstep(.55, .8, n.y));
@@ -756,7 +756,7 @@
       const phone = g.cap < 400, hD = this.o.houseDist || (phone ? 3500 : 6000), tD = this._treeD = this.o.treeDist || (phone ? 1600 : 2800);
       const X = g.ex || (g.ex = new Map()), now = performance.now(), fr = g.frame;
       const centre = nd => { if (nd._ck !== W.key) { const A = AW.affine(nd, W); nd._ck = W.key; nd._c = [A.x0 + (A.xe + A.xn) * nd.s / 2, A.z0 + (A.ze + A.zn) * nd.s / 2]; } return nd._c; };
-      const want = { b: new Set(), t: new Set() };
+      const want = this._wxWant = { b: new Set(), t: new Set() };
       for (const { nd } of list) {
         if (nd.z < 9) continue;
         let a = nd; while (a.z > 9) a = a.p;
@@ -832,7 +832,8 @@
       }
       this._wxBuilt = built;
       this._weltVek();
-      if (this._weltCabins(mvp, eye) && !this.still && !this.o.manual) busy = true;
+      this._cabMove = this._weltCabins(mvp, eye) && !this.still && !this.o.manual;
+      if (this._cabMove) busy = true;
       gl.enable(gl.BLEND);
       if (built >= 3 || busy || w.xload) this._wtBusy = true;
       if (X.size > 400) for (const [k, e] of X) if (fr - e.used > 60) { for (const b of [e.vb, e.ib, e.L, e.N]) if (b) gl.deleteBuffer(b); X.delete(k); }
@@ -1558,7 +1559,7 @@
       if (d.ok && d.a < 1) { d.a = clamp((performance.now() - d.t0) / 700, 0, 1); busy = true; }
       if (this._cloudStep()) busy = true;
       if (this.onFrame && this.onFrame(ts, dt)) busy = true;
-      if (this.flowing) { this.time += dt / 1000; busy = true; }
+      if (this.flowing || (this._cabMove && this.welt)) { this.time += dt / 1000; busy = true; }   // Kabinen fahren auch ohne Wind-Teilchen
       if (Math.abs(this.glow - this._glow) > 0.002) { this._glow += (this.glow - this._glow) * Math.min(1, dt / 260); busy = true; } else this._glow = this.glow;
       if (this.streaks.size && !this.still) { this._sdt = dt / 1000; busy = true; }
       this._wtBusy = false;

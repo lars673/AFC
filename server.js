@@ -40,7 +40,7 @@ import { parseOpenAir, clipToBox, bboxOf } from './lib/airspace.js';
 import { zipHas, parseObstacleKmz, indexObstacles, obstaclesInBox, obstaclesNear } from './lib/obstacles.js';
 import { httpGet } from './lib/http.js';
 import { createBahnen, bahnPayload, jungfrauPerioden, jungfrauHeute } from './lib/bahnen.js';
-import { createWelt, serveWelt, bucketFromEnv, remoteFromUrl } from './lib/welt.js';
+import { createWelt, serveWelt, bucketFromEnv, remoteFromUrl, syncWelt } from './lib/welt.js';
 import { fetchEnsemble, ensembleCheck, pairDiff, ENS_MIN } from './lib/ensemble.js';
 import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
 import { accuracyData, accuracyHtml } from './lib/genau.js';
@@ -103,9 +103,13 @@ catch (e) {
 }
 const backupsDir = path.join(dataDir, 'backups');
 // Echte 3D-Welt (swisstopo-Kacheln): Ordner (AFC_WELT_DIR oder data/welt) oder Railway Bucket (Variablen BUCKET, ENDPOINT …)
-// Ohne eigenen Speicher kommen die Pakete von der GitHub-Freigabe «welt-v1» (AFC_WELT_URL=0 schaltet das ab)
-const WELT_URL = process.env.AFC_WELT_URL ?? 'https://github.com/lars673/afc/releases/download/welt-v1/';
-const WELT = createWelt({ dir: process.env.AFC_WELT_DIR || path.join(dataDir, 'welt'), bucket: bucketFromEnv(), remote: WELT_URL && WELT_URL !== '0' ? remoteFromUrl(WELT_URL) : null });
+// Pakete der echten 3D-Welt: Ordner (Mac), Railway Bucket, oder das private Daten-Repo lars673/afc-welt (Leseschlüssel AFC_WELT_TOKEN).
+// Sind Bucket und Repo da, kopiert der Server einmal alles in den Bucket und liest danach nur noch dort.
+const WELT_URL = process.env.AFC_WELT_URL || 'https://raw.githubusercontent.com/lars673/afc-welt/main/';
+const WELT_REMOTE = process.env.AFC_WELT_TOKEN && WELT_URL !== '0' ? remoteFromUrl(WELT_URL, { token: process.env.AFC_WELT_TOKEN }) : null;
+const WELT_BUCKET = bucketFromEnv();
+const WELT = createWelt({ dir: process.env.AFC_WELT_DIR || path.join(dataDir, 'welt'), bucket: WELT_BUCKET, remote: WELT_REMOTE });
+if (WELT_REMOTE && WELT_BUCKET) setTimeout(() => syncWelt(WELT_REMOTE, WELT_BUCKET, t => console.log(t)).catch(e => console.error('Welt-Kopie:', e.message)), 20000).unref();
 // Im Internet gehostet (Railway o. ä., AFC_HOSTED=1): Updates kommen per GitHub von selbst, nicht über den Knopf.
 const HOSTED = process.env.AFC_HOSTED === '1';
 // Bezahlte Version (App Store): Quellen, die nur nicht-kommerziell erlaubt sind, abschalten (kk7, Webcam-Bilder über den Server).

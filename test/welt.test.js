@@ -80,7 +80,7 @@ test('Netz: Rand mit Schürze, Index passt zu den Vierteln', () => {
 
 test('Pakete: Name je Block, Index lesen, Teilstücke finden', () => {
   assert.equal(packOf(3, 1, 2), 'basis');
-  assert.equal(packOf(9, 300, 170), `b${300 >> 5}_${170 >> 5}`);
+  assert.equal(packOf(9, 300, 170), `c${300 >> 4}_${170 >> 4}`);
   const files = [{ z: 9, x: 300, y: 170, ext: 'h', buf: Buffer.from('abc') }, { z: 9, x: 300, y: 170, ext: 'webp', buf: Buffer.from('defgh') }];
   const pk = buildPack(files), ix = parseIndex(pk);
   assert.equal(ix.n, 2);
@@ -114,8 +114,8 @@ test('Paketquelle über HTTPS-Adresse: Weiterleitung, Range, fehlendes Paket', a
   let hits = 0;
   const srv = http.createServer((req, res) => {
     hits++;
-    if (req.url === '/dl/b5_2.afcp') { res.writeHead(302, { location: '/obj/b5_2.afcp?sig=1' }); return res.end(); }
-    if (req.url.startsWith('/obj/b5_2.afcp')) {
+    if (req.url === '/dl/c10_5.afcp') { res.writeHead(302, { location: '/obj/c10_5.afcp?sig=1' }); return res.end(); }
+    if (req.url.startsWith('/obj/c10_5.afcp')) {
       const m = /bytes=(\d+)-(\d+)/.exec(req.headers.range || ''); const a = m ? +m[1] : 0, b = m ? +m[2] : pk.length - 1;
       res.writeHead(m ? 206 : 200); return res.end(pk.subarray(a, b + 1));
     }
@@ -143,4 +143,17 @@ test('S3-Signatur: gleiche Eingabe, gleiche Unterschrift; Bereich wird mit unter
   assert.equal(a.authorization, b.authorization);
   assert.notEqual(a.authorization, c.authorization);
   assert.match(c.authorization, /SignedHeaders=host;range;x-amz-content-sha256;x-amz-date/);
+});
+
+test('Bucket füllen: alle Pakete aus der Liste kopieren, dann Fertig-Marke; zweiter Lauf tut nichts', async () => {
+  const files = { 'liste.json': Buffer.from(JSON.stringify([{ name: 'basis.afcp', size: 4 }, { name: 'namen.v', size: 2 }])), 'basis.afcp': Buffer.from('AFCP'), 'namen.v': Buffer.from('{}') };
+  let gets = 0;
+  const remote = { async get(n) { gets++; return files[n] ?? null; } };
+  const store = new Map();
+  const bucket = { async head(k) { return store.has(k) ? store.get(k).length : null; }, async put(k, f, size) { const b = fs.readFileSync(f); assert.equal(b.length, size); store.set(k, b); } };
+  const { syncWelt } = await import('../lib/welt.js');
+  assert.equal(await syncWelt(remote, bucket), true);
+  assert.equal(store.get('welt/v1/basis.afcp').toString(), 'AFCP');
+  assert.ok(store.has('welt/v1/fertig'));
+  const g = gets; assert.equal(await syncWelt(remote, bucket), true); assert.equal(gets, g);
 });

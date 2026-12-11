@@ -5,6 +5,7 @@
 set -eu
 DIR="$1"; REPO="${2:-lars673/afc}"; TAG=welt-v1
 ID=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id 2>/dev/null || true)
+case "$ID" in ""|*[!0-9]*) ID="";; esac
 if [ -z "$ID" ]; then
   ID=$(gh api -X POST "repos/$REPO/releases" -f tag_name=$TAG -f name="AFC Welt-Daten v1 (swisstopo)" -F prerelease=true -f make_latest=false \
     -f body="Kacheln der echten 3D-Welt für AFC: Gelände swissALTI3D, Luftbild SWISSIMAGE, Häuser swissBUILDINGS3D, Bäume aus swissSURFACE3D, Linien swissTLM3D, Namen swissNAMES3D. Alle Daten © swisstopo (freie Geodaten des Bundes). Keine App-Version." --jq .id)
