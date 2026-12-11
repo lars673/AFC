@@ -103,10 +103,10 @@ catch (e) {
 }
 const backupsDir = path.join(dataDir, 'backups');
 // Echte 3D-Welt (swisstopo-Kacheln): Ordner (AFC_WELT_DIR oder data/welt) oder Railway Bucket (Variablen BUCKET, ENDPOINT …)
-// Pakete der echten 3D-Welt: Ordner (Mac), Railway Bucket, oder das private Daten-Repo lars673/afc-welt (Leseschlüssel AFC_WELT_TOKEN).
+// Pakete der echten 3D-Welt: Ordner (Mac), Railway Bucket (optional), sonst direkt aus dem öffentlichen Daten-Repo lars673/afc-welt (Range-Abrufe; AFC_WELT_TOKEN nur falls privat).
 // Sind Bucket und Repo da, kopiert der Server einmal alles in den Bucket und liest danach nur noch dort.
 const WELT_URL = process.env.AFC_WELT_URL || 'https://raw.githubusercontent.com/lars673/afc-welt/main/';
-const WELT_REMOTE = process.env.AFC_WELT_TOKEN && WELT_URL !== '0' ? remoteFromUrl(WELT_URL, { token: process.env.AFC_WELT_TOKEN }) : null;
+const WELT_REMOTE = WELT_URL !== '0' ? remoteFromUrl(WELT_URL, { token: process.env.AFC_WELT_TOKEN }) : null;
 const WELT_BUCKET = bucketFromEnv();
 const WELT = createWelt({ dir: process.env.AFC_WELT_DIR || path.join(dataDir, 'welt'), bucket: WELT_BUCKET, remote: WELT_REMOTE });
 if (WELT_REMOTE && WELT_BUCKET) setTimeout(() => syncWelt(WELT_REMOTE, WELT_BUCKET, t => console.log(t)).catch(e => console.error('Welt-Kopie:', e.message)), 20000).unref();
