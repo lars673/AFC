@@ -1,10 +1,11 @@
 // Echte 3D-Welt mit Three.js (WebGPU, sonst WebGL2): Gelände und Luftbild aus welt.js (window.AFCWelt), Himmel mit Lichtstreuung,
 // Seen mit Spiegelung, Sonnenschatten, Dunst. Daten, Kachelwahl und Netze teilt sie mit der bisherigen Ansicht (view3d.js).
 import * as THREE from './vendor/three/three.webgpu.js';
-import { attribute, texture, vec3, vec4, float, mix, smoothstep, fog, rangeFogFactor, uniform, positionWorld, cameraPosition, length, exp, max, min, normalWorld, dot, pow, clamp } from './vendor/three/three.tsl.js';
+import { Fn, Loop, If, Break, viewportDepthTexture, screenUV, perspectiveDepthToViewZ, cameraNear, cameraFar, mx_fractal_noise_float, saturate, attribute, texture, vec3, vec4, float, mix, smoothstep, fog, rangeFogFactor, uniform, positionWorld, cameraPosition, length, exp, max, min, normalWorld, dot, pow, clamp, vec2, step } from './vendor/three/three.tsl.js';
 import { SkyMesh } from './vendor/three/addons/gpu/SkyMesh.js';
 
 const D2R = Math.PI / 180, M_LAT = 111320;
+const SNOWLINE = [900, 1000, 1300, 1700, 2200, 2600, 3000, 3100, 2900, 2300, 1500, 1000];   // wie view3d.js: Schneegrenze je Monat (m)
 
 /** Sonnenstand (Grad) für Zeit ms an einem Ort: { elev, az } (az wie ein Kompass). */
 export function sunAt(ms, latDeg, lonDeg) {
@@ -28,10 +29,15 @@ export class Welt3 {
     this.lat = o.lat; this.lon = o.lon;
     this.mLon = M_LAT * Math.cos(o.lat * D2R);
     this.w = AW.shared(o.base || '/welt');
-    this.sc = { key: 'w3:' + o.lat + ',' + o.lon, lat: o.lat, lon: o.lon, mLon: this.mLon, ex: 1, grid: null };
+    this.ex = o.ex || 1;   // Überhöhung wie in der bisherigen Ansicht (dort 1.15)
+    this.sc = { key: 'w3:' + o.lat + ',' + o.lon + ',' + this.ex, lat: o.lat, lon: o.lon, mLon: this.mLon, ex: this.ex, grid: null };
     this.tau = o.tau || 1.25;
     this.view = { t: [0, 0, 0], az: 200, el: 20, dist: 3000 };
     this.terrainHooks = []; this.onFrame = null;
+    // Ebene über dem Gelände (Lee, Thermik …) und Schnee: beide auf dem Raster der App (Norden oben)
+    const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true; this._blank = blank;
+    this.U = { ovA: uniform(0), ovMix: uniform(1), snowOn: uniform(0), snowLine: uniform(2600), snowHas: uniform(0), gridMap: uniform(new THREE.Vector4(0, 0, 0, 0)) };
+    this._ovN0 = texture(blank); this._ovN1 = texture(blank); this._snN = texture(blank);
     this.tiles = new Map(); this.frame = 0; this.up = 0; this.cap = o.maxTiles || ((innerWidth < 700) ? 320 : 600);
 
     const r = this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: !!o.webgl });
@@ -79,9 +85,110 @@ export class Welt3 {
     this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.dirty = true;
   }
   /** Szenenkoordinaten (m) eines Orts; y = Höhe über Meer. */
-  toLocal(lat, lon, h = 0) { return [(lon - this.lon) * this.mLon, h, -(lat - this.lat) * M_LAT]; }
+  toLocal(lat, lon, h = 0) { return [(lon - this.lon) * this.mLon, h * this.ex, -(lat - this.lat) * M_LAT]; }
+  /** Szenenkoordinaten zurück zu [lat, lon, Höhe m]. */
+  toGeo(x, y, z) { return [this.lat - z / M_LAT, this.lon + x / this.mLon, y / this.ex]; }
   ground(lat, lon) { return this.w.height(lat, lon) ?? 0; }
+  /**
+   * Wolken mit Volumen: { cover 0..1, base, top (m ü. M.), wind [m/s Ost, m/s Nord] } oder null (keine).
+   * Gezeichnet als Strahl durch eine Schicht, die am Gelände endet (Tiefe des Bilds), beleuchtet von der Sonne.
+   */
+  setClouds(c) {
+    if (!c || !(c.cover > 0.02)) { if (this._cl) this._cl.visible = false; return; }
+    if (!this._cl) this._cl = this._cloudMesh();
+    const u = this._clU; u.cover.value = c.cover; u.base.value = c.base * this.ex; u.top.value = Math.max(c.base + 200, c.top) * this.ex;
+    this._clWind = c.wind || [0, 0]; this._cl.visible = true; this.dirty = true;
+  }
+  _cloudMesh() {
+    const u = this._clU = { cover: uniform(0.4), base: uniform(2200), top: uniform(3600), off: uniform(new THREE.Vector3()), fwd: uniform(new THREE.Vector3(0, 0, -1)),
+      sun: uniform(new THREE.Vector3(0, 1, 0)), sunCol: uniform(new THREE.Color(1, 1, 1)), amb: uniform(new THREE.Color(0.55, 0.62, 0.75)) };
+    const steps = this.cap < 400 ? 24 : 40;
+    const dens = Fn(([p]) => {
+      const q = p.add(u.off).mul(0.00022);
+      const n = mx_fractal_noise_float(q, 5, 2.0, 0.5).mul(0.5).add(0.5);
+      const h = p.y.sub(u.base).div(u.top.sub(u.base));   // base/top schon überhöht
+      const shape = smoothstep(0.0, 0.12, h).mul(smoothstep(1.0, 0.45, h));
+      return saturate(n.sub(float(1).sub(u.cover).mul(0.8)).mul(4.0)).mul(shape);
+    });
+    const frag = Fn(() => {
+      const ro = cameraPosition, rd = positionWorld.sub(ro).normalize();
+      const ry = rd.y.abs().max(1e-4).mul(rd.y.sign().add(rd.y.equal(0).select(1, 0)));
+      const ta = u.base.sub(ro.y).div(ry), tb = u.top.sub(ro.y).div(ry);
+      const t0 = min(ta, tb).max(0).toVar(), t1 = max(ta, tb).min(45000).toVar();
+      const zv = perspectiveDepthToViewZ(viewportDepthTexture(screenUV).x, cameraNear, cameraFar);
+      const tTer = zv.negate().div(dot(rd, u.fwd).max(1e-3));
+      t1.assign(min(t1, tTer));
+      const T = float(1).toVar(), col = vec3(0).toVar();
+      If(t1.greaterThan(t0), () => {
+        const dt = t1.sub(t0).div(steps), t = t0.add(dt.mul(0.5)).toVar();
+        Loop(steps, () => {
+          const p = ro.add(rd.mul(t)), d = dens(p);
+          If(d.greaterThan(0.01), () => {
+            const ls = dens(p.add(u.sun.mul(180))).add(dens(p.add(u.sun.mul(500))));
+            const light = exp(ls.mul(-1.6)), pow2 = exp(d.mul(-2.0)).oneMinus();
+            const c = u.sunCol.mul(light.mul(0.9).add(0.12)).add(u.amb.mul(0.55));
+            const a = float(1).sub(exp(d.mul(dt).mul(-0.012)));
+            col.addAssign(c.mul(a).mul(T)); T.mulAssign(a.oneMinus());
+          });
+          t.addAssign(dt);
+          If(T.lessThan(0.02), () => { Break(); });
+        });
+      });
+      // in der Ferne im Dunst auflösen
+      const fade = exp(t0.mul(-1 / 40000));
+      return vec4(col, T.oneMinus().mul(fade));
+    });
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide });
+    m.fog = false; const f = frag(); m.colorNode = f.rgb.div(f.a.max(1e-3)); m.opacityNode = f.a;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), m); mesh.frustumCulled = false; mesh.renderOrder = 10; this.scene.add(mesh);
+    return mesh;
+  }
+  _cloudFrame() {
+    const cl = this._cl; if (!cl || !cl.visible) return false;
+    const u = this._clU, c = this.cam, w = this._clWind;
+    cl.position.set(c.position.x, (u.base.value + u.top.value) / 2, c.position.z); cl.scale.set(90000, Math.max(u.top.value - u.base.value, 10) + 20000, 90000);
+    u.off.value.set(-w[0] * this.time * 1, 0, w[1] * this.time * 1);
+    c.getWorldDirection(u.fwd.value); u.sun.value.copy(this.sunDir); u.sunCol.value.copy(this.sun.color).multiplyScalar(Math.min(1.4, this.sun.intensity / 2.6));
+    return Math.hypot(w[0], w[1]) > 0.1;
+  }
   /** Geländefarbe erweitern: f(colorNode, { tex, t, water, material }) -> colorNode. Gilt sofort auch für schon geladene Kacheln. */
+  /** Raster der App (lo0, la0, dlo, dla, nx, ny), auf dem Ebene und Schneekarte liegen. */
+  setGrid(g) {
+    this.grid = g || null; if (!g) return;
+    const ny = g.ny, nx = g.nx;
+    this.U.gridMap.value.set(1 / (this.mLon * g.dlo * nx), ((this.lon - g.lo0) / g.dlo + 0.5) / nx, 1 / (M_LAT * g.dla * ny), (ny - 0.5 - (this.lat - g.la0) / g.dla) / ny);
+  }
+  /** Bild über das ganze Raster (Canvas, Norden oben) weich einblenden; null blendet aus. a = Deckkraft. */
+  setOverlay(canvas, ms = 450, a = 1) {
+    if (!canvas && !this._ovOn) return;
+    const old = this._ovN0.value; this._ovN0.value = this._ovN1.value;
+    if (old !== this._blank && old !== this._ovN0.value) old.dispose();
+    let t = this._blank;
+    if (canvas) { t = new THREE.CanvasTexture(canvas); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; }
+    this._ovN1.value = t; this._ovOn = !!canvas; this._ovA = a;
+    this._ovFade = { t0: performance.now(), ms: Math.max(1, ms) }; this.U.ovMix.value = 0; this.U.ovA.value = a;
+    this.dirty = true;
+  }
+  set overlayAlpha(a) { this._ovA = a; this.U.ovA.value = a; this.dirty = true; }
+  /**
+   * Schnee über dem Sommer-Luftbild: data = Uint8Array auf dem Raster (0-100 %, 255 = keine Daten) oder null (dann Schneegrenze
+   * des Monats); false schaltet ihn ab.
+   */
+  setSnow(data, month) {
+    const U = this.U, g = this.grid;
+    U.snowOn.value = data === false ? 0 : 1;
+    U.snowLine.value = SNOWLINE[month ?? new Date().getMonth()];
+    const has = !!(data && g && data.length === g.nx * g.ny);
+    U.snowHas.value = has ? 1 : 0;
+    if (has) {
+      const b = new Uint8Array(g.nx * g.ny * 4);
+      for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) { const v = data[j * g.nx + i], o = ((g.ny - 1 - j) * g.nx + i) * 4; b[o] = b[o + 1] = b[o + 2] = v; b[o + 3] = 255; }
+      const t = new THREE.DataTexture(b, g.nx, g.ny); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+      if (this._snN.value !== this._blank) this._snN.value.dispose();
+      this._snN.value = t;
+    }
+    this.dirty = true;
+  }
   addTerrainHook(f) { this.terrainHooks.push(f); this._remat(); return () => { this.terrainHooks = this.terrainHooks.filter(x => x !== f); this._remat(); }; }
   _remat() { for (const e of this.tiles.values()) if (e.mesh) { [].concat(e.mesh.material).forEach(m => m.dispose()); e.mesh.material = [this._material(e.tex)]; } this.dirty = true; }
   /** LV95 (E, N, Höhe m) zu Szenenkoordinaten. */
@@ -96,8 +203,10 @@ export class Welt3 {
     Object.assign(this.view, { t, az: v.az ?? this.view.az, el: v.el ?? this.view.el, dist: v.dist ?? this.view.dist });
     this.dirty = true;
   }
-  setSun(ms) {
-    const s = sunAt(ms, this.lat, this.lon); this.sunDeg = s;
+  setSun(ms) { const s = sunAt(ms, this.lat, this.lon); this.setSunDeg(s.elev, s.az); }
+  /** Sonne direkt: Höhe und Richtung (Kompass) in Grad. */
+  setSunDeg(elev, az) {
+    const s = { elev, az }; this.sunDeg = s;
     const e = Math.max(-4, s.elev) * D2R, a = s.az * D2R;
     this.sunDir = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize();
     this.sky.sunPosition.value.copy(this.sunDir);
@@ -126,6 +235,24 @@ export class Welt3 {
     m.roughnessNode = mix(float(0.93), float(0.04), water);
     m.metalnessNode = float(0);
     m.specularIntensityNode = mix(float(0.04), float(0.7), water);   // Land spiegelt den Himmel kaum, Seen schon
+    const U = this.U, gm = U.gridMap, pw = positionWorld, guv = vec2(pw.x.mul(gm.x).add(gm.y), pw.z.mul(gm.z).add(gm.w));
+    // Schnee: zuerst oben, auf flachem Gelände und an Schattenhängen; steile Wände und Wald bleiben länger dunkel
+    {
+      const h = pw.y.div(this.ex), sd = this._snN.sample(guv).r;
+      const cover = mix(smoothstep(U.snowLine.sub(180), U.snowLine.add(260), h), sd.mul(2.55), U.snowHas.mul(step(sd, float(0.99))));
+      const ph = t.rgb, lum = dot(ph, vec3(0.3, 0.55, 0.15)), forest = smoothstep(0.34, 0.18, lum).mul(smoothstep(-0.02, 0.04, ph.g.sub(ph.r)));
+      const nz = mx_fractal_noise_float(vec3(pw.x.div(170), 0, pw.z.div(170)), 2, 2.0, 0.5).mul(0.5).add(0.5);
+      const k = cover.mul(1.3).sub(smoothstep(0.55, 0.25, normalWorld.y).mul(0.55)).sub(forest.mul(0.45)).add(nz.sub(0.5).mul(0.35));
+      const sw = smoothstep(0.42, 0.62, k).mul(float(1).sub(water)).mul(float(1).sub(forest.mul(0.7))).mul(U.snowOn);
+      m.colorNode = mix(m.colorNode, vec3(0.84, 0.87, 0.93), sw);
+      m.roughnessNode = mix(m.roughnessNode, float(0.75), sw);
+    }
+    // Ebene der App (Lee, Thermik …): überblendet, leicht selbstleuchtend, damit sie auch im Schatten lesbar bleibt
+    {
+      const o = mix(this._ovN0.sample(guv), this._ovN1.sample(guv), U.ovMix), a = o.a.mul(U.ovA);
+      m.colorNode = mix(m.colorNode, o.rgb, a);
+      m.emissiveNode = o.rgb.mul(a).mul(0.4);
+    }
     for (const f of this.terrainHooks) m.colorNode = f(m.colorNode, { tex, t, water, material: m }) || m.colorNode;
     if (this.o.dbg === 'see') { m.colorNode = vec3(attribute('seeEben', 'float'), water, t.a); m.roughnessNode = float(1); }
     return m;
@@ -135,7 +262,7 @@ export class Welt3 {
     if (e) { e.used = this.frame; return !!e.mesh; }
     e = { used: this.frame, mesh: null };
     this.tiles.set(nd.k, e);
-    createImageBitmap(nd.img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).then(bm => { e.bm = bm; this.dirty = true; }, () => this.tiles.delete(nd.k));
+    createImageBitmap(nd.img, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).then(bm => { e.bm = bm; this.dirty = true; }, () => this.tiles.delete(nd.k));
     return false;
   }
   _build(e, nd) {
@@ -169,8 +296,11 @@ export class Welt3 {
       this.view.t = [...target]; this.view.dist = d;
       return eye;
     }
-    const v = this.view, a = v.az * D2R, el = v.el * D2R, h = v.dist * Math.cos(el);
-    const eye = [v.t[0] - Math.sin(a) * h, v.t[1] + v.dist * Math.sin(el), v.t[2] + Math.cos(a) * h];
+    const v = this.view, a = v.az * D2R;
+    const eyeAt = elD => { const el = elD * D2R, h = v.dist * Math.cos(el); return [v.t[0] - Math.sin(a) * h, v.t[1] + v.dist * Math.sin(el), v.t[2] + Math.cos(a) * h]; };
+    // nie unter das Gelände: Kamera notfalls steiler stellen
+    let eye = eyeAt(v.el);
+    for (let i = 0; i < 20; i++) { const g = this.w.height(this.lat - eye[2] / M_LAT, this.lon + eye[0] / this.mLon); if (g == null || eye[1] > g * this.ex + 60 || v.el >= 88) break; v.el = Math.min(88, v.el + 3); eye = eyeAt(v.el); }
     const c = this.cam; c.position.set(...eye); c.lookAt(v.t[0], v.t[1], v.t[2]);
     c.near = Math.max(4, v.dist * 0.02); c.far = 120000; c.updateProjectionMatrix(); c.updateMatrixWorld();
     return eye;
@@ -209,7 +339,9 @@ export class Welt3 {
     this._vek();
     const now = performance.now(); this._dt = this._t0 ? Math.min(0.1, (now - this._t0) / 1000) : 0; this.time = (this.time || 0) + this._dt; this._t0 = now;
     this.moving = this._cabins(eye);
+    if (this._ovFade) { const u = Math.min(1, (now - this._ovFade.t0) / this._ovFade.ms); this.U.ovMix.value = u; if (u >= 1) this._ovFade = null; else this.moving = true; }
     if (this.onFrame && this.onFrame(this._dt || 0)) this.moving = true;
+    if (this._cloudFrame()) this.moving = true;
     this._names(eye);
     // Schatten folgt dem Blickziel
     const t = this.view.t, R = Math.min(9000, Math.max(1500, this.view.dist * 1.4)), sd = this.sunDir;
@@ -224,7 +356,7 @@ export class Welt3 {
   _extras(list, eye) {
     const AW = this.AW, w = this.w, sc = this.sc, phone = this.cap < 400;
     const hD = this.o.houseDist || (phone ? 3500 : 6000), tD = this.o.treeDist || (phone ? 1800 : 3200);
-    const X = this.ex ||= new Map(), G = this.exGroup ||= (() => { const g = new THREE.Group(); this.scene.add(g); return g; })();
+    const X = this.exMap ||= new Map(), G = this.exGroup ||= (() => { const g = new THREE.Group(); this.scene.add(g); return g; })();
     const centre = nd => { if (nd._ck !== sc.key) { const A = AW.affine(nd, sc); nd._ck = sc.key; nd._c = [A.x0 + (A.xe + A.xn) * nd.s / 2, A.z0 + (A.ze + A.zn) * nd.s / 2]; } return nd._c; };
     const want = new Map();
     for (const { nd } of list) {
@@ -373,13 +505,13 @@ export class Welt3 {
     for (let i = 1; i < 12; i++) {
       const t = i / 12, x = eye[0] + (p[0] - eye[0]) * t, y = eye[1] + (p[1] - eye[1]) * t, z = eye[2] + (p[2] - eye[2]) * t;
       const lat = this.lat - z / M_LAT, lon = this.lon + x / this.mLon, g = this.w.height(lat, lon);
-      if (g != null && g > y + 15) return true;
+      if (g != null && g * this.ex > y + 15) return true;
     }
     return false;
   }
   _houseMat() {
     if (this._hm) return this._hm;
-    const m = this._hm = new THREE.MeshStandardNodeMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
+    const m = this._hm = new THREE.MeshStandardNodeMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, side: THREE.DoubleSide });
     // Wände: Verputz unten, in den Bergen oft Holz (Chalet); Dächer in der Farbe aus dem Luftbild
     const wall = smoothstep(0.55, 0.25, normalWorld.y.abs());
     const wood = smoothstep(750, 950, positionWorld.y).mul(0.55).add(0.15);
