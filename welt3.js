@@ -28,7 +28,8 @@ export class Welt3 {
     this.lat = o.lat; this.lon = o.lon;
     this.mLon = M_LAT * Math.cos(o.lat * D2R);
     this.w = AW.shared(o.base || '/welt');
-    this.sc = { key: 'w3:' + o.lat + ',' + o.lon, lat: o.lat, lon: o.lon, mLon: this.mLon, ex: 1, grid: null };
+    this.ex = o.ex || 1;   // Überhöhung wie in der bisherigen Ansicht (dort 1.15)
+    this.sc = { key: 'w3:' + o.lat + ',' + o.lon + ',' + this.ex, lat: o.lat, lon: o.lon, mLon: this.mLon, ex: this.ex, grid: null };
     this.tau = o.tau || 1.25;
     this.view = { t: [0, 0, 0], az: 200, el: 20, dist: 3000 };
     this.terrainHooks = []; this.onFrame = null;
@@ -79,7 +80,9 @@ export class Welt3 {
     this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.dirty = true;
   }
   /** Szenenkoordinaten (m) eines Orts; y = Höhe über Meer. */
-  toLocal(lat, lon, h = 0) { return [(lon - this.lon) * this.mLon, h, -(lat - this.lat) * M_LAT]; }
+  toLocal(lat, lon, h = 0) { return [(lon - this.lon) * this.mLon, h * this.ex, -(lat - this.lat) * M_LAT]; }
+  /** Szenenkoordinaten zurück zu [lat, lon, Höhe m]. */
+  toGeo(x, y, z) { return [this.lat - z / M_LAT, this.lon + x / this.mLon, y / this.ex]; }
   ground(lat, lon) { return this.w.height(lat, lon) ?? 0; }
   /**
    * Wolken mit Volumen: { cover 0..1, base, top (m ü. M.), wind [m/s Ost, m/s Nord] } oder null (keine).
@@ -88,7 +91,7 @@ export class Welt3 {
   setClouds(c) {
     if (!c || !(c.cover > 0.02)) { if (this._cl) this._cl.visible = false; return; }
     if (!this._cl) this._cl = this._cloudMesh();
-    const u = this._clU; u.cover.value = c.cover; u.base.value = c.base; u.top.value = Math.max(c.base + 200, c.top);
+    const u = this._clU; u.cover.value = c.cover; u.base.value = c.base * this.ex; u.top.value = Math.max(c.base + 200, c.top) * this.ex;
     this._clWind = c.wind || [0, 0]; this._cl.visible = true; this.dirty = true;
   }
   _cloudMesh() {
@@ -98,7 +101,7 @@ export class Welt3 {
     const dens = Fn(([p]) => {
       const q = p.add(u.off).mul(0.00022);
       const n = mx_fractal_noise_float(q, 5, 2.0, 0.5).mul(0.5).add(0.5);
-      const h = p.y.sub(u.base).div(u.top.sub(u.base));
+      const h = p.y.sub(u.base).div(u.top.sub(u.base));   // base/top schon überhöht
       const shape = smoothstep(0.0, 0.12, h).mul(smoothstep(1.0, 0.45, h));
       return saturate(n.sub(float(1).sub(u.cover).mul(0.8)).mul(4.0)).mul(shape);
     });
@@ -158,8 +161,10 @@ export class Welt3 {
     Object.assign(this.view, { t, az: v.az ?? this.view.az, el: v.el ?? this.view.el, dist: v.dist ?? this.view.dist });
     this.dirty = true;
   }
-  setSun(ms) {
-    const s = sunAt(ms, this.lat, this.lon); this.sunDeg = s;
+  setSun(ms) { const s = sunAt(ms, this.lat, this.lon); this.setSunDeg(s.elev, s.az); }
+  /** Sonne direkt: Höhe und Richtung (Kompass) in Grad. */
+  setSunDeg(elev, az) {
+    const s = { elev, az }; this.sunDeg = s;
     const e = Math.max(-4, s.elev) * D2R, a = s.az * D2R;
     this.sunDir = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize();
     this.sky.sunPosition.value.copy(this.sunDir);
@@ -235,7 +240,7 @@ export class Welt3 {
     const eyeAt = elD => { const el = elD * D2R, h = v.dist * Math.cos(el); return [v.t[0] - Math.sin(a) * h, v.t[1] + v.dist * Math.sin(el), v.t[2] + Math.cos(a) * h]; };
     // nie unter das Gelände: Kamera notfalls steiler stellen
     let eye = eyeAt(v.el);
-    for (let i = 0; i < 20; i++) { const g = this.w.height(this.lat - eye[2] / M_LAT, this.lon + eye[0] / this.mLon); if (g == null || eye[1] > g + 60 || v.el >= 88) break; v.el = Math.min(88, v.el + 3); eye = eyeAt(v.el); }
+    for (let i = 0; i < 20; i++) { const g = this.w.height(this.lat - eye[2] / M_LAT, this.lon + eye[0] / this.mLon); if (g == null || eye[1] > g * this.ex + 60 || v.el >= 88) break; v.el = Math.min(88, v.el + 3); eye = eyeAt(v.el); }
     const c = this.cam; c.position.set(...eye); c.lookAt(v.t[0], v.t[1], v.t[2]);
     c.near = Math.max(4, v.dist * 0.02); c.far = 120000; c.updateProjectionMatrix(); c.updateMatrixWorld();
     return eye;
@@ -290,7 +295,7 @@ export class Welt3 {
   _extras(list, eye) {
     const AW = this.AW, w = this.w, sc = this.sc, phone = this.cap < 400;
     const hD = this.o.houseDist || (phone ? 3500 : 6000), tD = this.o.treeDist || (phone ? 1800 : 3200);
-    const X = this.ex ||= new Map(), G = this.exGroup ||= (() => { const g = new THREE.Group(); this.scene.add(g); return g; })();
+    const X = this.exMap ||= new Map(), G = this.exGroup ||= (() => { const g = new THREE.Group(); this.scene.add(g); return g; })();
     const centre = nd => { if (nd._ck !== sc.key) { const A = AW.affine(nd, sc); nd._ck = sc.key; nd._c = [A.x0 + (A.xe + A.xn) * nd.s / 2, A.z0 + (A.ze + A.zn) * nd.s / 2]; } return nd._c; };
     const want = new Map();
     for (const { nd } of list) {
@@ -439,7 +444,7 @@ export class Welt3 {
     for (let i = 1; i < 12; i++) {
       const t = i / 12, x = eye[0] + (p[0] - eye[0]) * t, y = eye[1] + (p[1] - eye[1]) * t, z = eye[2] + (p[2] - eye[2]) * t;
       const lat = this.lat - z / M_LAT, lon = this.lon + x / this.mLon, g = this.w.height(lat, lon);
-      if (g != null && g > y + 15) return true;
+      if (g != null && g * this.ex > y + 15) return true;
     }
     return false;
   }
