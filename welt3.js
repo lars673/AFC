@@ -31,6 +31,7 @@ export class Welt3 {
     this.sc = { key: 'w3:' + o.lat + ',' + o.lon, lat: o.lat, lon: o.lon, mLon: this.mLon, ex: 1, grid: null };
     this.tau = o.tau || 1.25;
     this.view = { t: [0, 0, 0], az: 200, el: 20, dist: 3000 };
+    this.terrainHooks = []; this.onFrame = null;
     this.tiles = new Map(); this.frame = 0; this.up = 0; this.cap = o.maxTiles || ((innerWidth < 700) ? 320 : 600);
 
     const r = this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: !!o.webgl });
@@ -80,6 +81,9 @@ export class Welt3 {
   /** Szenenkoordinaten (m) eines Orts; y = Höhe über Meer. */
   toLocal(lat, lon, h = 0) { return [(lon - this.lon) * this.mLon, h, -(lat - this.lat) * M_LAT]; }
   ground(lat, lon) { return this.w.height(lat, lon) ?? 0; }
+  /** Geländefarbe erweitern: f(colorNode, { tex, t, water, material }) -> colorNode. Gilt sofort auch für schon geladene Kacheln. */
+  addTerrainHook(f) { this.terrainHooks.push(f); this._remat(); return () => { this.terrainHooks = this.terrainHooks.filter(x => x !== f); this._remat(); }; }
+  _remat() { for (const e of this.tiles.values()) if (e.mesh) { [].concat(e.mesh.material).forEach(m => m.dispose()); e.mesh.material = [this._material(e.tex)]; } this.dirty = true; }
   /** LV95 (E, N, Höhe m) zu Szenenkoordinaten. */
   fromLV(e, n, h = 0) { const [la, lo] = this.AW.toWGS(e, n); return this.toLocal(la, lo, h); }
   /** Geländehöhe (m ü. M.) an LV95 E/N aus der feinsten geladenen Kachel, sonst null. */
@@ -122,6 +126,7 @@ export class Welt3 {
     m.roughnessNode = mix(float(0.93), float(0.04), water);
     m.metalnessNode = float(0);
     m.specularIntensityNode = mix(float(0.04), float(0.7), water);   // Land spiegelt den Himmel kaum, Seen schon
+    for (const f of this.terrainHooks) m.colorNode = f(m.colorNode, { tex, t, water, material: m }) || m.colorNode;
     if (this.o.dbg === 'see') { m.colorNode = vec3(attribute('seeEben', 'float'), water, t.a); m.roughnessNode = float(1); }
     return m;
   }
@@ -155,7 +160,7 @@ export class Welt3 {
     mesh.castShadow = true; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.frustumCulled = false;
     e.mesh = mesh; e.tex = tex; e.q = -1; e.bm = null; nd._mk = this.sc.key; nd._mbox = m.box;
   }
-  _free(e) { if (!e.mesh) return; e.mesh.geometry.dispose(); e.mesh.material.dispose(); e.tex.dispose(); this.root.remove(e.mesh); }
+  _free(e) { if (!e.mesh) return; e.mesh.geometry.dispose(); [].concat(e.mesh.material).forEach(m => m.dispose()); e.tex.dispose(); this.root.remove(e.mesh); }
 
   _camera() {
     if (this.freeCam) {
@@ -202,6 +207,9 @@ export class Welt3 {
     this.tilesOn = on.size;
     this._extras(list, eye);
     this._vek();
+    const now = performance.now(); this._dt = this._t0 ? Math.min(0.1, (now - this._t0) / 1000) : 0; this.time = (this.time || 0) + this._dt; this._t0 = now;
+    this.moving = this._cabins(eye);
+    if (this.onFrame && this.onFrame(this._dt || 0)) this.moving = true;
     this._names(eye);
     // Schatten folgt dem Blickziel
     const t = this.view.t, R = Math.min(9000, Math.max(1500, this.view.dist * 1.4)), sd = this.sunDir;
@@ -250,21 +258,27 @@ export class Welt3 {
     const near = q => { const [la, lo] = geo(q); return Math.abs((lo - this.lon) * this.mLon) < R && Math.abs((la - this.lat) * M_LAT) < R; };
     const seg = { rope: [], mast: [] };
     const rope = (pp, h, sagK) => {
-      const G = pp.map(geo); let prev = null;
+      const G = pp.map(geo); let prev = null; const pts = [];
       for (let i = 0; i < pp.length - 1; i++) {
         const a = G[i], b = G[i + 1], ha = pp[i][2] + (i === 0 ? h * 0.55 : h), hb = pp[i + 1][2] + (i + 1 === pp.length - 1 ? h * 0.55 : h);
         const span = Math.hypot(pp[i + 1][0] - pp[i][0], pp[i + 1][1] - pp[i][1]), n = Math.min(24, Math.max(1, Math.round(span / 40)));
         for (let k = i ? 1 : 0; k <= n; k++) {
           const t = k / n, la = a[0] + (b[0] - a[0]) * t, lo = a[1] + (b[1] - a[1]) * t, gr = this.w.height(la, lo);
           let alt = ha + (hb - ha) * t - sagK * span * 4 * t * (1 - t); if (gr != null) alt = Math.max(alt, gr + 2.5);
-          const p = this.toLocal(la, lo, alt); if (prev) seg.rope.push(...prev, ...p); prev = p;
+          const p = this.toLocal(la, lo, alt); if (prev) seg.rope.push(...prev, ...p); prev = p; pts.push(p);
         }
       }
+      return pts;
     };
+    const lifts = this.lifts = [];
     const mast = (q, h) => { const [la, lo] = geo(q); seg.mast.push(...this.toLocal(la, lo, q[2] - 1), ...this.toLocal(la, lo, q[2] + h + 1)); };
     for (const b of L.bahn) {
       if (!b.p.length || !b.p.some(near)) continue;
-      rope(b.p, b.h, b.a === 'K' ? 0.01 : 0.035);
+      const P = rope(b.p, b.h, b.a === 'K' ? 0.01 : 0.035);
+      if (!b.x && 'LGS'.includes(b.a)) {
+        const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], P[i][2] - P[i - 1][2]));
+        if (cum[cum.length - 1] > 60) lifts.push({ a: b.a, P, cum, len: cum[cum.length - 1], ph: (b.p[0][0] * 7.3) % 1 });
+      }
       for (let i = 1, last = b.p[0]; i < b.p.length - 1; i++) { if (Math.hypot(b.p[i][0] - last[0], b.p[i][1] - last[1]) < 40) continue; last = b.p[i]; mast(b.p[i], b.h); }
     }
     for (const st of L.strom) {
@@ -282,6 +296,43 @@ export class Welt3 {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(seg[k], 3));
       const ls = new THREE.LineSegments(g, new THREE.LineBasicNodeMaterial({ color: col, transparent: true, opacity: 0.85 })); ls.frustumCulled = false; this.scene.add(ls);
     }
+  }
+  /* ---- Fahrende Kabinen: Pendelbahnen (rot, mit Halt), Gondeln (hell) und Sessel (dunkel) im Umlauf */
+  _cabins(eye) {
+    const L0 = this.lifts; if (!L0 || !L0.length || this.o.lifts === false) return false;
+    if (!this._cab) {
+      const g = new THREE.BoxGeometry(1, 1, 1); g.translate(0, -0.5, 0);
+      const im = this._cab = new THREE.InstancedMesh(g, new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0.1 }), 3000);
+      im.castShadow = true; im.frustumCulled = false; im.count = 0; this.scene.add(im);
+    }
+    const im = this._cab, t = this.time, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), C = new THREE.Color(), vis = 5500;
+    let n = 0;
+    const at = (L, s) => {
+      s = Math.min(L.len, Math.max(0, s)); let lo = 0, hi = L.cum.length - 1;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (L.cum[m] <= s) lo = m; else hi = m; }
+      const a = L.P[lo], b = L.P[hi], f = (s - L.cum[lo]) / Math.max(1e-6, L.cum[hi] - L.cum[lo]);
+      return { p: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f], dx: b[0] - a[0], dz: b[2] - a[2] };
+    };
+    const put = (q, k, sz, hang, col) => {
+      if (n >= 3000) return;
+      const l = Math.hypot(q.dx, q.dz) || 1, ox = -q.dz / l * k, oz = q.dx / l * k;
+      Q.setFromAxisAngle(up, Math.atan2(q.dx, q.dz));
+      M.compose(new THREE.Vector3(q.p[0] + ox, q.p[1] - hang, q.p[2] + oz), Q, new THREE.Vector3(sz[0] * 2, sz[1], sz[2] * 2));
+      im.setMatrixAt(n, M); im.setColorAt(n, C.setRGB(...col)); n++;
+    };
+    for (const L of L0) {
+      const m = L.P[L.P.length >> 1];
+      if (Math.hypot(m[0] - eye[0], m[2] - eye[2]) > vis + L.len / 2) continue;
+      if (L.a === 'L') {
+        const T = L.len / 8, per = 2 * T + 80, x = (t + L.ph * per) % per, u = x < T ? x / T : x < T + 40 ? 1 : x < 2 * T + 40 ? 1 - (x - T - 40) / T : 0, e = u * u * (3 - 2 * u);
+        put(at(L, e * L.len), 4.5, [1.6, 3, 3.4], 5.5, [0.78, 0.17, 0.15]); put(at(L, (1 - e) * L.len), -4.5, [1.6, 3, 3.4], 5.5, [0.78, 0.17, 0.15]);
+      } else {
+        const G = L.a === 'G', gap = G ? 70 : 28, v = G ? 5 : 2.3, sz = G ? [1.1, 2.2, 1.2] : [1.0, 0.5, 0.35], col = G ? [0.86, 0.86, 0.84] : [0.22, 0.24, 0.27], hang = G ? 3 : 2.2;
+        for (let s = (t * v + L.ph * gap) % gap; s < L.len; s += gap) { put(at(L, s), 2.6, sz, hang, col); put(at(L, L.len - s), -2.6, sz, hang, col); }
+      }
+    }
+    im.count = n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    return n > 0;
   }
   /* ---- Namen (swissNAMES3D): Gipfel mit Höhe, Orte, Seen; Wichtiges zuerst, nichts überlappt, Verdecktes fehlt */
   _names(eye) {
