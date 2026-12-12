@@ -1,7 +1,7 @@
 // Echte 3D-Welt mit Three.js (WebGPU, sonst WebGL2): Gelände und Luftbild aus welt.js (window.AFCWelt), Himmel mit Lichtstreuung,
 // Seen mit Spiegelung, Sonnenschatten, Dunst. Daten, Kachelwahl und Netze teilt sie mit der bisherigen Ansicht (view3d.js).
 import * as THREE from './vendor/three/three.webgpu.js';
-import { attribute, texture, vec3, vec4, float, mix, smoothstep, fog, rangeFogFactor, uniform, positionWorld, cameraPosition, length, exp, max, min, normalWorld, dot, pow, clamp } from './vendor/three/three.tsl.js';
+import { Fn, Loop, If, Break, viewportDepthTexture, screenUV, perspectiveDepthToViewZ, cameraNear, cameraFar, mx_fractal_noise_float, saturate, attribute, texture, vec3, vec4, float, mix, smoothstep, fog, rangeFogFactor, uniform, positionWorld, cameraPosition, length, exp, max, min, normalWorld, dot, pow, clamp } from './vendor/three/three.tsl.js';
 import { SkyMesh } from './vendor/three/addons/gpu/SkyMesh.js';
 
 const D2R = Math.PI / 180, M_LAT = 111320;
@@ -81,6 +81,68 @@ export class Welt3 {
   /** Szenenkoordinaten (m) eines Orts; y = Höhe über Meer. */
   toLocal(lat, lon, h = 0) { return [(lon - this.lon) * this.mLon, h, -(lat - this.lat) * M_LAT]; }
   ground(lat, lon) { return this.w.height(lat, lon) ?? 0; }
+  /**
+   * Wolken mit Volumen: { cover 0..1, base, top (m ü. M.), wind [m/s Ost, m/s Nord] } oder null (keine).
+   * Gezeichnet als Strahl durch eine Schicht, die am Gelände endet (Tiefe des Bilds), beleuchtet von der Sonne.
+   */
+  setClouds(c) {
+    if (!c || !(c.cover > 0.02)) { if (this._cl) this._cl.visible = false; return; }
+    if (!this._cl) this._cl = this._cloudMesh();
+    const u = this._clU; u.cover.value = c.cover; u.base.value = c.base; u.top.value = Math.max(c.base + 200, c.top);
+    this._clWind = c.wind || [0, 0]; this._cl.visible = true; this.dirty = true;
+  }
+  _cloudMesh() {
+    const u = this._clU = { cover: uniform(0.4), base: uniform(2200), top: uniform(3600), off: uniform(new THREE.Vector3()), fwd: uniform(new THREE.Vector3(0, 0, -1)),
+      sun: uniform(new THREE.Vector3(0, 1, 0)), sunCol: uniform(new THREE.Color(1, 1, 1)), amb: uniform(new THREE.Color(0.55, 0.62, 0.75)) };
+    const steps = this.cap < 400 ? 24 : 40;
+    const dens = Fn(([p]) => {
+      const q = p.add(u.off).mul(0.00022);
+      const n = mx_fractal_noise_float(q, 5, 2.0, 0.5).mul(0.5).add(0.5);
+      const h = p.y.sub(u.base).div(u.top.sub(u.base));
+      const shape = smoothstep(0.0, 0.12, h).mul(smoothstep(1.0, 0.45, h));
+      return saturate(n.sub(float(1).sub(u.cover).mul(0.8)).mul(4.0)).mul(shape);
+    });
+    const frag = Fn(() => {
+      const ro = cameraPosition, rd = positionWorld.sub(ro).normalize();
+      const ry = rd.y.abs().max(1e-4).mul(rd.y.sign().add(rd.y.equal(0).select(1, 0)));
+      const ta = u.base.sub(ro.y).div(ry), tb = u.top.sub(ro.y).div(ry);
+      const t0 = min(ta, tb).max(0).toVar(), t1 = max(ta, tb).min(45000).toVar();
+      const zv = perspectiveDepthToViewZ(viewportDepthTexture(screenUV).x, cameraNear, cameraFar);
+      const tTer = zv.negate().div(dot(rd, u.fwd).max(1e-3));
+      t1.assign(min(t1, tTer));
+      const T = float(1).toVar(), col = vec3(0).toVar();
+      If(t1.greaterThan(t0), () => {
+        const dt = t1.sub(t0).div(steps), t = t0.add(dt.mul(0.5)).toVar();
+        Loop(steps, () => {
+          const p = ro.add(rd.mul(t)), d = dens(p);
+          If(d.greaterThan(0.01), () => {
+            const ls = dens(p.add(u.sun.mul(180))).add(dens(p.add(u.sun.mul(500))));
+            const light = exp(ls.mul(-1.6)), pow2 = exp(d.mul(-2.0)).oneMinus();
+            const c = u.sunCol.mul(light.mul(0.9).add(0.12)).add(u.amb.mul(0.55));
+            const a = float(1).sub(exp(d.mul(dt).mul(-0.012)));
+            col.addAssign(c.mul(a).mul(T)); T.mulAssign(a.oneMinus());
+          });
+          t.addAssign(dt);
+          If(T.lessThan(0.02), () => { Break(); });
+        });
+      });
+      // in der Ferne im Dunst auflösen
+      const fade = exp(t0.mul(-1 / 40000));
+      return vec4(col, T.oneMinus().mul(fade));
+    });
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide });
+    m.fog = false; const f = frag(); m.colorNode = f.rgb.div(f.a.max(1e-3)); m.opacityNode = f.a;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), m); mesh.frustumCulled = false; mesh.renderOrder = 10; this.scene.add(mesh);
+    return mesh;
+  }
+  _cloudFrame() {
+    const cl = this._cl; if (!cl || !cl.visible) return false;
+    const u = this._clU, c = this.cam, w = this._clWind;
+    cl.position.set(c.position.x, (u.base.value + u.top.value) / 2, c.position.z); cl.scale.set(90000, Math.max(u.top.value - u.base.value, 10) + 20000, 90000);
+    u.off.value.set(-w[0] * this.time * 1, 0, w[1] * this.time * 1);
+    c.getWorldDirection(u.fwd.value); u.sun.value.copy(this.sunDir); u.sunCol.value.copy(this.sun.color).multiplyScalar(Math.min(1.4, this.sun.intensity / 2.6));
+    return Math.hypot(w[0], w[1]) > 0.1;
+  }
   /** Geländefarbe erweitern: f(colorNode, { tex, t, water, material }) -> colorNode. Gilt sofort auch für schon geladene Kacheln. */
   addTerrainHook(f) { this.terrainHooks.push(f); this._remat(); return () => { this.terrainHooks = this.terrainHooks.filter(x => x !== f); this._remat(); }; }
   _remat() { for (const e of this.tiles.values()) if (e.mesh) { [].concat(e.mesh.material).forEach(m => m.dispose()); e.mesh.material = [this._material(e.tex)]; } this.dirty = true; }
@@ -169,8 +231,11 @@ export class Welt3 {
       this.view.t = [...target]; this.view.dist = d;
       return eye;
     }
-    const v = this.view, a = v.az * D2R, el = v.el * D2R, h = v.dist * Math.cos(el);
-    const eye = [v.t[0] - Math.sin(a) * h, v.t[1] + v.dist * Math.sin(el), v.t[2] + Math.cos(a) * h];
+    const v = this.view, a = v.az * D2R;
+    const eyeAt = elD => { const el = elD * D2R, h = v.dist * Math.cos(el); return [v.t[0] - Math.sin(a) * h, v.t[1] + v.dist * Math.sin(el), v.t[2] + Math.cos(a) * h]; };
+    // nie unter das Gelände: Kamera notfalls steiler stellen
+    let eye = eyeAt(v.el);
+    for (let i = 0; i < 20; i++) { const g = this.w.height(this.lat - eye[2] / M_LAT, this.lon + eye[0] / this.mLon); if (g == null || eye[1] > g + 60 || v.el >= 88) break; v.el = Math.min(88, v.el + 3); eye = eyeAt(v.el); }
     const c = this.cam; c.position.set(...eye); c.lookAt(v.t[0], v.t[1], v.t[2]);
     c.near = Math.max(4, v.dist * 0.02); c.far = 120000; c.updateProjectionMatrix(); c.updateMatrixWorld();
     return eye;
@@ -210,6 +275,7 @@ export class Welt3 {
     const now = performance.now(); this._dt = this._t0 ? Math.min(0.1, (now - this._t0) / 1000) : 0; this.time = (this.time || 0) + this._dt; this._t0 = now;
     this.moving = this._cabins(eye);
     if (this.onFrame && this.onFrame(this._dt || 0)) this.moving = true;
+    if (this._cloudFrame()) this.moving = true;
     this._names(eye);
     // Schatten folgt dem Blickziel
     const t = this.view.t, R = Math.min(9000, Math.max(1500, this.view.dist * 1.4)), sd = this.sunDir;
