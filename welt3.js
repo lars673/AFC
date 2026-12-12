@@ -80,6 +80,12 @@ export class Welt3 {
   /** Szenenkoordinaten (m) eines Orts; y = Höhe über Meer. */
   toLocal(lat, lon, h = 0) { return [(lon - this.lon) * this.mLon, h, -(lat - this.lat) * M_LAT]; }
   ground(lat, lon) { return this.w.height(lat, lon) ?? 0; }
+  /** LV95 (E, N, Höhe m) zu Szenenkoordinaten. */
+  fromLV(e, n, h = 0) { const [la, lo] = this.AW.toWGS(e, n); return this.toLocal(la, lo, h); }
+  /** Geländehöhe (m ü. M.) an LV95 E/N aus der feinsten geladenen Kachel, sonst null. */
+  heightLV(e, n) { const nd = this.w.leaf(e, n); return nd ? nd.at(e, n) : null; }
+  /** Freie Kamera: eye und target in Szenenkoordinaten (Arrays [x, y, z]); null = wieder setView-Kamera. */
+  setCamera(eye, target) { this.freeCam = eye ? { eye: [...eye], target: [...target] } : null; this.dirty = true; }
   /** Kamera: Blick auf lat/lon aus Richtung az (Kompass), Neigung el, Abstand dist (m). */
   setView(v) {
     const t = this.toLocal(v.lat, v.lon, this.ground(v.lat, v.lon));
@@ -115,6 +121,7 @@ export class Welt3 {
     m.colorNode = mix(t.rgb, t.rgb.mul(vec3(0.55, 0.62, 0.68)), water);
     m.roughnessNode = mix(float(0.93), float(0.04), water);
     m.metalnessNode = float(0);
+    if (this.o.dbg === 'see') { m.colorNode = vec3(attribute('seeEben', 'float'), water, t.a); m.roughnessNode = float(1); }
     return m;
   }
   _ready(nd) {
@@ -150,6 +157,12 @@ export class Welt3 {
   _free(e) { if (!e.mesh) return; e.mesh.geometry.dispose(); e.mesh.material.dispose(); e.tex.dispose(); this.root.remove(e.mesh); }
 
   _camera() {
+    if (this.freeCam) {
+      const c = this.cam, { eye, target } = this.freeCam, d = Math.hypot(eye[0] - target[0], eye[1] - target[1], eye[2] - target[2]);
+      c.position.set(...eye); c.lookAt(...target); c.near = Math.max(2, Math.min(40, d * 0.02)); c.far = 120000; c.updateProjectionMatrix(); c.updateMatrixWorld();
+      this.view.t = [...target]; this.view.dist = d;
+      return eye;
+    }
     const v = this.view, a = v.az * D2R, el = v.el * D2R, h = v.dist * Math.cos(el);
     const eye = [v.t[0] - Math.sin(a) * h, v.t[1] + v.dist * Math.sin(el), v.t[2] + Math.cos(a) * h];
     const c = this.cam; c.position.set(...eye); c.lookAt(v.t[0], v.t[1], v.t[2]);
@@ -186,6 +199,7 @@ export class Welt3 {
       for (let i = 0; i < old.length && this.tiles.size > this.cap * 0.85; i++) { this._free(old[i][1]); this.tiles.delete(old[i][0]); }
     }
     this.tilesOn = on.size;
+    this._extras(list, eye);
     // Schatten folgt dem Blickziel
     const t = this.view.t, R = Math.min(9000, Math.max(1500, this.view.dist * 1.4)), sd = this.sunDir;
     const sh = this.sun.shadow.camera; sh.left = -R; sh.right = R; sh.top = R; sh.bottom = -R; sh.updateProjectionMatrix();
@@ -193,7 +207,81 @@ export class Welt3 {
     this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld();
     this.hazeNear.value = Math.max(800, this.view.dist * 0.6);
     this.renderer.render(this.scene, c);
-    return !!(this.w.loading || this.w.queue.size || [...this.tiles.values()].some(e => e.bm && !e.mesh) || [...this.tiles.values()].some(e => !e.mesh));
+    return !!(this.extrasBusy || this.w.loading || this.w.queue.size || [...this.tiles.values()].some(e => e.bm && !e.mesh) || [...this.tiles.values()].some(e => !e.mesh));
+  }
+  /* ---- Häuser (swissBUILDINGS3D, Stufe 9) und Bäume (Stufe 10) in der Nähe der Kamera */
+  _extras(list, eye) {
+    const AW = this.AW, w = this.w, sc = this.sc, phone = this.cap < 400;
+    const hD = this.o.houseDist || (phone ? 3500 : 6000), tD = this.o.treeDist || (phone ? 1800 : 3200);
+    const X = this.ex ||= new Map(), G = this.exGroup ||= (() => { const g = new THREE.Group(); this.scene.add(g); return g; })();
+    const centre = nd => { if (nd._ck !== sc.key) { const A = AW.affine(nd, sc); nd._ck = sc.key; nd._c = [A.x0 + (A.xe + A.xn) * nd.s / 2, A.z0 + (A.ze + A.zn) * nd.s / 2]; } return nd._c; };
+    const want = new Map();
+    for (const { nd } of list) {
+      if (nd.z < 9) continue;
+      let a = nd; while (a.z > 9) a = a.p;
+      if ((a.flags & 1) && !want.has('b' + a.k)) { const c = centre(a); if (Math.hypot(c[0] - eye[0], c[1] - eye[2]) < hD + 200) want.set('b' + a.k, [a, 'b']); }
+      if (nd.z >= 10) { let t = nd; while (t.z > 10) t = t.p; if ((t.flags & 2) && !want.has('t' + t.k)) { const c = centre(t); if (Math.hypot(c[0] - eye[0], c[1] - eye[2]) < tD + 120) want.set('t' + t.k, [t, 't']); } }
+    }
+    let built = 0;
+    for (const [k, [nd, kind]] of want) {
+      let e = X.get(k);
+      if (e?.obj) { e.used = this.frame; if (!e.obj.parent) G.add(e.obj); continue; }
+      const data = w.extra(nd, kind);
+      if (!data || built >= 3) continue;
+      built++;
+      e = { used: this.frame, obj: kind === 'b' ? this._houses(nd, data) : this._trees(nd, data, phone) };
+      X.set(k, e); G.add(e.obj);
+    }
+    for (const [k, e] of X) {
+      if (!want.has(k) && e.obj.parent) G.remove(e.obj);
+      if (this.frame - e.used > 120) { e.obj.traverse(o => { if (o.geometry && o.geometry !== this._treeGeo?.L && o.geometry !== this._treeGeo?.N) o.geometry.dispose(); }); X.delete(k); }
+    }
+    this.extrasBusy = built > 0 || w.xload > 0;
+  }
+  _houseMat() {
+    if (this._hm) return this._hm;
+    const m = this._hm = new THREE.MeshStandardNodeMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
+    // Wände: Verputz unten, in den Bergen oft Holz (Chalet); Dächer in der Farbe aus dem Luftbild
+    const wall = smoothstep(0.55, 0.25, normalWorld.y.abs());
+    const wood = smoothstep(750, 950, positionWorld.y).mul(0.55).add(0.15);
+    const wallCol = mix(vec3(0.86, 0.83, 0.77), vec3(0.52, 0.37, 0.24), wood);
+    m.colorNode = mix(attribute('color', 'vec3'), wallCol, wall);
+    return m;
+  }
+  _houses(nd, B) {
+    const V = this.AW.buildHouses(nd, B, this.sc), n = V.length / 6, pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { pos.set(V.subarray(i * 6, i * 6 + 3), i * 3); col.set(V.subarray(i * 6 + 3, i * 6 + 6), i * 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex(new THREE.BufferAttribute(B.idx, 1)); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, this._houseMat()); m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false;
+    return m;
+  }
+  _treeGeos() {
+    if (this._treeGeo) return this._treeGeo;
+    const S = this.AW.treeShapes(), mk = (a, n) => {
+      const g = new THREE.BufferGeometry(), P = new Float32Array(n * 3), N = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { P.set(S.V.subarray((a + i) * 6, (a + i) * 6 + 3), i * 3); N.set(S.V.subarray((a + i) * 6 + 3, (a + i) * 6 + 6), i * 3); }
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); return g;
+    };
+    const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.92 });
+    return (this._treeGeo = { L: mk(0, S.nL), N: mk(S.nL, S.nN), mat });
+  }
+  _trees(nd, T, phone) {
+    const AW = this.AW, w = this.w, TG = this._treeGeos();
+    const D = AW.buildTrees(nd, T, this.sc, (e, n) => w.leaf(e, n)?.at(e, n)), grp = new THREE.Group(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+    for (const kind of ['L', 'N']) {
+      const A = D[kind], n = A.length / 9; if (!n) continue;
+      const im = new THREE.InstancedMesh(TG[kind], TG.mat, n);
+      for (let i = 0; i < n; i++) {
+        const o = i * 9, x = A[o], y = A[o + 1], z = A[o + 2], h = A[o + 3], r = A[o + 4], rnd = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.55) % 1;
+        const wd = 2 * r * (kind === 'N' ? 1.3 : 1.45) * (0.88 + 0.24 * rnd);
+        q.setFromAxisAngle(up, rnd * 6.283); M.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(wd, h, wd));
+        im.setMatrixAt(i, M);
+        c.setRGB(A[o + 6], A[o + 7], A[o + 8], THREE.SRGBColorSpace); c.multiplyScalar(0.85 + 0.3 * rnd); im.setColorAt(i, c);
+      }
+      im.castShadow = !phone; im.receiveShadow = true; im.computeBoundingSphere(); grp.add(im);
+    }
+    return grp;
   }
   _node(k) {
     // Schlüssel z/x/y zurück zum Knoten im Baum
