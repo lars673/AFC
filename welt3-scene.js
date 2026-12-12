@@ -305,7 +305,9 @@ export class Scene3 {
     this._raf = 0;
     const now = performance.now(), dt = this._last ? Math.min(100, now - this._last) : 16; this._last = now;
     const busy = await this._frame(dt);
-    if (busy) this.invalidate(); else this._last = 0;
+    // Nur Kabinen oder Wolken bewegen sich: gut 20 Bilder je Sekunde reichen und schonen den Akku
+    if (busy && this._ambient) { clearTimeout(this._amb); this._amb = setTimeout(() => this.invalidate(), 45); }
+    else if (busy) this.invalidate(); else this._last = 0;
   }
   async _frame(dt) {
     const W = this.W; if (!W || this._dead) return false;
@@ -332,10 +334,11 @@ export class Scene3 {
     this._eye = W.cam.position.toArray();
     this._place();
     this.onDraw?.();
+    this._ambient = !busy && !more && W.moving;
     return busy || more || W.moving;
   }
   destroy() {
-    this._dead = true; cancelAnimationFrame(this._raf); this._ro?.disconnect();
+    this._dead = true; cancelAnimationFrame(this._raf); clearTimeout(this._amb); this._ro?.disconnect();
     for (const s of this.streaks.values()) { s.obj.geometry.dispose(); s.obj.material.dispose(); }
     this.W?.destroy(); this.lab.remove();
   }
