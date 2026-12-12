@@ -5771,13 +5771,16 @@ async function v3dDem(g, area, timeout = 7000) {
   const eng = v3dEngine();
   try { return await AFC3D.loadDem(DEM_URL, area, { ...DEM_O, grid: g, timeout }); } catch { return null; } finally { await eng; }
 }
-/* ---- Neue 3D-Ansicht (Three.js + WebGPU) für die echte Welt: wo der Browser WebGPU kann und swisstopo-Kacheln das Gebiet abdecken.
-   Sonst die bewährte Ansicht aus view3d.js. ?w3=0 schaltet sie ab, ?w3=1 erzwingt sie (auch mit WebGL2, zum Testen). */
+/* ---- Neue 3D-Ansicht (Three.js + WebGPU, sonst WebGL2) für die echte Welt, wo swisstopo-Kacheln das Gebiet abdecken.
+   Vorerst nur zum Testen: einmal mit ?w3=1 öffnen schaltet sie auf diesem Gerät ein (bleibt gemerkt), ?w3=0 wieder aus.
+   Sonst die bewährte Ansicht aus view3d.js. */
 const W3 = { mod: null, p: null };
-const w3Flag = () => new URLSearchParams(location.search).get('w3');
+function w3On() {
+  const f = new URLSearchParams(location.search).get('w3');
+  try { if (f === '1') localStorage.setItem('afc-w3', '1'); else if (f === '0') localStorage.removeItem('afc-w3'); return localStorage.getItem('afc-w3') === '1'; } catch { return f === '1'; }
+}
 function v3dEngine() {
-  const f = w3Flag();
-  if (f === '0' || (!navigator.gpu && f !== '1')) return Promise.resolve(null);
+  if (!w3On()) return Promise.resolve(null);
   return (W3.p ||= import('/welt3-scene.js').then(m => (W3.mod = m), () => null));
 }
 function v3dUseNew(area) {

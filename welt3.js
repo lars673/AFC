@@ -253,8 +253,8 @@ export class Welt3 {
       const ph = t.rgb, lum = dot(ph, vec3(0.3, 0.55, 0.15)), forest = smoothstep(0.34, 0.18, lum).mul(smoothstep(-0.02, 0.04, ph.g.sub(ph.r)));
       const nz = mx_fractal_noise_float(vec3(pw.x.div(170), 0, pw.z.div(170)), 2, 2.0, 0.5).mul(0.5).add(0.5);
       const k = cover.mul(1.3).sub(smoothstep(0.55, 0.25, normalWorld.y).mul(0.55)).sub(forest.mul(0.45)).add(nz.sub(0.5).mul(0.35));
-      const sw = smoothstep(0.42, 0.62, k).mul(float(1).sub(water)).mul(float(1).sub(forest.mul(0.7))).mul(U.snowOn);
-      m.colorNode = mix(m.colorNode, vec3(0.84, 0.87, 0.93), sw);
+      const sw = smoothstep(0.32, 0.55, k).mul(float(1).sub(water)).mul(float(1).sub(forest.mul(0.6))).mul(U.snowOn);
+      m.colorNode = mix(m.colorNode, vec3(0.9, 0.92, 0.97), sw);
       m.roughnessNode = mix(m.roughnessNode, float(0.75), sw);
     }
     // Ebene der App (Lee, Thermik …): überblendet, leicht selbstleuchtend, damit sie auch im Schatten lesbar bleibt
@@ -523,12 +523,17 @@ export class Welt3 {
   }
   _houseMat() {
     if (this._hm) return this._hm;
-    const m = this._hm = new THREE.MeshStandardNodeMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, side: THREE.DoubleSide });
+    // vertexColors aus: die Farbe je Punkt steckt schon in colorNode (sonst würde sie doppelt multipliziert, Dächer zu dunkel)
+    const m = this._hm = new THREE.MeshStandardNodeMaterial({ flatShading: true, roughness: 0.85, side: THREE.DoubleSide });
     // Wände: Verputz unten, in den Bergen oft Holz (Chalet); Dächer in der Farbe aus dem Luftbild
     const wall = smoothstep(0.55, 0.25, normalWorld.y.abs());
     const wood = smoothstep(750, 950, positionWorld.y).mul(0.55).add(0.15);
     const wallCol = mix(vec3(0.86, 0.83, 0.77), vec3(0.52, 0.37, 0.24), wood);
     m.colorNode = mix(attribute('color', 'vec3'), wallCol, wall);
+    // Winter: Schnee auf den Dächern, sobald das Dorf über der Schneegrenze liegt
+    const U = this.U, roof = smoothstep(0.35, 0.65, normalWorld.y);
+    const sn = U.snowOn.mul(smoothstep(U.snowLine.sub(350), U.snowLine.add(50), positionWorld.y.div(this.ex))).mul(roof);
+    m.colorNode = mix(m.colorNode, vec3(0.9, 0.92, 0.97), sn.mul(0.92));
     return m;
   }
   _houses(nd, B) {
