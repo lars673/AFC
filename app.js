@@ -1896,7 +1896,12 @@ async function importIgc(files) {
   if (S.tab === 'book') renderBook();
   toast([added && `${added} ${added === 1 ? 'Flug' : 'Flüge'} importiert`, dup && `${dup} schon im Flugbuch`, bad && `${bad} nicht lesbar`].filter(Boolean).join(', ') || 'Nichts importiert');
   setTimeout(lbSyncProfile, 2500);   // nach der Import-Meldung, damit eine geänderte Erfahrungsstufe lesbar bleibt
-  if (added === 1 && files.length === 1) flightForm(lastId);   // gleich ergänzen: Bewertung, Notiz
+  if (added === 1 && files.length === 1) {
+    // erst der Flugfilm (wenn gewünscht und möglich), danach gleich ergänzen: Bewertung, Notiz
+    const f = d.flights.find(x => x.id === lastId) || LB.data?.flights.find(x => x.id === lastId);
+    if (ffAutoOn() && ffCan() && ffHasTrack(f)) ffOpen(lastId, { auto: true, then: () => flightForm(lastId) });
+    else flightForm(lastId);
+  }
 }
 
 /** Spur als kleine Karte und Höhenprofil, darunter die Thermiken. */
@@ -1914,7 +1919,7 @@ function trackHtml(t, id) {
   }
   const th = (t.thermals || []).slice().sort((a, b) => b.gain - a.gain).slice(0, 4);
   return `<div class="lb-wide lb-track"><span class="lb-type">Spur${t.file ? ' · ' + esc(t.file) : ''}</span>${svg}${prof}
-    ${id && line.length > 2 ? `<button class="btn replay-btn" type="button" data-act="replay" data-id="${esc(id)}">${PLAY_SVG} Flug in 3D ansehen</button>` : ''}
+    ${id && line.length > 2 ? `<div class="btn-row">${ffCan() ? `<button class="btn replay-btn" type="button" data-act="ffopen" data-id="${esc(id)}">${PLAY_SVG} Flugfilm</button>` : ''}<button class="btn ${ffCan() ? 'sec ' : ''}replay-btn" type="button" data-act="replay" data-id="${esc(id)}">${PLAY_SVG} Flug in 3D ansehen</button></div>` : ''}
     <p class="fine" style="margin:4px 0 0">${(t.thermals || []).length} Thermiken · bestes Steigen ${t.climbMax ?? '–'} m/s${num(t.maxDistKm) ? ` · bis ${t.maxDistKm} km vom Start` : ''}</p>
     ${th.length ? `<p class="fine" style="margin:2px 0 0">${th.map(h => `${h.at}: ${h.base} → ${h.alt} m (${h.rate} m/s)`).join(' · ')}</p>` : ''}
     ${id && (t.thermals || []).length ? `<div class="fcvs" id="fcVs" aria-live="polite"></div>` : ''}</div>`;
@@ -2849,7 +2854,7 @@ function camFigHtml(s) {
 function webcamHtml(s) {
   const w = WEBCAMS.site[s.id] || WEBCAMS.area[s.area], c = camOf(s.id), can = !c || c.mine || c.own;
   const links = [c && `<a href="${esc(c.u)}" target="_blank" rel="noopener">Webcam öffnen</a>`, w && `<a href="${WF(w[1])}" target="_blank" rel="noopener">Webcams ${esc(w[0])}</a>`].filter(Boolean);
-  return `<p class="cam-row"><b>Webcam:</b> ${links.length ? links.join(' · ') : '<span class="fine">noch keine hinterlegt</span>'} ${can ? `<button type="button" class="linkbtn fine" data-act="camset" data-id="${esc(s.id)}">${c ? 'ändern' : 'für alle hinterlegen'}</button>` : ''}</p>`;
+  return `<p class="cam-row"><b>Webcam:</b> ${links.length ? links.join(' · ') : '<span class="fine">noch keine hinterlegt</span>'} ${can ? `<button type="button" class="linkbtn fine" data-act="camset" data-id="${esc(s.id)}">${c ? 'ändern' : 'für alle hinterlegen'}</button>` : ''}${c && !c.mine && (c.geo || can) && ffCan() ? ` <button type="button" class="linkbtn fine" data-act="cam3d" data-id="${esc(s.id)}">${c.geo ? 'In 3D ansehen' : 'In 3D ausrichten'}</button>` : ''}</p>`;
 }
 /** Webcam als Bild zeigen, wenn die Adresse ein Bild liefert (über den eigenen Server, mit Uhrzeit). Zwei Minuten gemerkt, damit das Bild beim Stundenwechsel nicht flackert. */
 const CAMURL = new Map();
@@ -2908,6 +2913,7 @@ function renderSite(fresh = false) {
   const actionsHtml = `<div class="site-acts">
       <div class="act-tiles">
         ${miniOk() ? '' : tile('site3d', '3D', '<path d="M2 19l6.5-11 4 6.5 2.5-3.5L22 19z" fill="currentColor"/>', 'Startplatz in 3D ansehen')}
+        ${SPL.ids.has(s.id) && ffCan() ? tile('splat', 'Am Start', '<circle cx="12" cy="6" r="2.6" fill="currentColor"/><path d="M12 9.5v6M8 21l4-5.5 4 5.5M7.5 12.5h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>', 'Fotoecht am Startplatz stehen') : ''}
         ${tile('brief', 'Briefing', '<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z" fill="currentColor"/>', 'Briefing als kurzer Film')}
         ${tile('showmap', 'Karte', '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/>', 'Auf der Karte zeigen')}
         ${tile('report', 'Flug melden', '<path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>', 'Flug an diesem Startplatz melden')}
@@ -4924,6 +4930,15 @@ document.addEventListener('click', async e => {
     case 'recapyear': if (!BR.rec && BR.data?.recap && b.dataset.v !== BR.data.st.year) recapLoad(b.dataset.v); break;
     case 'site3d': open3dSite(id); break;
     case 'replay': lbLoad().then(() => open3dFlight(id)).catch(err => toast(errTxt(err))); break;
+    case 'ffopen': lbLoad().then(() => ffOpen(id)).catch(err => toast(errTxt(err))); break;
+    case 'ffplay': if (FFM.film && !FFM.busy) { FFM.film.seek(0); FFM.film.play(); } break;
+    case 'ffsave': ffSave(); break;
+    case 'ffstop': if (FFM.film) FFM.film._abort = true; break;
+    case 'ffclose': closeDlg($('#ffDlg')); break;
+    case 'cam3d': wcOpen(id); break;
+    case 'wcclose': closeDlg($('#wcDlg')); break;
+    case 'splat': splOpen(id); break;
+    case 'splclose': closeDlg($('#splDlg')); break;
     case 'v3dclose': tiltClose(); break;
     case 'v3dzoom': V3.scene?.zoom(Number(b.dataset.v)); break;
     case 'v3drot': if (V3.scene && !V3.scene.pov) { V3.scene.orbit = 0; v3dCam({ az: V3.scene.cam.az + Number(b.dataset.v) }, 450); } break;
@@ -5156,6 +5171,10 @@ document.addEventListener('wheel', e => {
   document.addEventListener('touchend', () => { sw = null; }, { passive: true });
 }
 $('#v3dDlg')?.addEventListener('close', () => { v3dEnd(); mapTilt(false); miniWake(); });
+$('#wcDlg')?.addEventListener('close', () => { wcEnd(); $('#wcDlg').innerHTML = ''; });
+$('#splDlg')?.addEventListener('close', () => { splEnd(); $('#splDlg').innerHTML = ''; });
+$('#ffDlg')?.addEventListener('close', () => { const then = FFM.then; FFM.then = null; ffEnd(); $('#ffDlg').innerHTML = ''; then?.(); });
+$('#ffDlg')?.addEventListener('change', e => { if (e.target.id === 'ffAuto') { store.set('ffAuto', e.target.checked); toast(e.target.checked ? 'Flugfilm kommt nach jedem IGC-Import' : 'Flugfilm nur noch auf Wunsch (im Flug: «Flugfilm»)'); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) miniWake(); });
 $('#siteDlg')?.addEventListener('close', () => { miniEnd(); flowEnd(); $('#siteDlg').classList.remove('flow'); if (FLOW.back) { FLOW.back.cancel(); FLOW.back = null; } });
 window.addEventListener('resize', tabMark);
@@ -8219,3 +8238,149 @@ async function introFlight() {
     if (await ask({ title: 'Neu: Konten für die Testphase', text: 'Damit deine Freunde AFC testen können, bekommt jeder ein eigenes Konto mit eigenem Flugbuch und Profil. Richte zuerst dein Konto ein, deine Daten werden übernommen.', ok: 'Konto einrichten', cancel: 'Später' })) showGate('setup');
   }, 1500);
 })();
+
+/* ------------------------------------------------------------------ Flugfilm (Lars 2026-12-12): nach dem Flug läuft die eigene Spur
+   als 15-Sekunden-Film durch die echte 3D-Welt (welt3.js), mit den Bärten des Flugs und Wolken an der prognostizierten Basis.
+   Bild für Bild gezeichnet (flugfilm.js, Regie in flugfilm-regie.js), als MP4 speicher- und teilbar. Nach einem IGC-Import startet er von selbst. */
+const FFM = { film: null, tok: 0, blob: null, busy: false };
+const ffAutoOn = () => store.get('ffAuto') !== false;
+/** Kann dieses Gerät die echte Welt zeichnen? WebGPU, sonst WebGL2. */
+const ffCan = () => !!window.AFCWelt && (!!navigator.gpu || (() => { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } })());
+const ffHasTrack = f => Array.isArray(f?.track?.line) && f.track.line.length > 2;
+function ffHtml(f) {
+  return `<div class="ff-wrap">
+    <div class="ff-film" id="ffFilm" aria-hidden="true"></div>
+    <div class="ff-load" id="ffLoad"><div class="ff-bar"><i id="ffBar"></i></div><p id="ffLoadT">Die Welt um deinen Flug wird geladen …</p></div>
+    <div class="ff-top"><h2 id="ffT">Flugfilm</h2><button class="x-btn" type="button" data-act="ffclose" aria-label="Schliessen">×</button></div>
+    <div class="ff-ctl" id="ffCtl" hidden>
+      <button class="btn sec" type="button" data-act="ffplay">${PLAY_SVG} Nochmals</button>
+      <button class="btn" type="button" data-act="ffsave" id="ffSave">Als Video speichern</button>
+      <label class="ff-auto fine"><input type="checkbox" id="ffAuto"${ffAutoOn() ? ' checked' : ''}> Nach jedem IGC-Import zeigen</label>
+    </div>
+    <div class="ff-exp" id="ffExp" hidden><div class="ff-bar"><i id="ffExpBar"></i></div><p id="ffExpT">Video wird erstellt …</p><button class="btn sec btn-sm" type="button" data-act="ffstop">Abbrechen</button></div>
+  </div>`;
+}
+/** Film zu einem Flug zeigen. auto: nach dem Import (spielt sofort); then: danach (zum Beispiel das Flugformular). */
+async function ffOpen(id, { auto = false, then = null } = {}) {
+  const f = LB.data?.flights.find(x => x.id === id);
+  if (!ffHasTrack(f)) { toast('Zu diesem Flug gibt es keine Spur. Mit einer IGC-Datei macht AFC daraus einen Flugfilm.'); then?.(); return; }
+  if (!ffCan()) { toast('Dieses Gerät kann die 3D-Welt nicht darstellen.'); then?.(); return; }
+  const d = $('#ffDlg'); if (!d) return;
+  ffEnd();
+  const tok = ++FFM.tok;
+  FFM.then = then; FFM.id = id;
+  d.innerHTML = ffHtml(f);
+  if (!d.open) d.showModal();
+  try {
+    const { FlugFilm } = await import('/flugfilm.js');
+    if (tok !== FFM.tok) return;
+    const film = FFM.film = new FlugFilm($('#ffFilm'), f, {
+      webgl: !navigator.gpu, aspect: 9 / 16,
+      onProgress: (_, k) => { const b = $('#ffBar'); if (b) b.style.width = Math.round(k * 100) + '%'; },
+      onEnd: () => { const c = $('#ffCtl'); if (c) c.hidden = false; }
+    });
+    await film.ready;
+    if (tok !== FFM.tok) return;
+    $('#ffLoad').classList.add('done');
+    if (noMotion()) { film.seek(film.plan.T); await film.renderFrame(); $('#ffCtl').hidden = false; }
+    else film.play();
+    if (!auto) $('#ffCtl').hidden = false;
+  } catch (e) {
+    if (tok !== FFM.tok) return;
+    console.error(e);
+    toast('Flugfilm nicht möglich: ' + errTxt(e));
+    closeDlg(d);
+  }
+}
+function ffEnd() {
+  FFM.tok++;
+  try { FFM.film?.destroy(); } catch { /* schon weg */ }
+  FFM.film = null; FFM.blob = null; FFM.busy = false;
+}
+async function ffSave() {
+  const film = FFM.film, f = LB.data?.flights.find(x => x.id === FFM.id);
+  if (!film || FFM.busy) return;
+  if (FFM.blob) { ffShare(); return; }
+  FFM.busy = true; film._abort = false;
+  const ex = $('#ffExp'), bar = $('#ffExpBar'), tx = $('#ffExpT'), ctl = $('#ffCtl');
+  ex.hidden = false; ctl.hidden = true;
+  try {
+    const small = (navigator.deviceMemory || 4) < 4;
+    FFM.blob = await film.exportVideo({ width: small ? 720 : 1080, height: small ? 1280 : 1920, onProgress: k => { bar.style.width = Math.round(k * 100) + '%'; tx.textContent = `Video wird erstellt … ${Math.round(k * 100)} %`; } });
+    FFM.name = `AFC-Flugfilm-${f?.date || 'flug'}${f?.start ? '-' + f.start.replace(':', '') : ''}.${FFM.blob.type.includes('mp4') ? 'mp4' : 'webm'}`;
+    const b = $('#ffSave'); if (b) b.textContent = navigator.canShare ? 'Video teilen' : 'Video sichern';
+    toast('Video fertig');
+  } catch (e) {
+    if (e?.name !== 'AbortError') toast('Video nicht erstellt: ' + errTxt(e));
+  } finally { FFM.busy = false; ex.hidden = true; ctl.hidden = false; }
+}
+/** Teilen braucht ein frisches Antippen (iPhone), darum ein eigener Schritt nach dem Erstellen. */
+async function ffShare() {
+  const blob = FFM.blob; if (!blob) return;
+  const file = new File([blob], FFM.name, { type: blob.type });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Mein Flug' }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = FFM.name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+
+/* ------------------------------------------------------------------ Webcam in 3D (Lars 2026-12-12): die gemeinsame Webcam eines Startplatzes
+   steht an ihrem Ort in der echten Welt. Hineinfliegen legt ihr Foto deckungsgleich über die 3D-Welt. Wer sie hinterlegt hat, richtet sie aus
+   (Standort antippen, Bild zur Deckung ziehen oder «Automatisch angleichen»). Gespeichert wird nur die Ausrichtung (geo), das Bild bleibt beim Betreiber. */
+const WC = { view: null, tok: 0 };
+async function wcOpen(id) {
+  const s = siteById(id), c = camOf(id), d = $('#wcDlg');
+  if (!s || !c || !d) return;
+  if (!ffCan()) { toast('Dieses Gerät kann die 3D-Welt nicht darstellen.'); return; }
+  wcEnd(); const tok = ++WC.tok;
+  d.innerHTML = `<div class="wc-wrap"><div class="ff-top"><h2 id="wcT">Webcam ${esc(nmFull(s))}</h2><button class="x-btn" type="button" data-act="wcclose" aria-label="Schliessen">×</button></div><div class="wc-area" id="wcArea"><p class="wc-wait fine">Webcam-Bild und 3D-Welt werden geladen …</p></div></div>`;
+  if (!d.open) d.showModal();
+  try {
+    const r = await fetch('/api/camimg?u=' + encodeURIComponent(c.u), { cache: 'no-store' });
+    if (!r.ok) throw new Error('Die Adresse liefert kein Bild. Für 3D braucht es die Bildadresse der Webcam.');
+    const at = r.headers.get('X-AFC-Image-Time'), img = URL.createObjectURL(await r.blob());
+    if (tok !== WC.tok) { URL.revokeObjectURL(img); return; }
+    WC.img = img;
+    const { openCamView } = await import('/webcam3d.js');
+    if (tok !== WC.tok) return;
+    const area = $('#wcArea'); area.innerHTML = '';
+    WC.view = openCamView(area, {
+      site: { lat: s.lat, lon: s.lon, name: nmFull(s) }, webgl: !navigator.gpu, toast, focus: id,
+      cams: [{ id, name: nmFull(s), img, geo: c.geo || null, at: at ? whenTxt(at) : '' }],
+      canEdit: () => !!c.own,
+      onSave: async (cid, geo) => { const j = await jsonPost('/api/cams', { id: cid, geo }, 'PUT'); CAMS.map = j.cams || CAMS.map; CAMS.at = Date.now(); }
+    });
+    await WC.view.ready;
+  } catch (e) {
+    if (tok !== WC.tok) return;
+    console.error(e); toast('Webcam in 3D nicht möglich: ' + errTxt(e)); closeDlg(d);
+  }
+}
+function wcEnd() { WC.tok++; try { WC.view?.destroy(); } catch { /* weg */ } WC.view = null; if (WC.img) { URL.revokeObjectURL(WC.img); WC.img = null; } }
+
+/* ------------------------------------------------------------------ Am Start stehen (Gaussian Splat): ein Startplatz fotoecht zum Umschauen,
+   eingebettet in die echte Welt. Liste /splats/index.json ({ sites: { <id>: true } }), je Startplatz /splats/<id>.json und die .spz-Datei. */
+const SPL = { ids: new Set(), view: null, tok: 0 };
+fetch('/splats/index.json').then(r => (r.ok ? r.json() : null)).then(j => { if (j?.sites) { SPL.ids = new Set(Object.keys(j.sites)); if ($('#siteDlg')?.open && S.detailData) renderSite(); } }).catch(() => {});
+async function splOpen(id) {
+  const s = siteById(id), d = $('#splDlg');
+  if (!s || !d) return;
+  splEnd(); const tok = ++SPL.tok;
+  d.innerHTML = `<div class="wc-wrap"><div class="ff-top"><h2 id="splT">Am Start: ${esc(nmFull(s))}</h2><button class="x-btn" type="button" data-act="splclose" aria-label="Schliessen">×</button></div><div class="wc-area spl-area" id="splArea"></div><div class="ff-load" id="splLoad"><div class="ff-bar"><i id="splBar"></i></div><p>Der Startplatz wird geladen …</p></div><p class="spl-hint fine">Ziehen zum Umschauen, zwei Finger zum Zoomen</p></div>`;
+  if (!d.open) d.showModal();
+  try {
+    const info = await (await fetch('/splats/' + encodeURIComponent(id) + '.json')).json();
+    const { openSplatView } = await import('/startplatz-splat.js');
+    if (tok !== SPL.tok) return;
+    SPL.view = await openSplatView($('#splArea'), { info, base: '/splats/', webgl: !navigator.gpu, onProgress: k => { const b = $('#splBar'); if (b) b.style.width = Math.round(k * 100) + '%'; } });
+    await SPL.view.ready;
+    if (tok !== SPL.tok) return;
+    $('#splLoad')?.classList.add('done');
+    if (info.by) $('#splArea').insertAdjacentHTML('beforeend', `<p class="spl-by fine">Aufnahme ${esc(info.by)}${info.date ? ', ' + esc(info.date) : ''} · Gelände © swisstopo</p>`);
+  } catch (e) {
+    if (tok !== SPL.tok) return;
+    console.error(e); toast('Startplatz nicht geladen: ' + errTxt(e)); closeDlg(d);
+  }
+}
+function splEnd() { SPL.tok++; try { SPL.view?.destroy(); } catch { /* weg */ } SPL.view = null; }

@@ -241,6 +241,18 @@ test('Austausch: Beiträge, Antworten, Bin dabei, Tagesbild je Startplatz', asyn
         assert.equal((await call('PUT', '/api/cams', { id: 'niesen', u: 'https://cam.example.ch/b.jpg' }, A)).status, 200);
         assert.equal((await call('PUT', '/api/cams', { id: 'niesen', u: 'https://cam.example.ch/c.jpg' }, B)).status, 403);
         assert.equal((await call('GET', '/api/cams', null, B)).json.cams.niesen.own, false);
+        // Ausrichtung in der 3D-Welt (geo): nur wer darf, nur gültige Werte, gleiche Adresse behält sie, neue Adresse verwirft sie
+        const geo = { lat: 46.6525, lon: 7.6510, h: 2366, az: 382, tilt: -5, fov: 64, roll: 0 };
+        assert.equal((await call('PUT', '/api/cams', { id: 'niesen', geo }, B)).status, 403);
+        assert.equal((await call('PUT', '/api/cams', { id: 'niesen', geo: { ...geo, lat: 52 } }, A)).status, 400);
+        assert.equal((await call('PUT', '/api/cams', { id: 'stockhorn-1', geo }, A)).status, 400, 'ohne Webcam keine Ausrichtung');
+        let g = (await call('PUT', '/api/cams', { id: 'niesen', geo }, A)).json.cams.niesen;
+        assert.equal(g.u, 'https://cam.example.ch/b.jpg'); assert.equal(g.geo.az, 22); assert.equal(g.geo.by, 'Lars');
+        assert.equal((await call('GET', '/api/cams', null, B)).json.cams.niesen.geo.fov, 64);
+        g = (await call('PUT', '/api/cams', { id: 'niesen', u: 'https://cam.example.ch/b.jpg' }, A)).json.cams.niesen;
+        assert.equal(g.geo?.az, 22, 'gleiche Adresse behält die Ausrichtung');
+        g = (await call('PUT', '/api/cams', { id: 'niesen', u: 'https://cam.example.ch/d.jpg' }, A)).json.cams.niesen;
+        assert.equal(g.geo, undefined, 'neue Adresse: Ausrichtung weg');
         assert.equal((await call('PUT', '/api/cams', { id: 'niesen', u: '' }, A)).json.cams.niesen, undefined);
         assert.equal((await call('PUT', '/api/logbook/flight/cf1', { date: today, siteId: 'niesen-x', siteName: 'Niesen', durMin: 75, rating: 5, km: 12 }, B)).status, 200);
         let c = await call('GET', '/api/community', null, A);

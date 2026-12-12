@@ -1950,3 +1950,49 @@ button.pers-chip:hover { background: color-mix(in srgb, var(--accent) 20%, trans
 .v3d-nm.k-o { font-weight: 700; } .v3d-nm.k-o.big { font-size: 14px; }
 .v3d-nm.k-s { color: #d8ecff; font-style: italic; font-weight: 500; }
 .v3d-nm.k-p { font-weight: 500; font-style: italic; } .v3d-nm.k-a { font-weight: 500; font-size: 11px; }
+
+/* ---- Flugfilm (13.x): Hochformat 9:16 wie das Video, auf dem Handy bildschirmfüllend */
+.dlg-ff { width: min(100vw, calc(100dvh * 9 / 16)); height: min(100dvh, calc(100vw * 16 / 9)); max-width: none; max-height: none; padding: 0; overflow: hidden; background: #05090d; color: #fff; border: 0; }
+.ff-wrap { position: relative; width: 100%; height: 100%; }
+.ff-film, .ff-host { position: absolute; inset: 0; }
+.ff-stage, .ff-ov { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ff-ov { pointer-events: none; }
+.ff-host .v3d-names { display: none; }
+.ff-top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: flex-end; padding: max(10px, env(safe-area-inset-top)) 12px 0; z-index: 3; }
+.ff-top h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ff-top .x-btn { color: #fff; border-color: rgba(255,255,255,.35); background: rgba(5,9,13,.35); backdrop-filter: blur(6px); }
+.ff-load { position: absolute; inset: 0; display: grid; place-content: center; gap: 14px; text-align: center; background: radial-gradient(circle at 50% 40%, #1b2a38, #05090d 70%); z-index: 2; transition: opacity .6s ease, visibility .6s; }
+.ff-load.done { opacity: 0; visibility: hidden; }
+.ff-load p { margin: 0; color: #c9d6e2; }
+.ff-bar { width: min(60vw, 240px); height: 4px; margin: 0 auto; border-radius: 2px; background: rgba(255,255,255,.15); overflow: hidden; }
+.ff-bar i { display: block; height: 100%; width: 0; background: #fff; border-radius: 2px; transition: width .3s ease; }
+.ff-ctl, .ff-exp { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; padding: 18px 16px max(18px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(5,9,13,.85)); animation: ffUp .4s ease both; }
+.ff-ctl[hidden], .ff-exp[hidden] { display: none; }
+.ff-auto { flex-basis: 100%; text-align: center; color: #c9d6e2; }
+.ff-exp p { flex-basis: 100%; margin: 0; text-align: center; color: #e6eef5; }
+@keyframes ffUp { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .ff-ctl, .ff-exp { animation: none; } .ff-load { transition: none; } }
+
+/* ---- Webcam in 3D (13.x): Foto deckungsgleich über der echten Welt, Ausrichten in zwei Schritten */
+.dlg-wc { width: min(100vw, 1100px); height: min(100dvh, 860px); max-width: none; max-height: none; padding: 0; overflow: hidden; background: #05090d; color: #fff; border: 0; }
+.wc-host { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
+.wc-stage { position: absolute; inset: 0; }
+.wc-stage canvas { cursor: grab; }
+.wc-photo { position: absolute; left: 0; top: 50%; width: 100%; height: auto; transform: translateY(-50%); pointer-events: none; transition: opacity .5s ease; }
+.wc-ui { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; pointer-events: none; }
+.wc-bar { pointer-events: auto; display: grid; gap: 10px; padding: 16px 16px max(16px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(5,9,13,.88) 30%); }
+.wc-t { margin: 0; color: #e6eef5; }
+.wc-chips, .wc-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.wc-btns { justify-content: flex-end; }
+.wc-chip { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); color: #fff; font: inherit; }
+.wc-row, .wc-mix { display: flex; align-items: center; gap: 10px; color: #c9d6e2; }
+.wc-row input, .wc-mix input { flex: 1; accent-color: #fff; }
+.wc-row b { min-width: 3.2em; text-align: right; color: #fff; }
+@media (prefers-reduced-motion: reduce) { .wc-photo { transition: none; } }
+.wc-bar .btn.sec, .ff-ctl .btn.sec, .ff-exp .btn.sec { color: #fff; background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.4); }
+.wc-wrap { position: absolute; inset: 0; }
+.wc-area { position: absolute; inset: 0; }
+.wc-wait { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; color: #c9d6e2; }
+.spl-area { touch-action: none; cursor: grab; }
+.spl-hint { position: absolute; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom)); margin: 0; text-align: center; color: #e6eef5; text-shadow: 0 1px 3px rgba(0,0,0,.7); pointer-events: none; z-index: 2; }
+.spl-by { position: absolute; left: 12px; top: max(14px, env(safe-area-inset-top)); margin: 0; color: #e6eef5; text-shadow: 0 1px 3px rgba(0,0,0,.7); pointer-events: none; }
