@@ -1,10 +1,11 @@
 // Echte 3D-Welt mit Three.js (WebGPU, sonst WebGL2): Gelände und Luftbild aus welt.js (window.AFCWelt), Himmel mit Lichtstreuung,
 // Seen mit Spiegelung, Sonnenschatten, Dunst. Daten, Kachelwahl und Netze teilt sie mit der bisherigen Ansicht (view3d.js).
 import * as THREE from './vendor/three/three.webgpu.js';
-import { Fn, Loop, If, Break, viewportDepthTexture, screenUV, perspectiveDepthToViewZ, cameraNear, cameraFar, mx_fractal_noise_float, saturate, attribute, texture, vec3, vec4, float, mix, smoothstep, fog, rangeFogFactor, uniform, positionWorld, cameraPosition, length, exp, max, min, normalWorld, dot, pow, clamp } from './vendor/three/three.tsl.js';
+import { Fn, Loop, If, Break, viewportDepthTexture, screenUV, perspectiveDepthToViewZ, cameraNear, cameraFar, mx_fractal_noise_float, saturate, attribute, texture, vec3, vec4, float, mix, smoothstep, fog, rangeFogFactor, uniform, positionWorld, cameraPosition, length, exp, max, min, normalWorld, dot, pow, clamp, vec2, step } from './vendor/three/three.tsl.js';
 import { SkyMesh } from './vendor/three/addons/gpu/SkyMesh.js';
 
 const D2R = Math.PI / 180, M_LAT = 111320;
+const SNOWLINE = [900, 1000, 1300, 1700, 2200, 2600, 3000, 3100, 2900, 2300, 1500, 1000];   // wie view3d.js: Schneegrenze je Monat (m)
 
 /** Sonnenstand (Grad) für Zeit ms an einem Ort: { elev, az } (az wie ein Kompass). */
 export function sunAt(ms, latDeg, lonDeg) {
@@ -33,6 +34,10 @@ export class Welt3 {
     this.tau = o.tau || 1.25;
     this.view = { t: [0, 0, 0], az: 200, el: 20, dist: 3000 };
     this.terrainHooks = []; this.onFrame = null;
+    // Ebene über dem Gelände (Lee, Thermik …) und Schnee: beide auf dem Raster der App (Norden oben)
+    const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true; this._blank = blank;
+    this.U = { ovA: uniform(0), ovMix: uniform(1), snowOn: uniform(0), snowLine: uniform(2600), snowHas: uniform(0), gridMap: uniform(new THREE.Vector4(0, 0, 0, 0)) };
+    this._ovN0 = texture(blank); this._ovN1 = texture(blank); this._snN = texture(blank);
     this.tiles = new Map(); this.frame = 0; this.up = 0; this.cap = o.maxTiles || ((innerWidth < 700) ? 320 : 600);
 
     const r = this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: !!o.webgl });
@@ -147,6 +152,43 @@ export class Welt3 {
     return Math.hypot(w[0], w[1]) > 0.1;
   }
   /** Geländefarbe erweitern: f(colorNode, { tex, t, water, material }) -> colorNode. Gilt sofort auch für schon geladene Kacheln. */
+  /** Raster der App (lo0, la0, dlo, dla, nx, ny), auf dem Ebene und Schneekarte liegen. */
+  setGrid(g) {
+    this.grid = g || null; if (!g) return;
+    const ny = g.ny, nx = g.nx;
+    this.U.gridMap.value.set(1 / (this.mLon * g.dlo * nx), ((this.lon - g.lo0) / g.dlo + 0.5) / nx, 1 / (M_LAT * g.dla * ny), (ny - 0.5 - (this.lat - g.la0) / g.dla) / ny);
+  }
+  /** Bild über das ganze Raster (Canvas, Norden oben) weich einblenden; null blendet aus. a = Deckkraft. */
+  setOverlay(canvas, ms = 450, a = 1) {
+    if (!canvas && !this._ovOn) return;
+    const old = this._ovN0.value; this._ovN0.value = this._ovN1.value;
+    if (old !== this._blank && old !== this._ovN0.value) old.dispose();
+    let t = this._blank;
+    if (canvas) { t = new THREE.CanvasTexture(canvas); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; }
+    this._ovN1.value = t; this._ovOn = !!canvas; this._ovA = a;
+    this._ovFade = { t0: performance.now(), ms: Math.max(1, ms) }; this.U.ovMix.value = 0; this.U.ovA.value = a;
+    this.dirty = true;
+  }
+  set overlayAlpha(a) { this._ovA = a; this.U.ovA.value = a; this.dirty = true; }
+  /**
+   * Schnee über dem Sommer-Luftbild: data = Uint8Array auf dem Raster (0-100 %, 255 = keine Daten) oder null (dann Schneegrenze
+   * des Monats); false schaltet ihn ab.
+   */
+  setSnow(data, month) {
+    const U = this.U, g = this.grid;
+    U.snowOn.value = data === false ? 0 : 1;
+    U.snowLine.value = SNOWLINE[month ?? new Date().getMonth()];
+    const has = !!(data && g && data.length === g.nx * g.ny);
+    U.snowHas.value = has ? 1 : 0;
+    if (has) {
+      const b = new Uint8Array(g.nx * g.ny * 4);
+      for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) { const v = data[j * g.nx + i], o = ((g.ny - 1 - j) * g.nx + i) * 4; b[o] = b[o + 1] = b[o + 2] = v; b[o + 3] = 255; }
+      const t = new THREE.DataTexture(b, g.nx, g.ny); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+      if (this._snN.value !== this._blank) this._snN.value.dispose();
+      this._snN.value = t;
+    }
+    this.dirty = true;
+  }
   addTerrainHook(f) { this.terrainHooks.push(f); this._remat(); return () => { this.terrainHooks = this.terrainHooks.filter(x => x !== f); this._remat(); }; }
   _remat() { for (const e of this.tiles.values()) if (e.mesh) { [].concat(e.mesh.material).forEach(m => m.dispose()); e.mesh.material = [this._material(e.tex)]; } this.dirty = true; }
   /** LV95 (E, N, Höhe m) zu Szenenkoordinaten. */
@@ -193,6 +235,24 @@ export class Welt3 {
     m.roughnessNode = mix(float(0.93), float(0.04), water);
     m.metalnessNode = float(0);
     m.specularIntensityNode = mix(float(0.04), float(0.7), water);   // Land spiegelt den Himmel kaum, Seen schon
+    const U = this.U, gm = U.gridMap, pw = positionWorld, guv = vec2(pw.x.mul(gm.x).add(gm.y), pw.z.mul(gm.z).add(gm.w));
+    // Schnee: zuerst oben, auf flachem Gelände und an Schattenhängen; steile Wände und Wald bleiben länger dunkel
+    {
+      const h = pw.y.div(this.ex), sd = this._snN.sample(guv).r;
+      const cover = mix(smoothstep(U.snowLine.sub(180), U.snowLine.add(260), h), sd.mul(2.55), U.snowHas.mul(step(sd, float(0.99))));
+      const ph = t.rgb, lum = dot(ph, vec3(0.3, 0.55, 0.15)), forest = smoothstep(0.34, 0.18, lum).mul(smoothstep(-0.02, 0.04, ph.g.sub(ph.r)));
+      const nz = mx_fractal_noise_float(vec3(pw.x.div(170), 0, pw.z.div(170)), 2, 2.0, 0.5).mul(0.5).add(0.5);
+      const k = cover.mul(1.3).sub(smoothstep(0.55, 0.25, normalWorld.y).mul(0.55)).sub(forest.mul(0.45)).add(nz.sub(0.5).mul(0.35));
+      const sw = smoothstep(0.42, 0.62, k).mul(float(1).sub(water)).mul(float(1).sub(forest.mul(0.7))).mul(U.snowOn);
+      m.colorNode = mix(m.colorNode, vec3(0.84, 0.87, 0.93), sw);
+      m.roughnessNode = mix(m.roughnessNode, float(0.75), sw);
+    }
+    // Ebene der App (Lee, Thermik …): überblendet, leicht selbstleuchtend, damit sie auch im Schatten lesbar bleibt
+    {
+      const o = mix(this._ovN0.sample(guv), this._ovN1.sample(guv), U.ovMix), a = o.a.mul(U.ovA);
+      m.colorNode = mix(m.colorNode, o.rgb, a);
+      m.emissiveNode = o.rgb.mul(a).mul(0.4);
+    }
     for (const f of this.terrainHooks) m.colorNode = f(m.colorNode, { tex, t, water, material: m }) || m.colorNode;
     if (this.o.dbg === 'see') { m.colorNode = vec3(attribute('seeEben', 'float'), water, t.a); m.roughnessNode = float(1); }
     return m;
@@ -202,7 +262,7 @@ export class Welt3 {
     if (e) { e.used = this.frame; return !!e.mesh; }
     e = { used: this.frame, mesh: null };
     this.tiles.set(nd.k, e);
-    createImageBitmap(nd.img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).then(bm => { e.bm = bm; this.dirty = true; }, () => this.tiles.delete(nd.k));
+    createImageBitmap(nd.img, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).then(bm => { e.bm = bm; this.dirty = true; }, () => this.tiles.delete(nd.k));
     return false;
   }
   _build(e, nd) {
@@ -279,6 +339,7 @@ export class Welt3 {
     this._vek();
     const now = performance.now(); this._dt = this._t0 ? Math.min(0.1, (now - this._t0) / 1000) : 0; this.time = (this.time || 0) + this._dt; this._t0 = now;
     this.moving = this._cabins(eye);
+    if (this._ovFade) { const u = Math.min(1, (now - this._ovFade.t0) / this._ovFade.ms); this.U.ovMix.value = u; if (u >= 1) this._ovFade = null; else this.moving = true; }
     if (this.onFrame && this.onFrame(this._dt || 0)) this.moving = true;
     if (this._cloudFrame()) this.moving = true;
     this._names(eye);

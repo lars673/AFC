@@ -46,7 +46,8 @@ export class Scene3 {
     this.R = radius; this.c = { lat, lon }; this.mLon = M_LAT * Math.cos(lat * D2R);
     if (!keep) {
       this.W?.destroy();
-      const W = this.W = new Welt3(this.host, { lat, lon, ex: this.ex, webgl: this.o.webgl, fov: this.o.fov || 38 });
+      const W = this.W = new Welt3(this.host, { lat, lon, ex: this.ex, webgl: this.o.webgl, fov: this.o.fov || 38, dbg: this.o.dbg });
+      W.setGrid(this.g); if (this._snow) W.setSnow(this._snow.data, this._snow.month); if (this._ov) W.setOverlay(this._ov, 0, this.ovA ?? 1);
       W.renderer.domElement.className = 'v3d-c'; W.renderer.domElement.tabIndex = 0;
       this.host.insertBefore(W.renderer.domElement, this.host.firstChild);
       this._ok = false;
@@ -58,6 +59,8 @@ export class Scene3 {
     this._rebuild(); this.invalidate();
   }
   ground(lat, lon) { return this.W?.w.height(lat, lon) ?? this._coarse(lat, lon); }
+  /** Höhe (m, nicht überhöht) an Szenen-x/z, wie view3d._meshH (für den Wind aus motion.js). */
+  _meshH(x, z) { const g = this.toGeo(x, z); return this.ground(g[0], g[1]); }
   toLocal(lat, lon, h = 0) { return [(lon - this.c.lon) * this.mLon, h * this.ex, -(lat - this.c.lat) * M_LAT]; }
   toGeo(x, z) { return [this.c.lat - z / M_LAT, this.c.lon + x / this.mLon]; }
 
@@ -65,7 +68,7 @@ export class Scene3 {
   setSun(s) { this.sun = { ...s }; this._applySun(); this.invalidate(); }
   _applySun() { if (this.W && this.sun) this.W.setSunDeg(this.sun.elev, this.sun.az); }
   setClouds(c, ms) {
-    this._clouds = c; if (!this.W) return;
+    this._clouds = this.clouds = c; if (!this.W) return;
     if (!c) return this.W.setClouds(null);
     const avg = v => { if (v == null) return null; if (typeof v === 'number') return v; const a = v.v || v; let s = 0, n = 0; for (const x of a) if (Number.isFinite(x)) { s += x; n++; } return n ? s / n : null; };
     let cov = avg(c.cover); if (cov != null && c.cover?.v) cov /= 100;
@@ -73,9 +76,9 @@ export class Scene3 {
     this.W.setClouds(cov > 0.02 ? { cover: clamp(cov, 0, 1), base, top: base + Math.max(300, thick), wind: c.wind || [0, 0] } : null);
     this.invalidate();
   }
-  setSnow(data, month) { this._snow = { data, month }; }
+  setSnow(data, month) { this._snow = { data, month }; this.W?.setSnow(data, month); this.invalidate(); }
   setDrape() { return Promise.resolve(true); }
-  setOverlay() {}
+  setOverlay(canvas, ms = 450) { this._ov = canvas || null; this.W?.setOverlay(canvas, ms, this.ovA ?? 1); this.invalidate(); }
   get draped() { return true; }
   get clouds() { return this._clouds || null; }
 
@@ -323,10 +326,12 @@ export class Scene3 {
     this.time += dt / 1000;
     if (this.onFrame && this.onFrame(performance.now(), dt)) busy = true;
     if (this.streaks.size && this._stepStreaks(dt / 1000)) busy = true;
+    if (W._ovA !== (this.ovA ?? 1) && this._ov) W.overlayAlpha = this.ovA ?? 1;
     const more = await W.render();
     c.el = W.view.el;                                 // die Welt hält die Kamera über dem Gelände
     this._eye = W.cam.position.toArray();
     this._place();
+    this.onDraw?.();
     return busy || more || W.moving;
   }
   destroy() {
