@@ -5768,7 +5768,21 @@ const RELIEF_NOTE = dem => (dem ? (dem.z >= 13 ? 'Relief aus swissALTI3D von swi
 /** Feines Höhenmodell für den Ausschnitt; null bei grossem Ausschnitt, ohne Netz oder wenn es zu lange dauert (dann grobes Relief). */
 async function v3dDem(g, area, timeout = 7000) {
   const el = $('#v3dLoad span'); if (el && !$('#v3dLoad').hidden) el.textContent = 'Feines Gelände wird geladen …';
-  try { return await AFC3D.loadDem(DEM_URL, area, { ...DEM_O, grid: g, timeout }); } catch { return null; }
+  const eng = v3dEngine();
+  try { return await AFC3D.loadDem(DEM_URL, area, { ...DEM_O, grid: g, timeout }); } catch { return null; } finally { await eng; }
+}
+/* ---- Neue 3D-Ansicht (Three.js + WebGPU) für die echte Welt: wo der Browser WebGPU kann und swisstopo-Kacheln das Gebiet abdecken.
+   Sonst die bewährte Ansicht aus view3d.js. ?w3=0 schaltet sie ab, ?w3=1 erzwingt sie (auch mit WebGL2, zum Testen). */
+const W3 = { mod: null, p: null };
+const w3Flag = () => new URLSearchParams(location.search).get('w3');
+function v3dEngine() {
+  const f = w3Flag();
+  if (f === '0' || (!navigator.gpu && f !== '1')) return Promise.resolve(null);
+  return (W3.p ||= import('/welt3-scene.js').then(m => (W3.mod = m), () => null));
+}
+function v3dUseNew(area) {
+  const S3 = W3.mod?.Scene3, AW = window.AFCWelt;
+  return !!(S3 && AW && AW.shared('/welt').covers(area.lat, area.lon));
 }
 /** Wolken und Nebelmeer einer Stunde für die Szene: Bedeckung aus dem Raster, Basis am Ort (wenn bekannt) oder aus der Region. */
 function cloudsFor(d, lat, lon, base) {
@@ -5784,7 +5798,8 @@ async function ichClouds(iso) {
   if (c && Date.now() - c.at < 10 * 60000) return c.d;
   try {
     const r = await fetch('/api/wolken3d?t=' + encodeURIComponent(iso));
-    const d = r.ok ? await r.json() : null;
+    let d = r.ok ? await r.json() : null;
+    if (!Array.isArray(d?.base)) { d = null; return d; }   // {warming: true}: der Server rechnet noch, nicht merken
     ICHC.set(k, { at: Date.now(), d });
     if (ICHC.size > 30) ICHC.delete(ICHC.keys().next().value);
     return d;
@@ -5827,8 +5842,9 @@ function cloudsSat(sat, c3, d, lat, lon) {
   return { cover: { grid: G, v: cov }, base, thick, fog: null, wind: lv[1] || lv[0] || [0, 0] };
 }
 function v3dScene(g, area) {
-  const sc = V3.scene = new AFC3D.Scene($('#v3dStage'), g, { mesh: innerWidth >= 700 ? 513 : 301,   // Handy: bewährte Netzgrösse, bis es auf dem iPhone geprüft ist
-    avoid: () => [$('#v3dHud'), $('#v3dStage .v3d-tools')] });
+  const avoid = () => [$('#v3dHud'), $('#v3dStage .v3d-tools')];
+  const sc = V3.scene = v3dUseNew(area) ? new W3.mod.Scene3($('#v3dStage'), g, { avoid, webgl: !navigator.gpu })
+    : new AFC3D.Scene($('#v3dStage'), g, { mesh: innerWidth >= 700 ? 513 : 301, avoid });   // Handy: bewährte Netzgrösse, bis es auf dem iPhone geprüft ist
   sc.still = noMotion(); sc.cloudsOn = !!V3.clouds;
   sc.glow = sc._glow = MO.glow ? 1 : 0; sc.dusk = duskK(); sc.calm = calmOn();
   sc.setArea(area);

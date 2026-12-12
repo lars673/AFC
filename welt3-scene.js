@@ -68,7 +68,7 @@ export class Scene3 {
   setSun(s) { this.sun = { ...s }; this._applySun(); this.invalidate(); }
   _applySun() { if (this.W && this.sun) this.W.setSunDeg(this.sun.elev, this.sun.az); }
   setClouds(c, ms) {
-    this._clouds = this.clouds = c; if (!this.W) return;
+    this._clouds = c; if (!this.W) return;
     if (!c) return this.W.setClouds(null);
     const avg = v => { if (v == null) return null; if (typeof v === 'number') return v; const a = v.v || v; let s = 0, n = 0; for (const x of a) if (Number.isFinite(x)) { s += x; n++; } return n ? s / n : null; };
     let cov = avg(c.cover); if (cov != null && c.cover?.v) cov /= 100;

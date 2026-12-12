@@ -2272,6 +2272,8 @@ const STATIC = new Map([
   ['/pano.json', ['lib/pano.json', 'application/json; charset=utf-8']],
   ['/icon-192.png', ['icon-192.png', 'image/png']], ['/icon-512.png', ['icon-512.png', 'image/png']],
   // Leaflet liegt im Projekt: Karte lädt vom eigenen Rechner, auch ohne cdnjs (Handy über Tailscale)
+  // neue 3D-Ansicht der echten Welt (Three.js, WebGPU)
+  ...['welt3.js', 'welt3-scene.js', 'vendor/three/three.webgpu.js', 'vendor/three/three.tsl.js', ...['SkyMesh', 'Line2', 'LineSegments2', 'LineGeometry', 'LineSegmentsGeometry'].map(n => `vendor/three/addons/gpu/${n}.js`)].map(f => ['/' + f, [f, 'text/javascript; charset=utf-8']]),
   ['/vendor/leaflet/leaflet.js', ['vendor/leaflet/leaflet.js', 'text/javascript; charset=utf-8']],
   ['/vendor/leaflet/leaflet.css', ['vendor/leaflet/leaflet.css', 'text/css; charset=utf-8']],
   ['/vendor/qrcode/qrcode.js', ['vendor/qrcode/qrcode.js', 'text/javascript; charset=utf-8']],

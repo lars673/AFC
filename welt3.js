@@ -73,7 +73,7 @@ export class Welt3 {
     this._resize = () => this.resize(); addEventListener('resize', this._resize); this.resize();
     this.setSun(Date.now());
     this.ready = (async () => {
-      await r.init();
+      await r.init(); this._inited = true;
       await this.w.prefetch(o.lat, o.lon, 4000, 7, 12000);
       this._env();
       return this.w.root.st === 2;
@@ -148,7 +148,9 @@ export class Welt3 {
     const u = this._clU, c = this.cam, w = this._clWind;
     cl.position.set(c.position.x, (u.base.value + u.top.value) / 2, c.position.z); cl.scale.set(90000, Math.max(u.top.value - u.base.value, 10) + 20000, 90000);
     u.off.value.set(-w[0] * this.time * 1, 0, w[1] * this.time * 1);
-    c.getWorldDirection(u.fwd.value); u.sun.value.copy(this.sunDir); u.sunCol.value.copy(this.sun.color).multiplyScalar(Math.min(1.4, this.sun.intensity / 2.6));
+    c.getWorldDirection(u.fwd.value); u.sun.value.copy(this.sunDir); const el = this.sunDeg?.elev ?? 30, ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    u.sunCol.value.copy(this.sun.color).multiplyScalar(Math.min(1.4, this.sun.intensity / 2.6) * ss(-3, 6, el));
+    u.amb.value.setRGB(0.55, 0.62, 0.75).multiplyScalar(0.12 + 0.88 * ss(-8, 12, el));   // nachts nur noch ein Hauch Himmelslicht
     return Math.hypot(w[0], w[1]) > 0.1;
   }
   /** Geländefarbe erweitern: f(colorNode, { tex, t, water, material }) -> colorNode. Gilt sofort auch für schon geladene Kacheln. */
@@ -239,7 +241,8 @@ export class Welt3 {
     // Schnee: zuerst oben, auf flachem Gelände und an Schattenhängen; steile Wände und Wald bleiben länger dunkel
     {
       const h = pw.y.div(this.ex), sd = this._snN.sample(guv).r;
-      const cover = mix(smoothstep(U.snowLine.sub(180), U.snowLine.add(260), h), sd.mul(2.55), U.snowHas.mul(step(sd, float(0.99))));
+      const inG = step(0, guv.x).mul(step(guv.x, 1)).mul(step(0, guv.y)).mul(step(guv.y, 1));
+      const cover = mix(smoothstep(U.snowLine.sub(180), U.snowLine.add(260), h), sd.mul(2.55), U.snowHas.mul(step(sd, float(0.99))).mul(inG));
       const ph = t.rgb, lum = dot(ph, vec3(0.3, 0.55, 0.15)), forest = smoothstep(0.34, 0.18, lum).mul(smoothstep(-0.02, 0.04, ph.g.sub(ph.r)));
       const nz = mx_fractal_noise_float(vec3(pw.x.div(170), 0, pw.z.div(170)), 2, 2.0, 0.5).mul(0.5).add(0.5);
       const k = cover.mul(1.3).sub(smoothstep(0.55, 0.25, normalWorld.y).mul(0.55)).sub(forest.mul(0.45)).add(nz.sub(0.5).mul(0.35));
@@ -249,9 +252,10 @@ export class Welt3 {
     }
     // Ebene der App (Lee, Thermik …): überblendet, leicht selbstleuchtend, damit sie auch im Schatten lesbar bleibt
     {
-      const o = mix(this._ovN0.sample(guv), this._ovN1.sample(guv), U.ovMix), a = o.a.mul(U.ovA);
+      const inside = step(0, guv.x).mul(step(guv.x, 1)).mul(step(0, guv.y)).mul(step(guv.y, 1));   // ausserhalb des Rasters nichts (sonst Streifen)
+      const o = mix(this._ovN0.sample(guv), this._ovN1.sample(guv), U.ovMix), a = o.a.mul(U.ovA).mul(inside);
       m.colorNode = mix(m.colorNode, o.rgb, a);
-      m.emissiveNode = o.rgb.mul(a).mul(0.4);
+      m.emissiveNode = o.rgb.mul(a).mul(0.22);
     }
     for (const f of this.terrainHooks) m.colorNode = f(m.colorNode, { tex, t, water, material: m }) || m.colorNode;
     if (this.o.dbg === 'see') { m.colorNode = vec3(attribute('seeEben', 'float'), water, t.a); m.roughnessNode = float(1); }
@@ -307,6 +311,7 @@ export class Welt3 {
   }
   /** Ein Bild: Kacheln wählen, fertige hochladen, zeichnen. Gibt true zurück, wenn noch etwas lädt. */
   async render() {
+    if (!this._inited || this._dead) return !this._dead;   // Grafik noch nicht bereit: später nochmals
     this.frame++;
     const eye = this._camera(), c = this.cam, AW = this.AW;
     if (this._envDirty && this.pmrem) this._env();
@@ -348,7 +353,7 @@ export class Welt3 {
     const sh = this.sun.shadow.camera; sh.left = -R; sh.right = R; sh.top = R; sh.bottom = -R; sh.updateProjectionMatrix();
     this.sun.target.position.set(t[0], t[1], t[2]); this.sun.position.set(t[0] + sd.x * 20000, t[1] + sd.y * 20000, t[2] + sd.z * 20000);
     this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld();
-    this.hazeNear.value = Math.max(800, this.view.dist * 0.6);
+    this.hazeNear.value = Math.max(800, this.view.dist * 0.6); this.hazeFar.value = Math.max(60000, this.view.dist * 2.6);
     this.renderer.render(this.scene, c);
     return !!(this.extrasBusy || this.w.loading || this.w.queue.size || [...this.tiles.values()].some(e => e.bm && !e.mesh) || [...this.tiles.values()].some(e => !e.mesh));
   }
@@ -560,5 +565,5 @@ export class Welt3 {
     for (let l = 1; l <= z; l++) { const s = z - l, i = ((x >> s) & 1) | (((y >> s) & 1) << 1); if (!nd.kids || !nd.kids[i]) return null; nd = nd.kids[i]; }
     return nd.st === 2 ? nd : null;
   }
-  destroy() { this.nm?.remove(); this._off?.(); removeEventListener('resize', this._resize); for (const e of this.tiles.values()) this._free(e); this.renderer.dispose(); this.renderer.domElement.remove(); }
+  destroy() { this._dead = true; this.nm?.remove(); this._off?.(); removeEventListener('resize', this._resize); for (const e of this.tiles.values()) this._free(e); this.renderer.dispose(); this.renderer.domElement.remove(); }
 }
