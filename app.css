@@ -1950,3 +1950,263 @@ button.pers-chip:hover { background: color-mix(in srgb, var(--accent) 20%, trans
 .v3d-nm.k-o { font-weight: 700; } .v3d-nm.k-o.big { font-size: 14px; }
 .v3d-nm.k-s { color: #d8ecff; font-style: italic; font-weight: 500; }
 .v3d-nm.k-p { font-weight: 500; font-style: italic; } .v3d-nm.k-a { font-weight: 500; font-size: 11px; }
+
+/* ==== «Ruhig» (Dezember 2026, Lars: Design-System + ruhigeres UI) ===========================================
+   Design-System in fünf Regeln, damit sich jede Seite aus einem Guss anfühlt:
+   1 Schrift: nur Instrument Sans. Text normal breit, Zahlen und Titel schmal (font-stretch 80 %) mit festen Ziffern.
+     Grössen: 12.5 / 14 / 16 / 19 / 24 / 32 px. Gewichte: 450 Text, 600 Betonung, 650 Titel und Zahlen.
+   2 Farbe: eine einzige Akzentfarbe «Enzian» für alles, was man antippen kann oder gewählt ist. Grün, Gelb, Orange
+     und Rot bleiben ausschliesslich Signalfarben für Score und Gefahren, nie Schmuck.
+   3 Flächen: Glas über der Karte (--glass-ui), zwei Radien: 14 px für Knöpfe und Zeilen, 22 px für Panels.
+   4 Bewegung: drei Tempi. --t1 140 ms Antippen, --t2 280 ms Zustand wechselt, --t3 480 ms grosse Flächen (Blatt,
+     Kamera). Hinein mit --ease (sanft auslaufend), hinaus kürzer mit --ease-in, Blatt und Panels mit --spring.
+     Bewegt werden nur transform und opacity; bei «Bewegung reduzieren» springt alles direkt.
+   5 Haptik: ein feines Tippen bei Knöpfen, Reitern, Stufen des Blatts und Reglern (haptic() in app.js), abschaltbar. */
+:root {
+  --f-body: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --f-num: 'Instrument Sans', system-ui, sans-serif;
+  --t1: 140ms; --t2: 280ms; --t3: 480ms;
+  --ease: cubic-bezier(.2,.7,.2,1); --ease-in: cubic-bezier(.55,0,.8,.2);
+  --spring: linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 20.5%, 1.043 24.5%, 1.035 28.4%, 1.007 41%, .998 53.3%, 1);
+  --r-s: 14px; --r-l: 22px;
+  --enzian: #2747c9; --enzian-ink: #ffffff; --enzian-soft: rgba(39,71,201,.12);
+  --glass-ui: rgba(248,251,255,.74); --glass-ui-line: rgba(255,255,255,.7); --glass-ui-shadow: 0 10px 30px rgba(16,34,60,.16), 0 1px 2px rgba(16,34,60,.08);
+}
+:root:not([data-theme="sun"]) { --accent: var(--enzian); --accent-ink: var(--enzian-ink); --focus: var(--enzian); }
+:root[data-theme="dark"] { --enzian: #8ea4ff; --enzian-ink: #0a1440; --enzian-soft: rgba(142,164,255,.16); --glass-ui: rgba(16,28,44,.72); --glass-ui-line: rgba(255,255,255,.12); --glass-ui-shadow: 0 10px 30px rgba(0,0,0,.4); }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] { --enzian: #8ea4ff; --enzian-ink: #0a1440; --enzian-soft: rgba(142,164,255,.16); --glass-ui: rgba(16,28,44,.72); --glass-ui-line: rgba(255,255,255,.12); --glass-ui-shadow: 0 10px 30px rgba(0,0,0,.4); } }
+body { font-weight: 450; font-feature-settings: 'tnum' 0; letter-spacing: -.003em; }
+h1, h2, h3, .sec-h { font-stretch: 85%; letter-spacing: -.01em; }
+b, strong { font-weight: 620; }
+.fine { font-size: 13.5px; }
+/* eine Akzentfarbe: frühere Zusatzfarben für Bedienelemente auf Enzian */
+.now-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn, .seg button, .wseg, .map-btn, .x-btn, .ico-btn { transition: transform var(--t1) var(--ease), background-color var(--t2) var(--ease), color var(--t2) var(--ease), border-color var(--t2) var(--ease); }
+.btn:active, .seg button:active, .wseg:active, .map-btn:active, .ico-btn:active, .hp-best:active, .day:active { transform: scale(.97); }
+
+/* ---- Startseite «Heute»: Karte füllt alles, Panels schweben darüber */
+.home-top[hidden], .home-sheet[hidden] { display: none !important; }
+body[data-tab="decide"] { overflow: hidden; height: 100dvh; padding-bottom: 0; overscroll-behavior: none; }
+body[data-tab="decide"]::before { display: none; }
+body[data-tab="decide"] .wrap { padding: 0; max-width: none; }
+body[data-tab="decide"] #v-map { position: fixed; inset: 0; z-index: 0; animation: none; }
+body[data-tab="decide"] .mapbox { position: absolute; inset: 0; height: auto; min-height: 0; border: 0; border-radius: 0; }
+body[data-tab="decide"] header.top { position: fixed; top: 0; left: 0; right: 0; z-index: 640; background: linear-gradient(rgba(240,246,252,.78), rgba(240,246,252,0)); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; pointer-events: none; }
+body[data-tab="decide"] header.top .top-in > * { pointer-events: auto; }
+body[data-tab="decide"] .banner { position: fixed; top: calc(env(safe-area-inset-top) + 58px); left: 10px; right: 10px; z-index: 645; margin: 0; }
+:root[data-theme="dark"] body[data-tab="decide"] header.top { background: linear-gradient(rgba(8,16,28,.8), rgba(8,16,28,0)); }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] body[data-tab="decide"] header.top { background: linear-gradient(rgba(8,16,28,.8), rgba(8,16,28,0)); } }
+
+.home-top { position: fixed; z-index: 620; top: calc(env(safe-area-inset-top) + 56px); left: 10px; right: 10px; display: grid; gap: 8px; pointer-events: none; }
+.home-top > * { pointer-events: auto; }
+/* Tage als ruhige Leiste: nur Tag und Score, die gewählte Zahl als weisse Marke */
+.home-top .daybar { margin: 0; padding: 4px; gap: 2px; grid-auto-columns: minmax(64px, 1fr); border-radius: 18px; background: var(--glass-ui); border: 1px solid var(--glass-ui-line); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); }
+.home-top .day { min-height: 44px; padding: 5px 8px; border: 0; border-radius: var(--r-s); background: transparent !important; box-shadow: none; outline: 0; flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; transition: background-color var(--t2) var(--ease), transform var(--t1) var(--ease); }
+.home-top .day[aria-pressed="true"] { background: var(--panel) !important; box-shadow: 0 1px 3px rgba(16,34,60,.14); outline: 0; }
+.home-top .day .ribbon, .home-top .day .day-d, .home-top .day-c, .home-top .day-n svg { display: none; }
+.home-top .day-h { display: contents; }
+.home-top .day-n { font-size: 14px; font-weight: 600; font-stretch: 90%; color: var(--muted); white-space: nowrap; }
+.home-top .day[aria-pressed="true"] .day-n { color: var(--ink); }
+.home-top .day-s { font-size: 19px; }
+.home-top .day.past .day-s { font-size: 12px; color: var(--muted); }
+
+.home-panel:empty { display: none; }
+.hp { position: relative; padding: 12px 14px 12px; border-radius: var(--r-l); background: var(--glass-ui); border: 1px solid var(--glass-ui-line); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); display: grid; gap: 8px; }
+.hp-t { font: 650 21px/1.15 var(--f-num); font-stretch: 82%; letter-spacing: -.01em; padding-right: 6px; }
+.hp-conf { justify-self: start; margin-top: -4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.hp-conf::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--check); vertical-align: 1px; }
+.hp-conf.c-unsicher::before { background: var(--wait); }
+.hp-best { display: grid; grid-template-columns: auto minmax(0, 1fr) 18px; align-items: center; gap: 12px; width: 100%; padding: 6px 8px 6px 6px; border: 0; border-radius: 18px; background: var(--panel); color: var(--ink); text-align: left; box-shadow: 0 1px 2px rgba(16,34,60,.08); transition: transform var(--t1) var(--ease); }
+.hp-best .tc-ring { width: 46px; height: 46px; }
+.hp-best .tc-ring b { font-size: 18px; }
+.hp-bt { display: grid; gap: 1px; min-width: 0; }
+.hp-bt b { font: 650 18px/1.15 var(--f-num); font-stretch: 85%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-bt span { font-size: 14px; color: var(--muted); }
+.hp-best > svg { color: var(--muted); }
+.hp-txt, .hp-note { font-size: 14.5px; color: var(--muted); }
+.wx { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--ink); }
+.wx-i { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.wx-i small { color: var(--muted); font-size: 12.5px; }
+.wx-i .sky { width: 18px; height: 18px; }
+.wx-ar { width: 12px; height: 12px; display: inline-block; transform: rotate(var(--d)); background: currentColor; clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%); opacity: .75; }
+.hp .live-all { margin: 0; border: 0; background: transparent; padding: 0; min-height: 0; font-size: 14px; color: var(--muted); }
+.hp-next { justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border-radius: 99px; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.hp.no .hp-t, .hp.wait .hp-t { color: var(--ink); }
+
+/* Blatt mit der Liste */
+.home-sheet { position: fixed; z-index: 630; left: 0; right: 0; bottom: var(--sheet-b, 84px); height: var(--sheet-full, 70dvh); border-radius: 26px; background: var(--glass-ui); border: 1px solid var(--glass-ui-line); box-shadow: 0 -6px 30px rgba(16,34,60,.14); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); display: flex; flex-direction: column; transform: translate3d(0, 60dvh, 0); will-change: transform; touch-action: none; margin: 0 6px; }
+.home-sheet.anim { transition: transform var(--t3) var(--spring); }
+.home-sheet[data-i="2"] { touch-action: pan-y; }
+.sheet-grip { flex: none; height: 26px; width: 100%; border: 0; background: none; display: grid; place-items: center; cursor: grab; touch-action: none; }
+.sheet-grip span { width: 38px; height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--muted) 45%, transparent); transition: width var(--t2) var(--ease); }
+.sheet-grip:hover span { width: 46px; }
+.home-sheet #v-decide { flex: 1; min-height: 0; overflow: hidden; padding: 0 12px 24px; overscroll-behavior: contain; }
+.home-sheet[data-i="2"] #v-decide { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.home-sheet #v-decide > :first-child { margin-top: 0; }
+.home-sheet .sec-row:first-of-type { margin-top: 0; }
+.home-sheet .card, .home-sheet .arow.tc-card { background: var(--panel) !important; border-color: transparent !important; box-shadow: none; }
+.home-sheet .tops { gap: 8px; }
+
+/* Kartenknöpfe und Zeitleiste schweben über dem Blatt */
+body[data-tab="decide"] .map-tools { position: fixed; top: auto; right: 12px; bottom: calc(var(--sheet-b, 84px) + var(--sheet-vis, 200px) + 12px); z-index: 610; gap: 8px; background: none; border: 0; box-shadow: none; overflow: visible; transition: bottom var(--t3) var(--spring), opacity var(--t2) var(--ease); }
+body[data-tab="decide"] .map-btn { width: 52px; min-height: 52px; border: 1px solid var(--glass-ui-line); border-radius: 16px; background: var(--glass-ui); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); font-size: 10.5px; font-weight: 600; }
+.map-btn.on { color: var(--accent); }
+.map-btn.on::after { content: ""; position: absolute; top: 7px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.map-btn { position: relative; }
+body[data-tab="decide"] .wind-bar { position: fixed; left: 12px; right: 76px; bottom: calc(var(--sheet-b, 84px) + var(--sheet-vis, 200px) + 12px); z-index: 610; max-width: 460px; max-height: 40dvh; padding: 6px 10px 6px 6px; gap: 4px; border-radius: 22px; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); transition: bottom var(--t3) var(--spring), opacity var(--t2) var(--ease); }
+body[data-tab="decide"] .wind-bar .wind-time { gap: 8px; flex-wrap: nowrap; }
+body[data-tab="decide"] .wind-bar .wind-time input { min-width: 0; }
+body[data-tab="decide"] .wind-bar .film-btn { width: 38px; height: 38px; box-shadow: none; }
+body[data-tab="decide"] .wind-bar:not(.any) .wind-now, body[data-tab="decide"] .wind-bar:not(.any) .bar-legends { display: none; }
+.bar-sum[hidden] { display: none; }
+html:has(.home-sheet[data-i="2"]) body[data-tab="decide"] .map-tools, html:has(.home-sheet[data-i="2"]) body[data-tab="decide"] .wind-bar { opacity: 0; pointer-events: none; }
+/* Leaflet: Zoomknöpfe nur mit Maus, Quellenangabe bleibt über dem Blatt sichtbar */
+body[data-tab="decide"] .leaflet-bottom { bottom: calc(var(--sheet-b, 84px) + var(--sheet-vis, 200px)); transition: bottom var(--t3) var(--spring); }
+body[data-tab="decide"] .leaflet-top { top: calc(env(safe-area-inset-top) + 56px); }
+@media (pointer: coarse) { body[data-tab="decide"] .leaflet-control-zoom { display: none; } }
+body[data-tab="decide"] .leaflet-control-attribution { border-radius: 8px 0 0 0; background: rgba(255,255,255,.62); font-size: 10.5px; }
+
+/* Ebenen: ein Blatt für alles (Wind, Aufwind, Grundkarte, Auflagen, Route) */
+body[data-tab="decide"] .layer-panel { position: fixed; top: auto; left: 8px; right: 8px; bottom: var(--sheet-b, 84px); z-index: 700; max-width: 560px; margin: 0 auto; max-height: min(74dvh, 680px); overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; border-radius: 26px; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); box-shadow: 0 -10px 40px rgba(16,34,60,.22); -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5); animation: lp-in var(--t3) var(--spring); }
+@keyframes lp-in { from { transform: translateY(40px); opacity: 0; } }
+.lp-h { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 10px 0 6px; font-size: 19px; font-stretch: 85%; }
+.lp-wind { display: grid; gap: 8px; padding: 4px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.lp-wind .wind-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lp-wind .wind-t { width: 66px; font-weight: 600; color: var(--muted); font-size: 14px; }
+.layer-panel fieldset { border: 0; padding: 6px 0; margin: 0; }
+.layer-panel legend { font-weight: 600; color: var(--muted); font-size: 14px; padding: 0; margin-bottom: 4px; }
+.layer-panel label { min-height: 40px; }
+.lp-route { width: 100%; margin: 8px 0 10px; }
+body:not([data-tab="decide"]) .lp-h .x-btn { display: none; }
+/* Antippen auf der Karte: Detailblatt über dem Listenblatt */
+body[data-tab="decide"] #mapSheet { position: fixed; left: 8px; right: 8px; bottom: var(--sheet-b, 84px); z-index: 690; max-width: 560px; margin: 0 auto; border-radius: 24px; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 -10px 40px rgba(16,34,60,.22); max-height: 60dvh; overflow-y: auto; animation: lp-in var(--t3) var(--spring); }
+body[data-tab="decide"] .map-msg { position: fixed; z-index: 615; left: 12px; right: 12px; top: auto; bottom: calc(var(--sheet-b, 84px) + var(--sheet-vis, 200px) + 76px); max-width: 460px; }
+
+/* Reiterleiste: fünf Reiter, die Marke in Enzian */
+@media (max-width: 759px) { .tabs { grid-template-columns: repeat(5, 1fr); } :root:not([data-theme="sun"]) .tabs { background: var(--glass-ui); border-color: var(--glass-ui-line); } }
+.tabs button[aria-selected="true"] { color: var(--accent); }
+.tabs button span { font-weight: 550; font-stretch: 92%; }
+
+/* Breite Bildschirme: Panel und Liste als ruhige Spalte links, Karte rechts daneben voll */
+@media (min-width: 900px) {
+  body[data-tab="decide"] header.top { background: none; }
+  body[data-tab="decide"] .tabs { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); margin: 0; z-index: 650; grid-template-columns: repeat(5, auto); width: auto; max-width: none; }
+  body[data-tab="decide"] .tabs button { padding: 0 16px; }
+  .home-top { left: 16px; right: auto; width: 400px; top: 72px; }
+  .home-sheet { left: 16px; right: auto; width: 400px; margin: 0; top: calc(var(--home-top-end, 330px) + 8px); bottom: 16px; height: auto; transform: none !important; }
+  .home-sheet #v-decide { overflow-y: auto; }
+  .sheet-grip { display: none; }
+  .home-sheet #v-decide { padding-top: 12px; }
+  body[data-tab="decide"] .map-tools { bottom: 24px; right: 16px; }
+  body[data-tab="decide"] .wind-bar { left: 432px; right: 84px; bottom: 24px; margin: 0 auto; }
+  body[data-tab="decide"] .leaflet-bottom { bottom: 0; }
+  body[data-tab="decide"] .leaflet-top { top: 64px; left: 420px; }
+  body[data-tab="decide"] .layer-panel { left: auto; right: 80px; bottom: 24px; width: 380px; }
+  body[data-tab="decide"] #mapSheet { left: 432px; right: 84px; bottom: 90px; }
+  html:has(.home-sheet[data-i="2"]) body[data-tab="decide"] .map-tools, html:has(.home-sheet[data-i="2"]) body[data-tab="decide"] .wind-bar { opacity: 1; pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .home-sheet.anim, body[data-tab="decide"] .map-tools, body[data-tab="decide"] .wind-bar, body[data-tab="decide"] .leaflet-bottom { transition: none; } .layer-panel, #mapSheet { animation: none !important; } }
+
+/* Schmale Ziffern: jede Regel mit --f-num bekommt die schmale Breite der Hausschrift (die font-Kurzform setzt sie sonst zurück) */
+.brand h1,
+.av,
+.day-s,
+.rc,
+.hl-bt b,
+.headline h2,
+.sec-h,
+.pill,
+.mini-pill,
+.panel h3,
+.brief thead th,
+.bc.v,
+.kv b,
+.mk,
+.mk-s,
+.dlg-h h2,
+.ring b,
+.why-h,
+.ia-num,
+.lb-date,
+.lb-dur,
+.chk-h b,
+.stc-w b,
+.prof-h,
+.land-c b,
+.wk thead th, .cmp thead th,
+.wk-sec th,
+.wk-c b,
+.cmp .linkish,
+.cmp tbody th,
+.cmp-best td,
+.duel-name,
+.duel-ring b,
+.duel-dec,
+.duel-f b,
+.duel-ctl b,
+.st-v,
+.st-m,
+.st-h,
+.mk-n,
+.grp-h b,
+.radar-chip,
+.gate-brand b,
+.gate h1,
+.pcard-t h2,
+.pcard-stats b,
+.prof-form legend,
+.adm-h,
+.v3d-top h2,
+.v3d-pin,
+.v3d-m.tag,
+.v3d-pil b,
+.v3d-stats b,
+.v3d-time b,
+.film-3d,
+.fold-t,
+.tc-main .arow-name,
+.tc-ring b,
+.lc-read b,
+.op-word,
+.empty-scene h3,
+.kv-mini b,
+.lv b,
+.lv-spot b,
+.gw-t b,
+.intro3d-t b,
+.ich-ax,
+.mk-ich,
+.ens-big b,
+.ens-h,
+.ln-t,
+.ln-var,
+.sch h4, .sch-h4,
+.sch-dlg section h3,
+.sch-verdict > b,
+.sch-facts b,
+.sch-score,
+.sch-sq b,
+.grp-kind-btn b { font-stretch: 80%; font-variant-numeric: tabular-nums; }
+/* Reiterleiste liegt auf der Startseite über dem Blatt */
+body[data-tab="decide"] .tabs { z-index: 660; }
+/* Tage: Name klein oben, Score darunter, damit fünf Tage auf jedes Handy passen */
+.home-top .day { flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 46px; padding: 4px 2px; }
+.home-top .daybar { grid-auto-columns: minmax(54px, 1fr); }
+.home-top .day-n { font-size: 12.5px; line-height: 1.1; }
+.home-top .day-s { font-size: 19px; line-height: 1.05; }
+.home-sheet { bottom: 0; margin: 0 4px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.home-sheet #v-decide { padding-bottom: calc(var(--sheet-b, 84px) + 24px); }
+.hp { gap: 7px; padding: 11px 12px; }
+.wx { font-size: 13.5px; gap: 2px 12px; }
+.hp .live-all { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Karte ruhiger: Startplätze als weisse Scheibe mit farbigem Score-Ring (Signalfarbe bleibt, die Karte bleibt lesbar),
+   Anzahl als kleine helle Marke, Messstationen ohne dunklen Rand */
+:root:not([data-theme="sun"]) .mk { width: 32px; height: 32px; border: 0; background: #fff !important; color: #0f2233 !important; font-size: 15px; box-shadow: 0 0 0 3.5px var(--mc, #8a958c), 0 3px 10px rgba(16,34,60,.28); }
+:root:not([data-theme="sun"]) .mk.s-go { --mc: var(--go); } :root:not([data-theme="sun"]) .mk.s-ready { --mc: var(--ready); } :root:not([data-theme="sun"]) .mk.s-check { --mc: var(--check); } :root:not([data-theme="sun"]) .mk.s-wait { --mc: var(--wait); } :root:not([data-theme="sun"]) .mk.s-no { --mc: var(--no); }
+:root:not([data-theme="sun"]) .mk.blocked { background: #eef1f4 !important; color: #6b7680 !important; }
+:root:not([data-theme="sun"]) .mk .mk-ring { display: none; }
+.mk-n { top: -8px; right: -10px; background: #fff; color: #0f2233; border: 0; box-shadow: 0 1px 4px rgba(16,34,60,.3); font-size: 11px; }
+:root:not([data-theme="sun"]) .mk-s { border: 0; background: rgba(255,255,255,.9); color: #33475a; box-shadow: 0 1px 5px rgba(16,34,60,.25); font-weight: 600; }
+:root:not([data-theme="sun"]) .mk-s svg { color: #33475a; }
+:root:not([data-theme="sun"]) .mk-l { background: #5a6b9a; border-width: 1.5px; box-shadow: 0 1px 3px rgba(16,34,60,.35); }
+body[data-tab="decide"] .mapbox { isolation: auto; }
