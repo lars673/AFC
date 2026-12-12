@@ -116,11 +116,12 @@ export class Welt3 {
   }
 
   _material(tex) {
-    const m = new THREE.MeshStandardNodeMaterial();
+    const m = new THREE.MeshPhysicalNodeMaterial();
     const t = texture(tex), water = smoothstep(0.85, 0.7, t.a).mul(smoothstep(0.5, 0.9, attribute('seeEben', 'float')));   // Alpha 160 und völlig eben: See
-    m.colorNode = mix(t.rgb, t.rgb.mul(vec3(0.55, 0.62, 0.68)), water);
+    m.colorNode = mix(t.rgb, t.rgb.mul(vec3(0.42, 0.50, 0.56)), water);
     m.roughnessNode = mix(float(0.93), float(0.04), water);
     m.metalnessNode = float(0);
+    m.specularIntensityNode = mix(float(0.04), float(0.7), water);   // Land spiegelt den Himmel kaum, Seen schon
     if (this.o.dbg === 'see') { m.colorNode = vec3(attribute('seeEben', 'float'), water, t.a); m.roughnessNode = float(1); }
     return m;
   }
@@ -200,6 +201,8 @@ export class Welt3 {
     }
     this.tilesOn = on.size;
     this._extras(list, eye);
+    this._vek();
+    this._names(eye);
     // Schatten folgt dem Blickziel
     const t = this.view.t, R = Math.min(9000, Math.max(1500, this.view.dist * 1.4)), sd = this.sunDir;
     const sh = this.sun.shadow.camera; sh.left = -R; sh.right = R; sh.top = R; sh.bottom = -R; sh.updateProjectionMatrix();
@@ -237,6 +240,91 @@ export class Welt3 {
       if (this.frame - e.used > 120) { e.obj.traverse(o => { if (o.geometry && o.geometry !== this._treeGeo?.L && o.geometry !== this._treeGeo?.N) o.geometry.dispose(); }); X.delete(k); }
     }
     this.extrasBusy = built > 0 || w.xload > 0;
+  }
+  /* ---- Seilbahnen und Stromleitungen (swissTLM3D): durchhängende Seile, Masten */
+  _vek() {
+    if (this._vekDone) return;
+    const L = this.w.vektor('linien'); if (!L) return;
+    this._vekDone = true;
+    const AW = this.AW, R = 16000, geo = q => AW.toWGS(L.e0 + q[0], L.n0 + q[1]);
+    const near = q => { const [la, lo] = geo(q); return Math.abs((lo - this.lon) * this.mLon) < R && Math.abs((la - this.lat) * M_LAT) < R; };
+    const seg = { rope: [], mast: [] };
+    const rope = (pp, h, sagK) => {
+      const G = pp.map(geo); let prev = null;
+      for (let i = 0; i < pp.length - 1; i++) {
+        const a = G[i], b = G[i + 1], ha = pp[i][2] + (i === 0 ? h * 0.55 : h), hb = pp[i + 1][2] + (i + 1 === pp.length - 1 ? h * 0.55 : h);
+        const span = Math.hypot(pp[i + 1][0] - pp[i][0], pp[i + 1][1] - pp[i][1]), n = Math.min(24, Math.max(1, Math.round(span / 40)));
+        for (let k = i ? 1 : 0; k <= n; k++) {
+          const t = k / n, la = a[0] + (b[0] - a[0]) * t, lo = a[1] + (b[1] - a[1]) * t, gr = this.w.height(la, lo);
+          let alt = ha + (hb - ha) * t - sagK * span * 4 * t * (1 - t); if (gr != null) alt = Math.max(alt, gr + 2.5);
+          const p = this.toLocal(la, lo, alt); if (prev) seg.rope.push(...prev, ...p); prev = p;
+        }
+      }
+    };
+    const mast = (q, h) => { const [la, lo] = geo(q); seg.mast.push(...this.toLocal(la, lo, q[2] - 1), ...this.toLocal(la, lo, q[2] + h + 1)); };
+    for (const b of L.bahn) {
+      if (!b.p.length || !b.p.some(near)) continue;
+      rope(b.p, b.h, b.a === 'K' ? 0.01 : 0.035);
+      for (let i = 1, last = b.p[0]; i < b.p.length - 1; i++) { if (Math.hypot(b.p[i][0] - last[0], b.p[i][1] - last[1]) < 40) continue; last = b.p[i]; mast(b.p[i], b.h); }
+    }
+    for (const st of L.strom) {
+      if (!st.p.some(near)) continue;
+      rope(st.p, st.h, 0.03);
+      for (let i = 0, last = null; i < st.p.length; i++) {
+        const q = st.p[i], a = st.p[i - 1], c = st.p[i + 1];
+        const bend = a && c ? Math.abs(Math.atan2(c[1] - q[1], c[0] - q[0]) - Math.atan2(q[1] - a[1], q[0] - a[0])) % (2 * Math.PI) : 1;
+        if (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < (bend > 0.05 && bend < 6.23 ? 40 : 110)) continue;
+        last = q; mast(q, st.h);
+      }
+    }
+    for (const [k, col] of [['rope', 0x26292d], ['mast', 0x6a6f75]]) {
+      if (!seg[k].length) continue;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(seg[k], 3));
+      const ls = new THREE.LineSegments(g, new THREE.LineBasicNodeMaterial({ color: col, transparent: true, opacity: 0.85 })); ls.frustumCulled = false; this.scene.add(ls);
+    }
+  }
+  /* ---- Namen (swissNAMES3D): Gipfel mit Höhe, Orte, Seen; Wichtiges zuerst, nichts überlappt, Verdecktes fehlt */
+  _names(eye) {
+    const D = this.w.vektor('namen'); if (!D) return;
+    if (!this.nm) { const d = this.nm = document.createElement('div'); d.className = 'v3d-names'; d.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden'; this.host.style.position ||= 'relative'; this.host.appendChild(d); }
+    if (!this._nmL) {
+      const AW = this.AW; this._nmL = [];
+      for (const [k, name, wt, de, dn, z] of D.namen) {
+        const [la, lo] = AW.toWGS(D.e0 + de, D.n0 + dn), p = this.toLocal(la, lo, z);
+        if (Math.abs(p[0]) > 30000 || Math.abs(p[2]) > 30000) continue;
+        this._nmL.push({ k, name, wt, z, p, el: null });
+      }
+      this._nmL.sort((a, b) => b.wt - a.wt);
+    }
+    const key = eye.map(v => Math.round(v)).join() + this.renderer.domElement.width;
+    if (key === this._nmKey) return; this._nmKey = key;
+    const W = this.host.clientWidth, H = this.host.clientHeight, v = new THREE.Vector3(), boxes = [], maxD = Math.max(9000, this.view.dist * 5);
+    let shown = 0;
+    for (const L of this._nmL) {
+      let vis = false;
+      const d = Math.hypot(L.p[0] - eye[0], L.p[1] - eye[1], L.p[2] - eye[2]);
+      if (shown < 28 && d < maxD * (L.wt > 2 ? 2 : 1)) {
+        v.set(L.p[0], L.p[1] + 8, L.p[2]).project(this.cam);
+        if (v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && !this._hidden(eye, L.p)) {
+          const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H, w = 8 + L.name.length * 7, b = [x - w / 2, y - 18, x + w / 2, y + 4];
+          if (!boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) {
+            boxes.push(b); vis = true; shown++;
+            if (!L.el) { L.el = document.createElement('span'); L.el.className = 'v3d-nm on k-' + L.k; L.el.textContent = L.name; if (L.k === 'g') { const i = document.createElement('i'); i.textContent = ' ' + Math.round(L.z); L.el.appendChild(i); } this.nm.appendChild(L.el); }
+            L.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
+          }
+        }
+      }
+      if (L.el) L.el.style.display = vis ? '' : 'none';
+    }
+  }
+  /** Liegt Gelände zwischen Auge und Punkt? (12 Proben entlang der Sichtlinie) */
+  _hidden(eye, p) {
+    for (let i = 1; i < 12; i++) {
+      const t = i / 12, x = eye[0] + (p[0] - eye[0]) * t, y = eye[1] + (p[1] - eye[1]) * t, z = eye[2] + (p[2] - eye[2]) * t;
+      const lat = this.lat - z / M_LAT, lon = this.lon + x / this.mLon, g = this.w.height(lat, lon);
+      if (g != null && g > y + 15) return true;
+    }
+    return false;
   }
   _houseMat() {
     if (this._hm) return this._hm;
@@ -289,5 +377,5 @@ export class Welt3 {
     for (let l = 1; l <= z; l++) { const s = z - l, i = ((x >> s) & 1) | (((y >> s) & 1) << 1); if (!nd.kids || !nd.kids[i]) return null; nd = nd.kids[i]; }
     return nd.st === 2 ? nd : null;
   }
-  destroy() { this._off?.(); removeEventListener('resize', this._resize); for (const e of this.tiles.values()) this._free(e); this.renderer.dispose(); this.renderer.domElement.remove(); }
+  destroy() { this.nm?.remove(); this._off?.(); removeEventListener('resize', this._resize); for (const e of this.tiles.values()) this._free(e); this.renderer.dispose(); this.renderer.domElement.remove(); }
 }
