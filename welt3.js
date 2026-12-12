@@ -379,7 +379,7 @@ export class Welt3 {
   }
   _houseMat() {
     if (this._hm) return this._hm;
-    const m = this._hm = new THREE.MeshStandardNodeMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
+    const m = this._hm = new THREE.MeshStandardNodeMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, side: THREE.DoubleSide });
     // Wände: Verputz unten, in den Bergen oft Holz (Chalet); Dächer in der Farbe aus dem Luftbild
     const wall = smoothstep(0.55, 0.25, normalWorld.y.abs());
     const wood = smoothstep(750, 950, positionWorld.y).mul(0.55).add(0.15);
