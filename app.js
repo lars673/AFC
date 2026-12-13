@@ -52,7 +52,8 @@ const DIR16 = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW
 const dirLabel = d => (num(d) ? DIR16[Math.round(((d % 360) + 360) % 360 / 22.5) % 16] : '–');
 const cls = s => (!num(s) ? 'none' : s >= 85 ? 'go' : s >= 80 ? 'ready' : s >= 70 ? 'check' : s >= 55 ? 'wait' : 'no');
 const DECISION = { go: 'Starten', ready: 'Startbereit', check: 'Prüfen', wait: 'Abwarten', no: 'Nicht starten', none: '–' };
-const arrow = dir => (num(dir) ? `<svg class="arr" viewBox="0 0 24 24" style="transform:rotate(${Math.round(dir + 180)}deg)" aria-hidden="true"><path d="M12 3v17M5 13l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>` : '');
+// Pfeil zeigt, wohin der Wind weht (seit 12.36.1 überall gleich wie Windkarte und Messstationen)
+const arrow = dir => (num(dir) ? `<svg class="arr" viewBox="0 0 24 24" style="transform:rotate(${Math.round(dir)}deg)" aria-hidden="true"><path d="M12 3v17M5 13l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>` : '');
 const todayKey = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
 const timeOf = iso => { try { return new Date(iso).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' }); } catch { return '–'; } };
 
@@ -922,7 +923,7 @@ function duelShow(j) {
     set('dir', hr && num(hr.dir) ? dirLabel(hr.dir) : '');
     const ar = c.querySelector('.duel-arr');
     ar.hidden = !(hr && num(hr.dir));
-    if (hr && num(hr.dir)) { const to = hr.dir + 180, cur = c._rot ?? to; c._rot = cur + ((to - cur) % 360 + 540) % 360 - 180; ar.firstElementChild.style.transform = `rotate(${Math.round(c._rot)}deg)`; }
+    if (hr && num(hr.dir)) { const to = hr.dir, cur = c._rot ?? to; c._rot = cur + ((to - cur) % 360 + 540) % 360 - 180; ar.firstElementChild.style.transform = `rotate(${Math.round(c._rot)}deg)`; }
     set('gust', hr && num(hr.gust) ? hr.gust + ' km/h' : hr ? '–' : '…');
     set('base', hr && num(hr.cloudBase) ? hr.cloudBase + ' m' : hr ? '–' : '…');
     set('top', hr && num(hr.thermalTop) ? hr.thermalTop + ' m' : hr ? '–' : '…');
@@ -3834,7 +3835,7 @@ function stationIcon(st, compact) {
   const w = num(st.wind) ? st.wind : 0, g = num(st.gust) ? st.gust : null, age = ageMin(st.time, st.age);
   const m = stationNow(st), off = m && (Math.abs(m.wind - m.fcWind) >= 10 || (Math.max(m.wind, m.fcWind) >= 12 && Math.abs(((m.dir - m.fcDir + 540) % 360) - 180) >= 60));
   const cls = (age > 40 ? ' old' : '') + (m ? ' meas' : '') + (off ? ' off' : '') + (compact ? ' cp' : '') + (DARK_ON.has(windColor(w)) ? ' dk' : '');
-  const disc = `<i class="mk-wd" style="--c:${windColor(w)}">${w < 2 || !num(st.dir) ? '<i class="mk-calm"></i>' : windArrow((st.dir + 180) % 360, w, g)}</i>`;
+  const disc = `<i class="mk-wd" style="--c:${windColor(w)}">${w < 2 || !num(st.dir) ? '<i class="mk-calm"></i>' : windArrow(st.dir, w, g)}</i>`;
   const html = `<div class="mk-w${cls}">${disc}${compact ? '' : `<span class="mk-wn">${wChip(w, 'mk-wm')}${g != null ? wChip(g, 'mk-wg') : ''}</span>`}</div>`;
   return L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12], html });
 }
@@ -4901,7 +4902,7 @@ function mapSheet(kind, id) {
     h = `<div class="sheet-top"><div><h3>${esc(t.title)}</h3><p class="fine" style="margin:0">${t.elev} m · ${T.data?.t ? new Date(T.data.t).getHours() : W.hour} Uhr · Schätzung</p></div></div><ul class="why-list">${t.why.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${airHere(id.lat, id.lng)}<div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   } else {
     const st = S.plan.stations.find(x => x.code === id);
-    h = `<div class="sheet-top"><div><h3>${esc(st.name)}</h3><p class="fine" style="margin:0">${st.alt ?? '–'} m · ${ageTxt(ageMin(st.time, st.age))} · MeteoSchweiz</p></div></div><div class="kv st-kv"><div><b>${wChip(st.wind, 'mk-wm')} ${num(st.dir) ? arrow((st.dir + 180) % 360) : ''}</b><span>Wind km/h aus ${dirLabel(st.dir)}</span></div><div><b>${num(st.gust) ? wChip(st.gust, 'mk-wg') : '–'}</b><span>Böen km/h</span></div><div><b>${num(st.temp) ? st.temp.toFixed(1) + '°' : '–'}</b><span>Temperatur</span></div></div>${(m => m ? `<p class="fine" style="margin:8px 0 0">Prognose für jetzt: ${m.fcWind} km/h aus ${dirLabel(m.fcDir)}. Gemessen: ${m.wind} km/h aus ${dirLabel(m.dir)}${Math.abs(m.wind - m.fcWind) >= 10 ? `, also ${m.wind > m.fcWind ? 'deutlich mehr' : 'deutlich weniger'} als vorhergesagt` : ''}.</p>` : '')(stationNow(st))}<div class="st-hist" data-code="${esc(st.code)}"><p class="fine" style="margin:0">Verlauf wird geladen …</p></div><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
+    h = `<div class="sheet-top"><div><h3>${esc(st.name)}</h3><p class="fine" style="margin:0">${st.alt ?? '–'} m · ${ageTxt(ageMin(st.time, st.age))} · MeteoSchweiz</p></div></div><div class="kv st-kv"><div><b>${wChip(st.wind, 'mk-wm')} ${arrow(st.dir)}</b><span>Wind km/h aus ${dirLabel(st.dir)}</span></div><div><b>${num(st.gust) ? wChip(st.gust, 'mk-wg') : '–'}</b><span>Böen km/h</span></div><div><b>${num(st.temp) ? st.temp.toFixed(1) + '°' : '–'}</b><span>Temperatur</span></div></div>${(m => m ? `<p class="fine" style="margin:8px 0 0">Prognose für jetzt: ${m.fcWind} km/h aus ${dirLabel(m.fcDir)}. Gemessen: ${m.wind} km/h aus ${dirLabel(m.dir)}${Math.abs(m.wind - m.fcWind) >= 10 ? `, also ${m.wind > m.fcWind ? 'deutlich mehr' : 'deutlich weniger'} als vorhergesagt` : ''}.</p>` : '')(stationNow(st))}<div class="st-hist" data-code="${esc(st.code)}"><p class="fine" style="margin:0">Verlauf wird geladen …</p></div><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   }
   el.innerHTML = h; el.hidden = false;
   if (kind === 'station') stationHist(id);
