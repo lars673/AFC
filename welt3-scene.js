@@ -68,7 +68,7 @@ export class Scene3 {
   setSun(s) { this.sun = { ...s }; this._applySun(); this.invalidate(); }
   _applySun() { if (this.W && this.sun) this.W.setSunDeg(this.sun.elev, this.sun.az); }
   setClouds(c, ms) {
-    this._clouds = this.clouds = c; if (!this.W) return;
+    this._clouds = c; if (!this.W) return;
     if (!c) return this.W.setClouds(null);
     const avg = v => { if (v == null) return null; if (typeof v === 'number') return v; const a = v.v || v; let s = 0, n = 0; for (const x of a) if (Number.isFinite(x)) { s += x; n++; } return n ? s / n : null; };
     let cov = avg(c.cover); if (cov != null && c.cover?.v) cov /= 100;
@@ -305,7 +305,9 @@ export class Scene3 {
     this._raf = 0;
     const now = performance.now(), dt = this._last ? Math.min(100, now - this._last) : 16; this._last = now;
     const busy = await this._frame(dt);
-    if (busy) this.invalidate(); else this._last = 0;
+    // Nur Kabinen oder Wolken bewegen sich: gut 20 Bilder je Sekunde reichen und schonen den Akku
+    if (busy && this._ambient) { clearTimeout(this._amb); this._amb = setTimeout(() => this.invalidate(), 45); }
+    else if (busy) this.invalidate(); else this._last = 0;
   }
   async _frame(dt) {
     const W = this.W; if (!W || this._dead) return false;
@@ -332,10 +334,11 @@ export class Scene3 {
     this._eye = W.cam.position.toArray();
     this._place();
     this.onDraw?.();
+    this._ambient = !busy && !more && W.moving;
     return busy || more || W.moving;
   }
   destroy() {
-    this._dead = true; cancelAnimationFrame(this._raf); this._ro?.disconnect();
+    this._dead = true; cancelAnimationFrame(this._raf); clearTimeout(this._amb); this._ro?.disconnect();
     for (const s of this.streaks.values()) { s.obj.geometry.dispose(); s.obj.material.dispose(); }
     this.W?.destroy(); this.lab.remove();
   }
