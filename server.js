@@ -277,7 +277,7 @@ const ingest = {
 };
 const state = {
   raw: null, windgrid: null, obs: {}, foehnIndex: {}, regional: null, trend: null,
-  stationMeta: {}, stationList: {}, version: 0, model: null, modelAt: 0, payloads: new Map(), quality: null, qualityAt: 0
+  stationMeta: {}, stationList: {}, mapStations: {}, version: 0, model: null, modelAt: 0, payloads: new Map(), quality: null, qualityAt: 0
 };
 
 const nowIso = () => new Date().toISOString();
@@ -312,7 +312,7 @@ function foehnTrend() {
 async function collectObservations() {
   const codes = [...new Set([...Object.keys(state.stationList), ...Object.keys(PRESSURE_STATIONS)])];
   try {
-    const { data, source } = await fetchObservations(codes);
+    const { data, source } = await fetchObservations(codes, Object.keys(state.mapStations || {}));
     // Luftdruck auf Meereshöhe für Föhn- und Bisedruck (nur im Speicher, nach 10 Minuten wieder frisch)
     state.qff = Object.fromEntries(Object.keys(PRESSURE_STATIONS).filter(c => isNum(data[c]?.qff)).map(c => [c, { qff: data[c].qff, time: data[c].time }]));
     const rows = storeObservations(data);
@@ -786,7 +786,7 @@ async function myafcRoute(req, res) {
       return toolSite(det, s);
     }
     if (name === 'lage') return toolRegion(plan, Math.max(0, Math.min(4, Number(input.tag) || 0)));
-    if (name === 'messwerte') return toolStations(stationsPayload());
+    if (name === 'messwerte') return toolStations(stationsPayload(true));
     if (name === 'mein_profil') return toolProfile({ name: me?.name, profile, prefs, logbook: logbookData(uid), nofly: myNofly(uid), plan });
     if (name === 'startplaetze') return toolSites(plan);
     throw new Error('unbekanntes Werkzeug');
@@ -1171,16 +1171,24 @@ function currentModel() {
   return state.model;
 }
 
-function stationsPayload() {
+/** Aktuelle Messwerte je Station. withMap: auch die reinen Kartenstationen (map: true), die das Modell nicht nutzt. */
+function stationsPayload(withMap = false) {
   const out = [];
-  for (const [code, m] of Object.entries(state.stationList)) {
+  const metas = withMap ? [...Object.entries(state.stationList), ...Object.entries(state.mapStations || {}).filter(([c]) => !state.stationList[c])] : Object.entries(state.stationList);
+  for (const [code, m] of metas) {
     const o = state.obs[code];
     if (!o) continue;
     const age = Math.round((Date.now() - Date.parse(o.time)) / 60000);
     if (age > 180) continue;
-    out.push({ code, name: m.name, lat: m.lat, lon: m.lon, alt: m.alt, wind: o.wind, gust: o.gust, dir: o.dir, temp: o.temp, age, time: o.time });
+    out.push({ code, name: m.name, lat: m.lat, lon: m.lon, alt: m.alt, wind: o.wind, gust: o.gust, dir: o.dir, temp: o.temp, age, time: o.time, ...(m.map ? { map: true } : {}) });
   }
   return out;
+}
+/** Verlauf einer Station (letzte Stunden, alle 10 Minuten) für das Kärtchen auf der Karte. */
+function stationHistory(code, hours = 3) {
+  if (!state.stationList[code] && !state.mapStations?.[code]) return null;
+  const since = new Date(Date.now() - hours * 3600000).toISOString();
+  return dbAll('SELECT time, wind, gust, dir FROM observations WHERE code=? AND time>=? ORDER BY time', [code, since]).map(r => ({ t: r.time, w: r.wind, g: r.gust, d: r.dir }));
 }
 
 /** Feiner Bodenwind aus ICON-CH1 (rund 1 km, km/h ganzzahlig) für eine Stunde, sonst null. Die Karte nimmt ihn statt des groben Rasters. */
@@ -1206,7 +1214,7 @@ function planResponse(levelId) {
   const payload = model.planPayload(levelId);
   payload.version = SERVER_VERSION;
   payload.sources = ingest;
-  payload.stations = stationsPayload();
+  payload.stations = stationsPayload(true);
   payload.quality = qualitySummary();
   payload.siteCount = RANKED.length;
   p = packJson(payload);
@@ -2475,6 +2483,12 @@ const server = http.createServer(async (req, res) => {
         return sendPacked(req, res, pk);
       }
       if (req.method === 'GET' && p === '/api/bahnen') return sendPacked(req, res, bahnResponse());
+      if (req.method === 'GET' && p === '/api/station') {
+        const code = String(u.searchParams.get('code') || '').toUpperCase();
+        const h = /^[A-Z0-9]{3}$/.test(code) ? stationHistory(code) : null;
+        if (!h) return sendJson(req, res, 404, { error: 'Station unbekannt' });
+        return sendJson(req, res, 200, { code, hist: h });
+      }
       if (req.method === 'GET' && p === '/api/wind') {
         const level = u.searchParams.get('level') || '10m';
         const t = Date.parse(u.searchParams.get('t') || '') || Date.now();
@@ -3230,8 +3244,9 @@ async function start() {
   console.log(`AFC ${SERVER_VERSION} läuft auf ${HOST}:${PORT}, Daten in ${dataDir}`);
   // Stationsliste und erste Abrufe nach dem Start, damit der Healthcheck sofort besteht
   (async () => {
-    const { list, note } = await loadStationList();
+    const { list, map, note } = await loadStationList();
     state.stationList = list;
+    state.mapStations = map || {};
     ingest.stations = { ok: true, at: nowIso(), error: null, note };
     await tick('obs', collectObservations);
     invalidate();

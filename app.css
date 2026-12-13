@@ -259,12 +259,6 @@ table.brief { border-collapse: separate; border-spacing: 0; width: 100%; min-wid
 .mk.s-check { color: var(--on-check); } .mk.s-wait { color: var(--on-wait); } .mk.s-none { background: #7d887f; color: #fff; }
 .mk.blocked { background: #6b6b6b; color: #fff; text-decoration: line-through; }
 .mk-l { width: 14px; height: 14px; border-radius: 3px; background: #4a5a8c; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); transform: rotate(45deg); }
-.mk-s { display: inline-flex; align-items: center; gap: 1px; padding: 2px 6px 2px 3px; background: #fff; border: 2px solid #14202a; border-radius: 99px; box-shadow: 0 1px 4px rgba(0,0,0,.45); font: 700 13px/1 var(--f-num); color: #14202a; white-space: nowrap; transform: translate(-50%, -50%); position: absolute; left: 50%; top: 50%; }
-.mk-s svg { width: 20px; height: 20px; color: #14202a; }
-.mk-s.g-ok { border-color: #14202a; }
-.mk-s.g-mid { border-color: #c06a0c; } .mk-s.g-mid svg { color: #c06a0c; }
-.mk-s.g-hi { border-color: #bf2f2f; background: #fff1f0; } .mk-s.g-hi svg, .mk-s.g-hi span { color: #9c1d1d; }
-.mk-s.old { opacity: .55; border-style: dashed; }
 .mk-me { width: 16px; height: 16px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(26,115,232,.4); }
 .leaflet-container { font-family: var(--f-body); }
 
@@ -1500,8 +1494,6 @@ header.top.scrolled { box-shadow: 0 6px 22px rgba(0,0,0,.26); }
 .now-btn[aria-pressed="true"]::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: currentColor; animation: live-pulse 2.2s ease-out infinite; }
 .wind-now-t { margin: 0; flex-basis: 100%; max-width: 30ch; }
 .wind-bar.folded .wind-now { display: none; }
-.mk-s.meas { box-shadow: 0 0 0 3px rgba(18,138,69,.55), 0 1px 4px rgba(0,0,0,.45); }
-.mk-s.meas.off { box-shadow: 0 0 0 3px rgba(220,132,38,.9), 0 1px 4px rgba(0,0,0,.45); }
 
 /* Testphase nach Flügen */
 .test-prog { display: grid; gap: 8px; padding: 12px 14px; }
@@ -2157,7 +2149,7 @@ html.pilotv .tabs button span { font-weight: 550; font-stretch: 92%; }
 @media (prefers-reduced-motion: reduce) { html.pilotv .home-sheet.anim, html.pilotv body[data-tab="decide"] .map-tools, html.pilotv body[data-tab="decide"] .wind-bar, html.pilotv body[data-tab="decide"] .leaflet-bottom { transition: none; } html.pilotv .layer-panel, html.pilotv #mapSheet { animation: none !important; } }
 
 /* Schmale Ziffern: jede Regel mit --f-num bekommt die schmale Breite der Hausschrift (die font-Kurzform setzt sie sonst zurück) */
-html.pilotv .brand h1, html.pilotv .av, html.pilotv .day-s, html.pilotv .rc, html.pilotv .hl-bt b, html.pilotv .headline h2, html.pilotv .sec-h, html.pilotv .pill, html.pilotv .mini-pill, html.pilotv .panel h3, html.pilotv .brief thead th, html.pilotv .bc.v, html.pilotv .kv b, html.pilotv .mk, html.pilotv .mk-s, html.pilotv .dlg-h h2, html.pilotv .ring b, html.pilotv .why-h, html.pilotv .ia-num, html.pilotv .lb-date, html.pilotv .lb-dur, html.pilotv .chk-h b, html.pilotv .stc-w b, html.pilotv .prof-h, html.pilotv .land-c b, html.pilotv .wk thead th, html.pilotv .cmp thead th, html.pilotv .wk-sec th, html.pilotv .wk-c b, html.pilotv .cmp .linkish, html.pilotv .cmp tbody th, html.pilotv .cmp-best td, html.pilotv .duel-name, html.pilotv .duel-ring b, html.pilotv .duel-dec, html.pilotv .duel-f b, html.pilotv .duel-ctl b, html.pilotv .st-v, html.pilotv .st-m, html.pilotv .st-h, html.pilotv .mk-n, html.pilotv .grp-h b, html.pilotv .radar-chip, html.pilotv .gate-brand b, html.pilotv .gate h1, html.pilotv .pcard-t h2, html.pilotv .pcard-stats b, html.pilotv .prof-form legend, html.pilotv .adm-h, html.pilotv .v3d-top h2, html.pilotv .v3d-pin, html.pilotv .v3d-m.tag, html.pilotv .v3d-pil b, html.pilotv .v3d-stats b, html.pilotv .v3d-time b, html.pilotv .film-3d, html.pilotv .fold-t, html.pilotv .tc-main .arow-name, html.pilotv .tc-ring b, html.pilotv .lc-read b, html.pilotv .op-word, html.pilotv .empty-scene h3, html.pilotv .kv-mini b, html.pilotv .lv b, html.pilotv .lv-spot b, html.pilotv .gw-t b, html.pilotv .intro3d-t b, html.pilotv .ich-ax, html.pilotv .mk-ich, html.pilotv .ens-big b, html.pilotv .ens-h, html.pilotv .ln-t, html.pilotv .ln-var, html.pilotv .sch h4, html.pilotv .sch-h4, html.pilotv .sch-dlg section h3, html.pilotv .sch-verdict > b, html.pilotv .sch-facts b, html.pilotv .sch-score, html.pilotv .sch-sq b, html.pilotv .grp-kind-btn b { font-stretch: 80%; font-variant-numeric: tabular-nums; }
+html.pilotv .brand h1, html.pilotv .av, html.pilotv .day-s, html.pilotv .rc, html.pilotv .hl-bt b, html.pilotv .headline h2, html.pilotv .sec-h, html.pilotv .pill, html.pilotv .mini-pill, html.pilotv .panel h3, html.pilotv .brief thead th, html.pilotv .bc.v, html.pilotv .kv b, html.pilotv .mk, html.pilotv .mk-w, html.pilotv .dlg-h h2, html.pilotv .ring b, html.pilotv .why-h, html.pilotv .ia-num, html.pilotv .lb-date, html.pilotv .lb-dur, html.pilotv .chk-h b, html.pilotv .stc-w b, html.pilotv .prof-h, html.pilotv .land-c b, html.pilotv .wk thead th, html.pilotv .cmp thead th, html.pilotv .wk-sec th, html.pilotv .wk-c b, html.pilotv .cmp .linkish, html.pilotv .cmp tbody th, html.pilotv .cmp-best td, html.pilotv .duel-name, html.pilotv .duel-ring b, html.pilotv .duel-dec, html.pilotv .duel-f b, html.pilotv .duel-ctl b, html.pilotv .st-v, html.pilotv .st-m, html.pilotv .st-h, html.pilotv .mk-n, html.pilotv .grp-h b, html.pilotv .radar-chip, html.pilotv .gate-brand b, html.pilotv .gate h1, html.pilotv .pcard-t h2, html.pilotv .pcard-stats b, html.pilotv .prof-form legend, html.pilotv .adm-h, html.pilotv .v3d-top h2, html.pilotv .v3d-pin, html.pilotv .v3d-m.tag, html.pilotv .v3d-pil b, html.pilotv .v3d-stats b, html.pilotv .v3d-time b, html.pilotv .film-3d, html.pilotv .fold-t, html.pilotv .tc-main .arow-name, html.pilotv .tc-ring b, html.pilotv .lc-read b, html.pilotv .op-word, html.pilotv .empty-scene h3, html.pilotv .kv-mini b, html.pilotv .lv b, html.pilotv .lv-spot b, html.pilotv .gw-t b, html.pilotv .intro3d-t b, html.pilotv .ich-ax, html.pilotv .mk-ich, html.pilotv .ens-big b, html.pilotv .ens-h, html.pilotv .ln-t, html.pilotv .ln-var, html.pilotv .sch h4, html.pilotv .sch-h4, html.pilotv .sch-dlg section h3, html.pilotv .sch-verdict > b, html.pilotv .sch-facts b, html.pilotv .sch-score, html.pilotv .sch-sq b, html.pilotv .grp-kind-btn b { font-stretch: 80%; font-variant-numeric: tabular-nums; }
 /* Reiterleiste liegt auf der Startseite über dem Blatt */
 html.pilotv body[data-tab="decide"] .tabs { z-index: 660; }
 /* Tage: Name klein oben, Score darunter, damit fünf Tage auf jedes Handy passen */
@@ -2177,8 +2169,6 @@ html.pilotv .hp .live-all { font-size: 13.5px; white-space: nowrap; overflow: hi
 :root.pilotv:not([data-theme="sun"]) .mk.blocked { background: #eef1f4 !important; color: #6b7680 !important; }
 :root.pilotv:not([data-theme="sun"]) .mk .mk-ring { display: none; }
 html.pilotv .mk-n { top: -8px; right: -10px; background: #fff; color: #0f2233; border: 0; box-shadow: 0 1px 4px rgba(16,34,60,.3); font-size: 11px; }
-:root.pilotv:not([data-theme="sun"]) .mk-s { border: 0; background: rgba(255,255,255,.9); color: #33475a; box-shadow: 0 1px 5px rgba(16,34,60,.25); font-weight: 600; }
-:root.pilotv:not([data-theme="sun"]) .mk-s svg { color: #33475a; }
 :root.pilotv:not([data-theme="sun"]) .mk-l { background: #5a6b9a; border-width: 1.5px; box-shadow: 0 1px 3px rgba(16,34,60,.35); }
 html.pilotv body[data-tab="decide"] .mapbox { isolation: auto; }
 /* Zeitleiste bleibt schlank: Legende in einer Zeile, Erklärsätze stehen beim Antippen der Karte */
@@ -2218,3 +2208,42 @@ html:not(.pilotv) .home-top, html:not(.pilotv) .home-sheet, html:not(.pilotv) .c
 html.pilotv .c-only, html.pilotv .tabs [data-tab="map"], html.pilotv .bar-fold { display: none !important; }
 /* Anzahl-Marke auf der Karte war schwarz auf schwarz (Look «Himmel»): in beiden Ansichten hell */
 .mk-n { background: #fff; color: #0f2233; border-color: #fff; box-shadow: 0 1px 4px rgba(16,34,60,.3); }
+
+/* ---- Messstationen wie bei Burnair (12.36): Scheibe = Mittelwind mit Pfeil, daneben Mittelwind und Böen je in ihrer Farbe */
+.mk-w { position: absolute; left: 0; top: 0; display: flex; align-items: center; height: 24px; white-space: nowrap; font: 700 12.5px/1 var(--f-num); animation: mkw-in var(--t2, 280ms) var(--ease, ease-out) both; }
+@keyframes mkw-in { from { opacity: 0; transform: scale(.7); } }
+.mk-wd { position: relative; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--c); color: #fff; box-shadow: 0 0 0 2px #fff, 0 1px 5px rgba(10,25,45,.4); }
+.mk-w.dk .mk-wd { color: #14202a; }
+.mk-wd .wa { display: grid; place-items: center; }
+.mk-wd .arr { width: 17px; height: 17px; display: block; }
+.mk-wd .arr path { stroke-width: 3; }
+.mk-calm { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.mk-wn { display: flex; margin-left: -6px; padding-left: 8px; height: 20px; align-items: stretch; border-radius: 0 7px 7px 0; overflow: hidden; background: #fff; box-shadow: 0 1px 4px rgba(10,25,45,.35); }
+.mk-wm, .mk-wg { display: grid; place-items: center; min-width: 20px; padding: 0 4px; background: var(--c); color: #fff; font-variant-numeric: tabular-nums; }
+.mk-wg { font-weight: 600; opacity: .95; }
+.mk-wm.dk, .mk-wg.dk { color: #14202a; }
+.mk-wm + .mk-wg { border-left: 1.5px solid #fff; }
+.mk-w.cp .mk-wd { width: 18px; height: 18px; box-shadow: 0 0 0 1.5px #fff, 0 1px 4px rgba(10,25,45,.35); transform: translate(3px, 3px); }
+.mk-w.cp .arr { width: 13px; height: 13px; }
+.mk-w.old { opacity: .5; }
+.mk-w.old .mk-wd { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px rgba(20,32,42,.35); }
+.mk-w.meas .mk-wd { box-shadow: 0 0 0 2px #fff, 0 0 0 4.5px rgba(18,138,69,.6), 0 1px 5px rgba(10,25,45,.4); }
+.mk-w.meas.off .mk-wd { box-shadow: 0 0 0 2px #fff, 0 0 0 4.5px rgba(220,132,38,.9), 0 1px 5px rgba(10,25,45,.4); }
+/* im Kärtchen die Werte gleich gefärbt wie auf der Karte */
+.st-kv .mk-wm, .st-kv .mk-wg { display: inline-grid; min-width: 1.9em; padding: 2px 6px; border-radius: 7px; font-size: inherit; }
+.st-hist { margin-top: 10px; color: var(--ink2, #46586a); }
+.st-hist-h { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 2px; font-size: 13px; }
+.st-hist-h span { color: var(--muted, #6b7b8b); }
+.st-hist-svg { display: block; width: 100%; height: auto; overflow: visible; font: 600 10px/1 var(--f-num); }
+.st-hist-svg text { fill: var(--muted, #6b7b8b); }
+.st-hist-svg .sh-v { fill: currentColor; font-weight: 700; font-size: 11px; }
+.st-hist-svg .sh-grid { stroke: currentColor; stroke-opacity: .12; }
+.sh-key { margin: 2px 0 0; display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
+.sh-key > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.sh-k { display: inline-block; width: 16px; height: 8px; border-radius: 2px; background: linear-gradient(90deg, #2a7fd4, #2fa84f, #d9b300, #ef8a1f); opacity: .6; }
+.sh-k.g { height: 0; border-top: 2px dashed #6b7b8b; background: none; opacity: 1; }
+.st-legend { display: flex; gap: 0; margin: 2px 0 6px 26px; font: 600 10.5px/1 var(--f-num); }
+.st-legend i { flex: 1; padding: 3px 0; text-align: center; color: #fff; font-style: normal; }
+.st-legend i:first-child { border-radius: 5px 0 0 5px; } .st-legend i:last-child { border-radius: 0 5px 5px 0; }
+.st-legend i.dk { color: #14202a; }
+@media (prefers-reduced-motion: reduce) { .mk-w { animation: none; } }

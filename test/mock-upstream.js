@@ -189,7 +189,7 @@ export function startMock(scenario = 'good', port = 0) {
       const wind = state.scenario === 'foehn' ? 38 : 12, dir = state.scenario === 'foehn' ? 185 : 200;
       const d = new Date(); d.setUTCMinutes(Math.floor(d.getUTCMinutes() / 10) * 10, 0, 0);
       const ts = d.toISOString().replace(/[-:T]/g, '').slice(0, 12);
-      const rows = ['GRH', 'THU', 'INT', 'ABO', 'MER', 'GTT', 'KAS', 'BER', 'GUE', 'SCM'].map(c => `${c};${ts};${wind};${wind * 1.4};${dir};14.0;60;900;6;300;0`);
+      const rows = ['GRH', 'THU', 'INT', 'ABO', 'MER', 'GTT', 'KAS', 'BER', 'GUE', 'SCM', 'PIX'].map(c => `${c};${ts};${wind};${wind * 1.4};${dir};14.0;60;900;6;300;0`);
       res.writeHead(200, { 'Content-Type': 'text/csv' });
       return res.end(['station_abbr;reference_timestamp;fu3010z0;fu3010z1;dkl010z0;tre200s0;ure200s0;prestas0;tde200s0;gre000z0;rre150z0', ...rows].join('\n'));
     }
@@ -209,7 +209,7 @@ export function startMock(scenario = 'good', port = 0) {
     if (u.pathname.includes('foehn')) return json({ features: [{ id: 'ABO', properties: { value: state.scenario === 'foehn' ? 2 : 0 } }] });
     if (u.pathname.endsWith('meta_stations.csv')) {
       res.writeHead(200, { 'Content-Type': 'text/csv' });
-      return res.end('station_abbr;station_name;station_coordinates_wgs84_lat;station_coordinates_wgs84_lon;station_height_masl\nSCM;Schmitten Test;46.62;7.75;1500\nZZZ;Weit weg;40;5;100\n');
+      return res.end('station_abbr;station_name;station_coordinates_wgs84_lat;station_coordinates_wgs84_lon;station_height_masl\nSCM;Schmitten Test;46.62;7.75;1500\nPIX;Pilatus Test;47.02;8.3;2105\nZZZ;Weit weg;40;5;100\n');
     }
     res.writeHead(404); res.end('nope');
   });
