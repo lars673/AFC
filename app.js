@@ -269,7 +269,7 @@ function lively(dir = 0, prev = null, first = false) {
   const all = ['live', 'live-l', 'live-r', 'live-first'];
   $$('.view.live').forEach(x => x.classList.remove(...all)); bar.classList.remove('live', 'live-day');
   void v.offsetWidth;                                 // Neustart der Animation erzwingen
-  v.classList.add('live', ...(dir ? [dir > 0 ? 'live-r' : 'live-l'] : []), ...(first ? ['live-first'] : []));
+  if (S.tab !== 'map') v.classList.add('live', ...(dir ? [dir > 0 ? 'live-r' : 'live-l'] : []), ...(first ? ['live-first'] : []));
   if (first) bar.classList.add('live'); else if (dir) bar.classList.add('live-day');
   morphNums(v, prev, 520, first);
   if (first) morphNums(bar, null, 520, true);
@@ -311,16 +311,18 @@ function render() {
   applyTheme();
   renderStamp();
   renderBanner();
-  if (S.tab === 'map') S.tab = 'decide';                // alter Reiter «Karte»: die Karte ist jetzt die Startseite
+  layoutApply();
+  if (RUHIG() && S.tab === 'map') S.tab = 'decide';     // Pilotenansicht: die Karte ist die Startseite, ohne eigenen Reiter
   document.body.dataset.tab = S.tab;
-  document.body.classList.toggle('col-off', !!store.get('colOff', false));
-  $('#daybar').hidden = !S.plan || !onMap();
+  document.body.classList.toggle('col-off', RUHIG() && !!store.get('colOff', false));
+  $('#daybar').hidden = !S.plan || (RUHIG() ? !onMap() : !['decide', 'map'].includes(S.tab));
   if (S.plan) renderDaybar();
   for (const t of ['decide', 'learn', 'day', 'book', 'group', 'profile']) $('#v-' + t).hidden = S.tab !== t;
-  $('#v-map').hidden = !onMap(); $('#homeTop').hidden = $('#homeSheet').hidden = !onMap();
+  $('#v-map').hidden = !onMap(); $('#homeTop').hidden = $('#homeSheet').hidden = !(RUHIG() && onMap());
   $$('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   tabMark();
-  if (S.tab === 'decide') { renderDecide(); renderMap(); requestAnimationFrame(() => { if (SHEET.i > 0) topCompact(true); sheetApply(); }); }
+  if (S.tab === 'decide') { renderDecide(); if (RUHIG()) { renderMap(); requestAnimationFrame(() => { if (SHEET.i > 0) topCompact(true); sheetApply(); }); } }
+  else if (S.tab === 'map') renderMap();
   else if (S.tab === 'learn') window.AFCLearnUI?.render($('#v-learn'));
   else if (S.tab === 'day') renderDay();
   else if (S.tab === 'profile') renderProfile();
@@ -675,12 +677,13 @@ function renderDecide() {
   const shown = S.allAreas || near || areas.length <= 8 ? areas : areas.slice(0, Math.max(6, okN));
   // Die drei besten Gebiete (ab 55) gross mit Ring und Tageskurve, der Rest als ruhige Liste darunter
   const tops = near ? [] : shown.filter(a => (a.days[S.day]?.best.score ?? -1) >= 55).slice(0, 3), rest = shown.filter(a => !tops.includes(a));
-  $('#homePanel').innerHTML = homePanelHtml(h, p.days[S.day]?.conf, p.days[S.day]?.sky);
+  if (RUHIG()) $('#homePanel').innerHTML = homePanelHtml(h, p.days[S.day]?.conf, p.days[S.day]?.sky);
   { const t = h.site && siteById(h.site); $('#colShowT').textContent = t ? `${nm(t)} ${h.score}` : 'Übersicht'; }
   $('#sheetPeek').textContent = `Gebiete ${isToday() ? 'heute' : dayName(S.day) === 'Morgen' ? 'morgen' : 'am ' + dayName(S.day)}: ${okN} ${okN === 1 ? 'kommt' : 'kommen'} in Frage`;
   el.innerHTML = `
     ${watchLineHtml()}
     ${surveyCard()}
+    ${RUHIG() ? '' : headlineHtml(h, p.days[S.day]?.conf, p.days[S.day]?.sky)}
     ${myAskHtml()}
     ${feedbackHtml() || flownAskHtml()}
     ${gearAlertHtml(gearAlerts().filter(x => x.level === 'due'))}
@@ -699,7 +702,23 @@ function renderDecide() {
 }
 /* ---- «Ruhig» (Dezember 2026): die Karte ist die Startseite. Oben schwebt ein Glas-Panel mit Score und Wetter,
    unten liegt die Liste als Blatt mit drei Stufen (klein, halb, ganz). Auf breiten Bildschirmen steht beides links als Spalte. */
-const onMap = () => S.tab === 'decide';
+const RUHIG = () => store.get('layout') === 'pilot';
+const onMap = () => (RUHIG() ? S.tab === 'decide' : S.tab === 'map');
+/**
+ * Ansicht umsetzen (Profil › Darstellung): «Listenansicht» wie bisher, «Pilotenansicht» mit der Karte als Startseite.
+ * Die Tagesleiste, die Liste und die Wind-Reihen wandern dafür an ihren Platz; alles andere steuert html.ruhig im CSS.
+ */
+let LAYOUT_ON = null;
+function layoutApply() {
+  const on = RUHIG(); if (on === LAYOUT_ON) return; LAYOUT_ON = on;
+  document.documentElement.classList.toggle('pilotv', on);   // nicht «ruhig»: das ist schon der ruhige Bewegungsmodus
+  const main = $('#main'), vmap = $('#v-map');
+  if (on) { $('#homeTop').insertBefore($('#daybar'), $('#homePanel')); $('#homeSheet').appendChild($('#v-decide')); $('.lp-wind').append(...$$('#barBody > .wind-row')); }
+  else { main.insertBefore($('#daybar'), vmap); main.insertBefore($('#v-decide'), vmap); $('#barBody').append(...$$('.lp-wind > .wind-row')); $('#homeTop').classList.remove('compact'); }
+  const lbl = $('.tabs [data-tab="decide"] span'); if (lbl) lbl.textContent = on ? 'Heute' : 'Entscheid';
+  const t = $$('#v-map .tseg')[0]?.closest('.wind-row')?.querySelector('.wind-t'); if (t) t.textContent = on ? 'Aufwind' : 'Ebenen';
+  if (M.map) setTimeout(() => M.map.invalidateSize(), 60);
+}
 /** Wetter im besten Fenster in einer Zeile: Himmel, Wind auf 2000 m, Basis, Thermik bis. Nur Anzeige. */
 function panelWx(h, sky) {
   const s = h.site ? siteById(h.site) : null, peak = s?.days[S.day]?.best?.peak ?? 13;
@@ -800,7 +819,7 @@ const haptic = (() => {
   const pat = { tap: 6, select: 10, snap: 12, ok: [10, 60, 14], warn: [24, 50, 24] };
   let last = 0;
   return (kind = 'tap') => {
-    if (store.get('haptic', true) === false) return;
+    if (store.get('haptic', RUHIG()) === false) return;
     const now = performance.now(); if (now - last < 45) return; last = now;
     try {
       if (ios) { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; i.setAttribute('switch', ''); l.ariaHidden = 'true'; l.style.display = 'none'; l.appendChild(i); document.head.appendChild(l); l.click(); l.remove(); }
@@ -1501,11 +1520,13 @@ function renderProfile() {
     ${ME.user ? `<div class="panel"><h3>iPhone-Widget</h3><div id="wgPanel">${widgetHtml()}</div></div>` : ''}
     <div class="panel"><h3>AFC und Updates</h3><div id="statusPanel">${statusHtml()}</div></div>
     <div class="panel"><h3>Darstellung</h3>
+      <div class="seg" role="group" aria-label="Ansicht">${[['list', 'Listenansicht'], ['pilot', 'Pilotenansicht']].map(([k, n]) => `<button type="button" data-act="layoutset" data-v="${k}" aria-pressed="${(k === 'pilot') === RUHIG()}">${n}</button>`).join('')}</div>
+      <p class="fine" style="margin-bottom:10px">«Listenansicht»: Gebiete als Liste, Karte im eigenen Reiter. «Pilotenansicht»: die Karte ist die Startseite, Score und Wetter schweben oben, die Liste lässt sich hochziehen. Mit eigener Schrift und ruhigeren Farben.</p>
       <div class="seg" role="group" aria-label="Darstellung">${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel'], ['sun', 'Sonne']].map(([k, n]) => `<button type="button" data-act="theme" data-v="${k}" aria-pressed="${S.theme === k}">${n}</button>`).join('')}</div>
       <p class="fine">«Sonne»: grössere Schrift und starker Kontrast, gut lesbar draussen am Startplatz. Schnell ein- und ausschalten mit dem Sonnen-Knopf oben.</p>
       <div class="seg" role="group" aria-label="Bewegung" style="margin-top:10px">${[['full', 'Volle Bewegung'], ['calm', 'Ruhig']].map(([k, n]) => `<button type="button" data-act="motion" data-v="${k}" aria-pressed="${(k === 'calm') === MO.calm}">${n}</button>`).join('')}</div>
       <p class="fine">«Ruhig»: weniger leuchtende Teilchen in 3D, kein Schein, langsamer und ohne Anflug ins Tal beim Öffnen. Die Daten bleiben gleich.</p>
-      <div class="seg" role="group" aria-label="Haptik" style="margin-top:10px">${[['on', 'Haptik an'], ['off', 'Haptik aus']].map(([k, n]) => `<button type="button" data-act="hapticset" data-v="${k}" aria-pressed="${(k === 'on') === (store.get('haptic', true) !== false)}">${n}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Haptik" style="margin-top:10px">${[['on', 'Haptik an'], ['off', 'Haptik aus']].map(([k, n]) => `<button type="button" data-act="hapticset" data-v="${k}" aria-pressed="${(k === 'on') === (store.get('haptic', RUHIG()) !== false)}">${n}</button>`).join('')}</div>
       <p class="fine">Ein feines Tippen beim Antippen, beim Ziehen der Liste und am Zeitregler. Auf dem iPhone ab iOS 18, auf Android überall.</p>
       <div class="seg" role="group" aria-label="3D-Look" style="margin-top:10px">${[['glow', 'Hell mit Leuchten'], ['dark', 'Nacht-Look'], ['day', 'Ohne Leuchten']].map(([k, n]) => `<button type="button" data-act="glowset" data-v="${k}" aria-pressed="${k === (!MO.glow ? 'day' : MO.dark ? 'dark' : 'glow')}">${n}</button>`).join('')}</div>
       <p class="fine">Look: «Hell mit Leuchten» lässt die Karte fast wie am Tag, Wind und Thermik leuchten trotzdem. «Nacht-Look» dunkelt alles stark ab. «Ohne Leuchten» zeigt die Karte in normalen Farben.</p>
@@ -2918,7 +2939,7 @@ const WEBCAMS = {
    Geholt wird alle 30 s und nur, solange die App sichtbar ist und der Entscheid, die Karte oder ein Startplatz offen ist. */
 const LIVE = { data: null, timer: null, layer: null, mk: new Map(), attr: false };
 const liveOn = () => store.get('ov', {}).live !== false;
-const liveWanted = () => !document.hidden && liveOn() && (S.tab === 'decide' || !!$('#siteDlg')?.open);
+const liveWanted = () => !document.hidden && liveOn() && (S.tab === 'map' || S.tab === 'decide' || !!$('#siteDlg')?.open);
 async function liveLoad() {
   clearTimeout(LIVE.timer);
   if (!liveWanted()) { liveDraw(); return; }
@@ -3783,7 +3804,7 @@ function initMap() {
   if (typeof L === 'undefined') { mapMsg('Die Kartenbibliothek konnte nicht geladen werden. Prüfe die Verbindung und tippe auf «Aktualisieren».'); return false; }
   mapMsg('');
   M.map = L.map('map', { zoomControl: true, attributionControl: true }).setView([46.62, 7.85], 10);
-  if (wide()) M.map.panBy([-210, 0], { animate: false });   // links liegt die Spalte mit Panel und Liste
+  if (RUHIG() && wide()) M.map.panBy([-210, 0], { animate: false });   // links liegt die Spalte mit Panel und Liste
   M.group = L.layerGroup().addTo(M.map);
   M.sites = L.layerGroup().addTo(M.map);
   M.map.on('zoomend', () => { if (S.plan) drawSites(); });
@@ -4093,6 +4114,11 @@ function syncWindBar() {
   fb.title = FILM.playing ? 'Anhalten' : 'Tagesfilm abspielen';
   // Zusammengeklappt: nur Zusammenfassung und Uhrzeit, damit die Karte auf dem Handy frei bleibt
   $('#windBar').classList.toggle('multi', T.modes.size > 1);
+  if (!RUHIG()) {
+    const folded = store.get('barFold', innerWidth < 600);
+    $('#windBar').classList.toggle('folded', folded);
+    $('#windBar .bar-fold').setAttribute('aria-expanded', String(!folded));
+  }
   $('#windBar').classList.toggle('any', W.level !== 'off' || T.modes.size > 0 || FILM.playing);
   const parts = [W.level === 'off' ? null : (nw ? 'Wind jetzt ' : 'Wind ') + ({ '10m': 'Boden', 800: '2000 m', 700: '3000 m' })[W.level], T_MODES.filter(m => T.modes.has(m)).map(m => T_NAMES[m]).join(', ')].filter(Boolean);
   $('#barSum').textContent = parts.length ? parts.join(' · ') : 'Wind und Aufwind: aus';
@@ -4932,13 +4958,13 @@ function useInit() {
 /** Jeder Reiter merkt sich für zehn Minuten, wo man war: zurück im Flugbuch steht man wieder bei demselben Flug statt ganz oben. */
 const TABY = new Map();
 function setTab(t) {
-  if (t === 'map') { t = 'decide'; sheetSnap(0); }      // «Karte zeigen»: Startseite mit kleinem Blatt
+  if (t === 'map' && RUHIG()) { t = 'decide'; sheetSnap(0); }      // «Karte zeigen»: Startseite mit kleinem Blatt
   const was = S.tab;
   if (was !== t) TABY.set(was, { y: window.scrollY, at: Date.now() });
   S.tab = t; store.set('tab', t); useTab(t);
   render();
   if (was !== t) lively();
-  if (t === 'decide') setTimeout(() => M.map?.invalidateSize(), 120);
+  if (t === (RUHIG() ? 'decide' : 'map')) setTimeout(() => M.map?.invalidateSize(), 120);
   liveLoad();
   if (t === 'profile') loadStatus();
   if (t === 'group') groupLoad().catch(() => {});
@@ -5056,6 +5082,7 @@ document.addEventListener('click', async e => {
     case 'hour': S.hour = Number(b.dataset.h); if (S.detailData) renderSite(); break;
     case 'level': if (S.level !== b.dataset.v) { S.level = b.dataset.v; store.set('level', S.level); store.set('levelManual', true); S.detail.clear(); render(); loadPlan(); } break;
     case 'theme': S.theme = b.dataset.v; store.set('theme', S.theme); render(); break;
+    case 'layoutset': store.set('layout', b.dataset.v); haptic('ok'); render(); break;
     case 'hapticset': store.set('haptic', b.dataset.v === 'on'); if (b.dataset.v === 'on') haptic('ok'); render(); break;
     case 'persset': {
       const on = b.dataset.v === '1';
@@ -5147,6 +5174,7 @@ document.addEventListener('click', async e => {
     case 'grplike': try { groupSet(await jsonPost(`/api/community/${id}/like${G.date ? '?date=' + G.date : ''}`)); } catch (err) { toast(errTxt(err)); } break;
     case 'grpdel': if (await ask({ title: 'Beitrag löschen?', text: 'Antworten darauf werden auch gelöscht.', ok: 'Löschen', danger: true })) { try { groupSet(await jsonPost(`/api/community/${id}${G.date ? '?date=' + G.date : ''}`, undefined, 'DELETE')); } catch (err) { toast(errTxt(err)); } } break;
     case 'grpshare': try { await jsonPost('/api/me', { prefs: { shareName: b.checked } }, 'PUT'); await groupLoad(); toast(b.checked ? 'Dein Name erscheint bei deinen Flügen' : 'Deine Flüge zählen ohne Namen'); } catch (err) { toast(errTxt(err)); } break;
+    case 'barfold': store.set('barFold', !$('#windBar').classList.contains('folded')); syncWindBar(); break;
     case 'sheetsnap': sheetSnap(SHEET.i >= 2 ? 0 : SHEET.i + 1); break;
     case 'colfold': { const off = !document.body.classList.contains('col-off'); document.body.classList.toggle('col-off', off); store.set('colOff', off); break; }
     case 'topopen': if (SHEET.i > 0) sheetSnap(0); topCompact(false); break;
@@ -8397,7 +8425,7 @@ async function introFlight() {
 (async function init() {
   opener();
   const t = store.get('tab');
-  if (['decide', 'map', 'learn', 'day', 'book', 'group', 'profile'].includes(t)) { S.tab = t === 'map' ? 'decide' : t; if (t === 'map') sheetSnap(0, true); }   // «lage» gibt es nicht mehr: dann Entscheid
+  if (['decide', 'map', 'learn', 'day', 'book', 'group', 'profile'].includes(t)) { S.tab = t === 'map' && RUHIG() ? 'decide' : t; if (t === 'map' && RUHIG()) sheetSnap(0, true); }   // «lage» gibt es nicht mehr: dann Entscheid
   applyTheme();
   renderMe();
   // Konten: zuerst klären, wer da ist (ohne Empfang mit dem gespeicherten Stand weiter)
