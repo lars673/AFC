@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '12.29.2';
+const APP_VER = '12.30';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -1376,6 +1376,7 @@ function renderProfile() {
       ${favs.length ? favs.map(s => `<div class="srow" style="padding-left:0;padding-right:0"><button type="button" class="srow-main" data-act="site" data-id="${esc(s.id)}"><span class="srow-name">${esc(s.name)}</span><span class="srow-sub">${s.alt} m · ${esc(aspectText(s))}</span></button>${starBtn(s.id)}</div>`).join('') : '<p class="fine" style="margin:0">Noch keine Favoriten. Tippe in der Startplatz-Ansicht auf den Stern.</p>'}</div>
     <h2 class="prof-h">App</h2>
     <div class="panel"><h3>Benachrichtigungen</h3><div id="pushPanel">${pushHtml()}</div></div>
+    ${ME.user ? `<div class="panel"><h3>iPhone-Widget</h3><div id="wgPanel">${widgetHtml()}</div></div>` : ''}
     <div class="panel"><h3>AFC und Updates</h3><div id="statusPanel">${statusHtml()}</div></div>
     <div class="panel"><h3>Darstellung</h3>
       <div class="seg" role="group" aria-label="Darstellung">${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel'], ['sun', 'Sonne']].map(([k, n]) => `<button type="button" data-act="theme" data-v="${k}" aria-pressed="${S.theme === k}">${n}</button>`).join('')}</div>
@@ -1398,8 +1399,44 @@ function renderProfile() {
     </details>
     <p class="fine">AFC ${esc(S.plan?.version || APP_VER)} · ${S.plan?.siteCount ?? ''} Startplätze (DHV-Geländedatenbank) · Prognose: MeteoSchweiz, DWD, ECMWF über Open-Meteo · Messwerte: MeteoSchweiz · Karte: swisstopo. Keine Gewähr. Der Startentscheid liegt immer bei der Pilotin oder beim Piloten. <a href="/genau" target="_blank" rel="noopener">So genau war AFC</a> · <a href="/quellen" target="_blank" rel="noopener">Alle Datenquellen</a></p>`;
   el.querySelector('.prof-tech')?.addEventListener('toggle', e => { S.techOpen = e.target.open; });
+  if (ME.user && !WG.data && !WG.req) WG.req = jsonPost('/api/me/widget', undefined, 'GET').then(j => { WG.data = j; const x = $('#wgPanel'); if (x) x.innerHTML = widgetHtml(); }).catch(() => {}).finally(() => { WG.req = null; });
   if (ME.user && (!PERS.data || PERS.level !== S.level) && !PERS.req) persLoad().then(() => { const x = $('#persPanel'); if (x) x.innerHTML = persHtml(); }).catch(() => {});
   if (isAdminMe() && !ADM.data && !ADM.req) ADM.req = adminLoad().then(() => { if (S.tab === 'profile') renderProfile(); }).catch(() => {}).finally(() => { ADM.req = null; });
+}
+
+/* ---- iPhone-Widget (lib/widget.js): bis zur App im App Store über die Gratis-App Scriptable */
+const WG = { data: null, req: null, script: null };
+const SCRIPTABLE_URL = 'https://apps.apple.com/app/scriptable/id1405459188';
+function widgetHtml() {
+  const d = WG.data;
+  const intro = '<p class="fine" style="margin-top:0">Bester Startplatz mit Score direkt auf dem Homescreen und dem Sperrbildschirm, ohne AFC zu öffnen. Tagsüber für heute, ab 17 Uhr für morgen, mit deinen Favoriten und deiner Stufe. Bis AFC im App Store ist, zeigt die Gratis-App Scriptable das Widget an.</p>';
+  if (WG.script) return intro + `<ol class="wg-steps">
+      <li><a href="${SCRIPTABLE_URL}" target="_blank" rel="noopener">Scriptable</a> aus dem App Store laden (gratis).</li>
+      <li><button class="btn" type="button" data-act="wgcopy">Skript kopieren</button></li>
+      <li>In Scriptable oben rechts auf <b>+</b> tippen, einfügen, oben den Namen <b>AFC</b> geben und auf <b>Fertig</b> tippen. Mit ▶︎ siehst du schon die Vorschau.</li>
+      <li>Homescreen lange drücken › <b>Bearbeiten</b> › <b>Widget hinzufügen</b> › Scriptable, klein oder mittel. Danach das Widget lange drücken › <b>Widget bearbeiten</b> › Script: <b>AFC</b>.</li>
+      <li>Sperrbildschirm: lange drücken › <b>Anpassen</b> › Sperrbildschirm › Widgets › Scriptable, dann ebenso Script <b>AFC</b> wählen.</li>
+    </ol>
+    <p class="fine">Der Link im Skript ist persönlich: Wer ihn hat, sieht nur deinen besten Startplatz, sonst nichts. Ein neuer Link sperrt den alten.</p>`;
+  if (!d) return intro + '<p class="fine">wird geladen …</p>';
+  return intro + `<div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" data-act="wgnew">${d.has ? 'Skript neu erstellen' : 'Widget einrichten'}</button>${d.has ? '<button class="btn sec" type="button" data-act="wgdel">Widget-Link löschen</button>' : ''}</div>
+    ${d.has ? `<p class="fine">Eingerichtet ${esc(whenTxt(d.created))}${d.lastUsed ? ', zuletzt abgerufen ' + esc(whenTxt(d.lastUsed)) : ', noch nie abgerufen'}.</p>` : ''}`;
+}
+async function widgetAct(act) {
+  const box = () => $('#wgPanel');
+  if (act === 'wgcopy') {
+    try { await navigator.clipboard.writeText(WG.script); toast('Skript kopiert. Jetzt in Scriptable einfügen.'); } catch { prompt('Kopieren:', WG.script); }
+    return;
+  }
+  if (act === 'wgnew' && WG.data?.has && !(await ask({ title: 'Neues Widget-Skript?', text: 'Der bisherige Link hört auf zu funktionieren. Danach das neue Skript in Scriptable einfügen.', ok: 'Neu erstellen' }))) return;
+  if (act === 'wgdel' && !(await ask({ title: 'Widget-Link löschen?', text: 'Das Widget auf deinem iPhone zeigt dann nichts mehr an.', ok: 'Löschen', danger: true }))) return;
+  try {
+    const j = await jsonPost('/api/me/widget', act === 'wgdel' ? undefined : {}, act === 'wgdel' ? 'DELETE' : 'POST');
+    WG.data = { ...WG.data, ...j };
+    WG.script = act === 'wgdel' ? null : j.script;
+    if (box()) box().innerHTML = widgetHtml();
+    if (act === 'wgdel') toast('Widget-Link gelöscht');
+  } catch (err) { toast(errTxt(err)); }
 }
 
 /* ---- Flugbuch (lib/logbook.js, /api/logbook): Flüge, Ausrüstung, fällige Checks. Bleibt auf diesem Rechner. */
@@ -4707,7 +4744,7 @@ const FEATS = {
   showmap: 'Auf Karte zeigen', day: 'Anderer Tag', hour: 'Stunde gewählt', sort: 'Sortieren', fav: 'Favorit', watch: 'Flugtag-Wächter', cambig: 'Webcam gross',
   landpick: 'Landeplatz gewählt', check: 'Checkliste', lbflight: 'Flug eintragen', fb: 'Flug bewertet', nofly: 'Nicht gestartet', report: 'Flugbericht',
   lbcsv: 'Flugbuch-Export', lbprint: 'Flugbuch drucken', lbgear: 'Ausrüstung', feedback: 'Rückmeldung', myafc: 'MyAFC', grplike: 'Gruppe: Like', grpshare: 'Gruppe: Beitrag',
-  refshare: 'Freund eingeladen', pushon: 'Push eingeschaltet', sun: 'Sonnenmodus', photo: 'Profilbild'
+  refshare: 'Freund eingeladen', wgnew: 'iPhone-Widget', pushon: 'Push eingeschaltet', sun: 'Sonnenmodus', photo: 'Profilbild'
 };
 const USE = { ev: new Map(), tab: null, at: 0, secs: 0, hidAt: 0 };
 function useAdd(k, key, n = 1, s = 0) {
@@ -4830,6 +4867,7 @@ document.addEventListener('click', async e => {
     case 'nofly': closeDlg($('#siteDlg')); noflyForm(id || [...S.fav][0]); break;
     case 'survey': surveyForm(); break;
     case 'refshare': refShare(); break;
+    case 'wgnew': case 'wgdel': case 'wgcopy': widgetAct(a); break;
     case 'invite': inviteCreate(); break;
     case 'invgroup': groupInviteCreate(); break;
     case 'admin': openAdmin(); break;

@@ -24,6 +24,7 @@ import { openMeteoUsage, initOpenMeteoUsage, addOpenMeteoUsage, openMeteoBlocked
 import { makePlan, everyMs, stretchFactor, needUntilReset, isDue, dayEnd } from './lib/budget.js';
 import { createUpdater } from './lib/updater.js';
 import { cleanEntry, parseForm, startHtml, founderLeft } from './lib/warteliste.js';
+import { widgetData, scriptableScript } from './lib/widget.js';
 import { cleanFlight, cleanGear, cleanSettings, cleanBackup, flightsCsv, siteFeedbackByLevel, cleanPilotSnap, voterLevel } from './lib/logbook.js';
 import { loadVapid, sendPush, cleanSubscription } from './lib/webpush.js';
 import { buildNotices, cleanPrefs, groupNotice } from './lib/notify.js';
@@ -190,6 +191,7 @@ CREATE TABLE IF NOT EXISTS post_likes (post_id INTEGER NOT NULL, uid TEXT NOT NU
 CREATE TABLE IF NOT EXISTS user_days (uid TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(uid, day));
 CREATE TABLE IF NOT EXISTS waitlist (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, area TEXT, ref TEXT, school INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS wl_codes (uid TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS widget_keys (hash TEXT PRIMARY KEY, uid TEXT NOT NULL UNIQUE, created TEXT NOT NULL, last_used TEXT);
 CREATE TABLE IF NOT EXISTS usage_ev (uid TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, secs INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(uid, day, kind, key));
 CREATE INDEX IF NOT EXISTS idx_sessions_uid ON sessions(uid);
 CREATE INDEX IF NOT EXISTS idx_feedback_at ON feedback(at);`);
@@ -1795,7 +1797,7 @@ async function schoolRoute(req, res, p, u, me, body) {
 function deleteUserData(uid) {
   db.exec('BEGIN');
   try {
-    for (const sql of ['DELETE FROM logbook WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
+    for (const sql of ['DELETE FROM logbook WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM widget_keys WHERE uid=?', 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
     // Klassen ohne Fluglehrer gibt es nicht: mit dem letzten Fluglehrer verschwinden sie samt Briefings
     for (const c of dbAll("SELECT id FROM classes WHERE id NOT IN (SELECT class_id FROM class_members WHERE role='teacher')")) dropClass(c.id);
     for (const r of dbAll('SELECT endpoint FROM push_subs WHERE uid=?', [uid])) { dbRun('DELETE FROM push_sent WHERE endpoint=?', [r.endpoint]); dbRun('DELETE FROM push_subs WHERE endpoint=?', [r.endpoint]); }
@@ -2114,6 +2116,22 @@ async function accountRoute(req, res, p, u) {
 
   // Persönlicher Einladungslink: jeder Pilot kann bis zu 5 Kollegen einladen (zählt, wer wen gebracht hat)
   // Eigener Warteliste-Link für Tester (12.22): zählt, wie viele Piloten jemand auf die Warteliste gebracht hat
+  // iPhone-Widget: persönlicher Schlüssel nur zum Lesen des besten Startplatzes (lib/widget.js)
+  if (p === '/api/me/widget' && req.method === 'GET') {
+    const r = dbGet('SELECT created, last_used FROM widget_keys WHERE uid=?', [me.id]);
+    return sendJson(req, res, 200, { ok: true, has: !!r, created: r?.created || null, lastUsed: r?.last_used || null });
+  }
+  if (p === '/api/me/widget' && req.method === 'POST') {
+    const key = newToken();
+    dbRun('DELETE FROM widget_keys WHERE uid=?', [me.id]);
+    dbRun('INSERT INTO widget_keys(hash,uid,created) VALUES(?,?,?)', [tokenHash(key), me.id, nowIso()]);
+    const base = publicBase(req);
+    return sendJson(req, res, 200, { ok: true, has: true, created: nowIso(), url: `${base}/api/widget?k=${key}`, script: scriptableScript({ base, key }) });
+  }
+  if (p === '/api/me/widget' && req.method === 'DELETE') {
+    dbRun('DELETE FROM widget_keys WHERE uid=?', [me.id]);
+    return sendJson(req, res, 200, { ok: true, has: false });
+  }
   if (p === '/api/me/warteliste' && req.method === 'GET') {
     let c = dbGet('SELECT code FROM wl_codes WHERE uid=?', [me.id])?.code;
     for (let i = 0; !c && i < 5; i++) { const k = crypto.randomBytes(6).toString('base64url').replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 6); if (k.length >= 5 && !dbGet('SELECT 1 x FROM wl_codes WHERE code=?', [k])) { dbRun('INSERT INTO wl_codes(uid,code) VALUES(?,?)', [me.id, k]); c = k; } }
@@ -2311,6 +2329,42 @@ async function serveStatic(req, res, route) {
   }
 }
 
+/* ------------------------------------------------------------------ iPhone-Widget */
+/** Adresse, unter der die App von aussen erreichbar ist (für den Link im Widget-Skript). */
+function publicBase(req) {
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:8787').split(',')[0].trim();
+  const https = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' || /\.ts\.net$/.test(host.split(':')[0]);
+  return (https ? 'https://' : 'http://') + host;
+}
+const widgetMemo = new Map();   // Plan je Stufe und Modellstand: das Widget fragt oft, gerechnet wird einmal
+function widgetPlan(model, lv) {
+  const k = typeof lv === 'object' ? lv.id : lv;
+  const m = widgetMemo.get(k);
+  if (m && m.model === model && Date.now() - m.at < 10 * 60000) return m.plan;
+  const plan = model.planPayload(lv);
+  widgetMemo.set(k, { model, plan, at: Date.now() });
+  if (widgetMemo.size > 300) widgetMemo.delete(widgetMemo.keys().next().value);
+  return plan;
+}
+function widgetRoute(req, res, u) {
+  let me = null;
+  if (authOn()) {
+    const k = u.searchParams.get('k') || '';
+    const row = k.length >= 20 && dbGet('SELECT w.hash, u.* FROM widget_keys w JOIN users u ON u.id=w.uid WHERE w.hash=?', [tokenHash(k)]);
+    if (!row) return sendJson(req, res, 403, { ok: false, error: 'Widget-Link ungültig. In AFC unter Profil neu erstellen.' });
+    me = row;
+    if (!row.last_used || Date.now() - Date.parse(row.last_used) > 3600000) dbRun('UPDATE widget_keys SET last_used=? WHERE hash=?', [nowIso(), row.hash]);
+  }
+  const model = currentModel();
+  if (!model?.ok) return sendJson(req, res, 200, { ok: false, v: 1, error: 'Daten werden geladen' });
+  const prefs = me ? cleanUserPrefs(JSON.parse(me.prefs || '{}')) : {};
+  const level = LEVELS[prefs.level] ? prefs.level : DEFAULT_LEVEL;
+  const plan = widgetPlan(model, me ? levelFor(me.id, level) : level);
+  const now = Date.now();
+  const w = widgetData(plan, { favs: prefs.fav || [], now: zurichParts(now), scope: u.searchParams.get('alle') === '1' ? 'all' : 'fav', fetchedAt: plan.fetchedAt, nowMs: now });
+  return sendJson(req, res, 200, { ...w, version: SERVER_VERSION });
+}
+
 /* ------------------------------------------------------------------ Routen */
 const validLevel = u => { const l = u.searchParams.get('level') || DEFAULT_LEVEL; return LEVELS[l] ? l : null; };
 
@@ -2329,6 +2383,11 @@ const server = http.createServer(async (req, res) => {
       if (!backupKeyOk(req.headers['x-afc-sicherung'])) return sendJson(req, res, 403, { error: 'Sicherungs-Schlüssel falsch oder nicht eingerichtet' });
       kvSet('backup-mac', nowIso());
       return sendFullBackup(req, res, 'mac');
+    }
+    // iPhone-Widget: ohne Anmeldung, aber mit persönlichem Schlüssel (Profil › iPhone-Widget); liefert nur den besten Startplatz
+    if (p === '/api/widget' && req.method === 'GET') {
+      if (limited(req, 'widget', 30)) return sendJson(req, res, 429, { ok: false, error: 'Zu viele Anfragen' });
+      return widgetRoute(req, res, u);
     }
     // «So genau war AFC»: öffentlich, ohne Anmeldung, nur Summen (lib/genau.js)
     if ((p === '/genau' || p === '/api/genau') && req.method === 'GET') {
