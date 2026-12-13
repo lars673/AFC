@@ -155,6 +155,7 @@ export function openCamView(host, o) {
     const W = SW, H = Math.round(SW / asp), ref = edges(img, W, H);
     // Zeichenfläche vorübergehend im Seitenverhältnis des Fotos
     const r = w.renderer, keep = [host.clientWidth, host.clientHeight];
+    const adaptKeep = w._adapt; w._adapt = () => {};   // feste Grösse beim Vergleichen
     r.setSize(Math.round(keep[1] * asp) > keep[0] ? keep[0] : Math.round(keep[1] * asp), Math.round(keep[1] * asp) > keep[0] ? Math.round(keep[0] / asp) : keep[1], false);
     const score = async g => { const e = await renderFor(g, W, H); let s = 0; for (let i = 0; i < e.length; i++) s += e[i] * ref[i]; return s / e.length; };
     const g = { ...S.edit.geo }; let best = await score(g); const start = best;
@@ -171,7 +172,7 @@ export function openCamView(host, o) {
         steps[k] /= 2;
       }
     }
-    r.setSize(keep[0], keep[1], false); w.resize();
+    w._adapt = adaptKeep; r.setSize(keep[0], keep[1], false); w.resize();
     return { geo: g, gain: best - start, best };
   }
 
