@@ -39,10 +39,17 @@ export class Welt3 {
     const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true; this._blank = blank;
     this.U = { ovA: uniform(0), ovMix: uniform(1), snowOn: uniform(0), snowLine: uniform(2600), snowHas: uniform(0), gridMap: uniform(new THREE.Vector4(0, 0, 0, 0)) };
     this._ovN0 = texture(blank); this._ovN1 = texture(blank); this._snN = texture(blank);
+    this._fx = { snow: false, ov: false };   // Schnee und Ebene nur im Shader, wenn gebraucht (spart Rechenzeit je Bildpunkt)
+    { const N = 128, d = new Uint8Array(N * N * 4); let sd = 12345; const rnd = () => ((sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 255;
+      for (let i = 0; i < d.length; i++) d[i] = rnd();
+      const nt = new THREE.DataTexture(d, N, N); nt.wrapS = nt.wrapT = THREE.RepeatWrapping; nt.magFilter = nt.minFilter = THREE.LinearFilter; nt.needsUpdate = true;
+      this._noiseN = texture(nt); }
     this.tiles = new Map(); this.frame = 0; this.up = 0; this.cap = o.maxTiles || ((innerWidth < 700) ? 320 : 600);
 
     const r = this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: !!o.webgl });
-    r.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+    // Auflösung: Handy etwas tiefer starten; danach regelt _adapt() nach der echten Bildzeit nach
+    this.prMax = Math.min(2, devicePixelRatio || 1); this.pr = innerWidth < 700 ? Math.min(1.5, this.prMax) : this.prMax; this._prT = 0; this._ema = 16;
+    r.setPixelRatio(this.pr);
     r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 0.95;
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     host.appendChild(r.domElement); r.domElement.style.display = 'block'; r.domElement.style.width = '100%'; r.domElement.style.height = '100%';
@@ -57,7 +64,7 @@ export class Welt3 {
 
     // Licht: Sonne mit Schatten, Himmelslicht aus der Umgebung
     const sun = this.sun = new THREE.DirectionalLight(0xffffff, 3.2);
-    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 1.5;
+    sun.castShadow = true; sun.shadow.mapSize.set(innerWidth < 700 ? 1024 : 2048, innerWidth < 700 ? 1024 : 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 1.5;
     const sc = sun.shadow.camera; sc.near = 10; sc.far = 40000;
     S.add(sun); S.add(sun.target);
     this.hemi = new THREE.HemisphereLight(0xbcd4f0, 0x5a5040, 0.9); S.add(this.hemi);
@@ -75,11 +82,22 @@ export class Welt3 {
     this.setSun(Date.now());
     this.ready = (async () => {
       await r.init(); this._inited = true;
-      await this.w.prefetch(o.lat, o.lon, 4000, 7, 12000);
+      await this.w.prefetch(o.lat, o.lon, 4000, 6, 6000);   // grob genügt zum Start, der Rest kommt beim Zeichnen
       this._env();
       return this.w.root.st === 2;
     })();
     this._off = this.w.onLoad(() => this.dirty = true);
+  }
+  /** Bildzeit messen und die Auflösung nachführen: lieber etwas weicher als ruckelnd. */
+  _adapt(now) {
+    const gap = this._t0 ? now - this._t0 : 0;
+    if (gap <= 0 || gap > 400) return;                 // nur bei laufendem Zeichnen messen
+    this._ema += (gap - this._ema) * 0.15;
+    if (now - this._prT < 1200) return;
+    let pr = this.pr;
+    if (this._ema > 40 && pr > 0.8) pr = Math.max(0.8, pr * 0.82);
+    else if (this._ema < 19 && pr < this.prMax) pr = Math.min(this.prMax, pr * 1.12);
+    if (Math.abs(pr - this.pr) > 0.02) { this.pr = pr; this._prT = now; this.renderer.setPixelRatio(pr); this.resize(); }
   }
   resize() {
     const w = Math.max(2, this.host.clientWidth), h = Math.max(2, this.host.clientHeight);
@@ -103,13 +121,13 @@ export class Welt3 {
   _cloudMesh() {
     const u = this._clU = { cover: uniform(0.4), base: uniform(2200), top: uniform(3600), off: uniform(new THREE.Vector3()), fwd: uniform(new THREE.Vector3(0, 0, -1)),
       sun: uniform(new THREE.Vector3(0, 1, 0)), sunCol: uniform(new THREE.Color(1, 1, 1)), amb: uniform(new THREE.Color(0.55, 0.62, 0.75)) };
-    const steps = this.cap < 400 ? 24 : 40;
+    const phone = this.cap < 400, steps = phone ? 14 : 32, oct = phone ? 2 : 3;
     const dens = Fn(([p]) => {
       // einzelne Haufenwolken: grobes Rauschen bestimmt, wo eine Wolke steht (Anteil = cover), feines formt den Rand;
       // flacher Boden, oben je nach Wolke verschieden hoch
       const q = p.add(u.off).mul(0.00032);
-      const big = mx_fractal_noise_float(q.mul(vec3(1, 0.4, 1)), 3, 2.0, 0.5).mul(0.5).add(0.5);
-      const fine = mx_fractal_noise_float(q.mul(4.0), 3, 2.0, 0.5).mul(0.5).add(0.5);
+      const big = mx_fractal_noise_float(q.mul(vec3(1, 0.4, 1)), oct, 2.0, 0.5).mul(0.5).add(0.5);
+      const fine = mx_fractal_noise_float(q.mul(4.0), 2, 2.0, 0.5).mul(0.5).add(0.5);
       const h = p.y.sub(u.base).div(u.top.sub(u.base));   // base/top schon überhöht
       const thr = mix(float(0.66), float(0.34), u.cover);
       const top = big.sub(thr).mul(4.0).clamp(0.15, 1.0);
@@ -130,7 +148,7 @@ export class Welt3 {
         Loop(steps, () => {
           const p = ro.add(rd.mul(t)), d = dens(p);
           If(d.greaterThan(0.01), () => {
-            const ls = dens(p.add(u.sun.mul(180))).add(dens(p.add(u.sun.mul(500))));
+            const ls = phone ? dens(p.add(u.sun.mul(300))).mul(2) : dens(p.add(u.sun.mul(180))).add(dens(p.add(u.sun.mul(500))));
             const light = exp(ls.mul(-1.6)), pow2 = exp(d.mul(-2.0)).oneMinus();
             const c = u.sunCol.mul(light.mul(0.9).add(0.12)).add(u.amb.mul(0.55));
             const a = float(1).sub(exp(d.mul(dt).mul(-0.008)));
@@ -174,6 +192,7 @@ export class Welt3 {
     let t = this._blank;
     if (canvas) { t = new THREE.CanvasTexture(canvas); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; }
     this._ovN1.value = t; this._ovOn = !!canvas; this._ovA = a;
+    if (canvas && !this._fx.ov) { this._fx.ov = true; this._remat(); }
     this._ovFade = { t0: performance.now(), ms: Math.max(1, ms) }; this.U.ovMix.value = 0; this.U.ovA.value = a;
     this.dirty = true;
   }
@@ -185,6 +204,8 @@ export class Welt3 {
   setSnow(data, month) {
     const U = this.U, g = this.grid;
     U.snowOn.value = data === false ? 0 : 1;
+    const want = data !== false && SNOWLINE[month ?? new Date().getMonth()] < 3200;
+    if (want !== this._fx.snow) { this._fx.snow = want; this._remat(); }
     U.snowLine.value = SNOWLINE[month ?? new Date().getMonth()];
     const has = !!(data && g && data.length === g.nx * g.ny);
     U.snowHas.value = has ? 1 : 0;
@@ -238,27 +259,26 @@ export class Welt3 {
   }
 
   _material(tex) {
-    const m = new THREE.MeshPhysicalNodeMaterial();
+    const m = new THREE.MeshStandardNodeMaterial(), fx = this._fx;
     const t = texture(tex), water = smoothstep(0.85, 0.7, t.a).mul(smoothstep(0.5, 0.9, attribute('seeEben', 'float')));   // Alpha 160 und völlig eben: See
     m.colorNode = mix(t.rgb, t.rgb.mul(vec3(0.42, 0.50, 0.56)), water);
     m.roughnessNode = mix(float(0.93), float(0.04), water);
     m.metalnessNode = float(0);
-    m.specularIntensityNode = mix(float(0.04), float(0.7), water);   // Land spiegelt den Himmel kaum, Seen schon
     const U = this.U, gm = U.gridMap, pw = positionWorld, guv = vec2(pw.x.mul(gm.x).add(gm.y), pw.z.mul(gm.z).add(gm.w));
     // Schnee: zuerst oben, auf flachem Gelände und an Schattenhängen; steile Wände und Wald bleiben länger dunkel
-    {
+    if (fx.snow) {
       const h = pw.y.div(this.ex), sd = this._snN.sample(guv).r;
       const inG = step(0, guv.x).mul(step(guv.x, 1)).mul(step(0, guv.y)).mul(step(guv.y, 1));
       const cover = mix(smoothstep(U.snowLine.sub(180), U.snowLine.add(260), h), sd.mul(2.55), U.snowHas.mul(step(sd, float(0.99))).mul(inG));
       const ph = t.rgb, lum = dot(ph, vec3(0.3, 0.55, 0.15)), forest = smoothstep(0.34, 0.18, lum).mul(smoothstep(-0.02, 0.04, ph.g.sub(ph.r)));
-      const nz = mx_fractal_noise_float(vec3(pw.x.div(170), 0, pw.z.div(170)), 2, 2.0, 0.5).mul(0.5).add(0.5);
+      const nz = this._noiseN.sample(vec2(pw.x, pw.z).div(170)).r.mul(0.6).add(this._noiseN.sample(vec2(pw.x, pw.z).div(41)).g.mul(0.4));
       const k = cover.mul(1.3).sub(smoothstep(0.55, 0.25, normalWorld.y).mul(0.55)).sub(forest.mul(0.45)).add(nz.sub(0.5).mul(0.35));
       const sw = smoothstep(0.32, 0.55, k).mul(float(1).sub(water)).mul(float(1).sub(forest.mul(0.6))).mul(U.snowOn);
       m.colorNode = mix(m.colorNode, vec3(0.9, 0.92, 0.97), sw);
       m.roughnessNode = mix(m.roughnessNode, float(0.75), sw);
     }
     // Ebene der App (Lee, Thermik …): überblendet, leicht selbstleuchtend, damit sie auch im Schatten lesbar bleibt
-    {
+    if (fx.ov) {
       const inside = step(0, guv.x).mul(step(guv.x, 1)).mul(step(0, guv.y)).mul(step(guv.y, 1));   // ausserhalb des Rasters nichts (sonst Streifen)
       const o = mix(this._ovN0.sample(guv), this._ovN1.sample(guv), U.ovMix), a = o.a.mul(U.ovA).mul(inside);
       m.colorNode = mix(m.colorNode, o.rgb, a);
@@ -324,7 +344,7 @@ export class Welt3 {
     if (this._envDirty && this.pmrem) this._env();
     // fertig entpackte Luftbilder zu Netzen (höchstens 12 je Bild)
     let up = 0;
-    for (const [k, e] of this.tiles) { if (!e.bm || e.mesh) continue; if (up++ >= 12) break; const nd = this._node(k); if (nd) this._build(e, nd); else { e.bm.close?.(); this.tiles.delete(k); } }
+    for (const [k, e] of this.tiles) { if (!e.bm || e.mesh) continue; if (up++ >= (this.cap < 400 ? 3 : 6)) break; const nd = this._node(k); if (nd) this._build(e, nd); else { e.bm.close?.(); this.tiles.delete(k); } }
     const mvp = new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).elements;
     const k = this.renderer.domElement.height / (2 * Math.tan(c.fov * D2R / 2));
     const list = AW.select(this.w, this.sc, { eye, mvp: Float32Array.from(mvp), k }, { tau: this.tau, ready: nd => this._ready(nd) });
@@ -349,7 +369,7 @@ export class Welt3 {
     this.tilesOn = on.size;
     this._extras(list, eye);
     this._vek();
-    const now = performance.now(); this._dt = this._t0 ? Math.min(0.1, (now - this._t0) / 1000) : 0; this.time = (this.time || 0) + this._dt; this._t0 = now;
+    const now = performance.now(); this._adapt(now); this._dt = this._t0 ? Math.min(0.1, (now - this._t0) / 1000) : 0; this.time = (this.time || 0) + this._dt; this._t0 = now;
     this.moving = this._cabins(eye);
     if (this._ovFade) { const u = Math.min(1, (now - this._ovFade.t0) / this._ovFade.ms); this.U.ovMix.value = u; if (u >= 1) this._ovFade = null; else this.moving = true; }
     if (this.onFrame && this.onFrame(this._dt || 0)) this.moving = true;
@@ -573,7 +593,7 @@ export class Welt3 {
     const kr = attribute('krone', 'float'), yl = positionLocal.y;
     // Licht dringt kaum in die Krone: unten und innen dunkel, oben etwas heller
     // (die Farbe je Baum multipliziert Three.js selbst dazu)
-    const clump = mx_fractal_noise_float(positionLocal.mul(7.0), 2, 2.0, 0.5).mul(0.35).add(0.92);   // Laubbüschel
+    const clump = this._noiseN.sample(positionLocal.xz.mul(1.7).add(positionLocal.y.mul(2.3))).r.mul(0.35).add(0.8);   // Laubbüschel
     mat.colorNode = mix(vec3(0.55, 0.42, 0.3), vec3(mix(float(0.38), float(1.0), smoothstep(0.15, 1.0, yl)).mul(clump)), kr);
     return (this._treeGeo = { L: merge([crown], trunkL), N: merge(parts, trunkN), mat });
   }

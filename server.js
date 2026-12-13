@@ -111,6 +111,11 @@ const WELT_URL = process.env.AFC_WELT_URL || 'https://raw.githubusercontent.com/
 const WELT_REMOTE = WELT_URL !== '0' ? remoteFromUrl(WELT_URL, { token: process.env.AFC_WELT_TOKEN }) : null;
 const WELT_BUCKET = bucketFromEnv();
 const WELT = createWelt({ dir: process.env.AFC_WELT_DIR || path.join(dataDir, 'welt'), bucket: WELT_BUCKET, remote: WELT_REMOTE });
+if (!process.env.AFC_WELT_NOWARM && !process.env.NODE_TEST_CONTEXT) {
+  // grobe Welt und Verzeichnis sofort, danach die Umgebung der Startplätze: so lädt die 3D-Ansicht auch nach einem Neustart gleich
+  WELT.warm(m => console.log(m)).then(ok => ok && WELT.warmAround(SITES.filter(s => Number.isFinite(s.lat)).map(s => [s.lat, s.lon])))
+    .then(r => r && console.log(`Welt: Umgebung der Startplätze bereit (${r.files} Dateien)`)).catch(() => {});
+}
 // Fotoechte Startplätze (Splats) aus demselben Daten-Repo, Ordner splats/
 const SPLATS = createSplats({ dir: path.join(dataDir, 'splats'), remote: WELT_URL !== '0' ? remoteFromUrl(WELT_URL.replace(/\/?$/, '/') + 'splats/', { token: process.env.AFC_WELT_TOKEN }) : null });
 if (WELT_REMOTE && WELT_BUCKET) setTimeout(() => syncWelt(WELT_REMOTE, WELT_BUCKET, t => console.log(t)).catch(e => console.error('Welt-Kopie:', e.message)), 20000).unref();

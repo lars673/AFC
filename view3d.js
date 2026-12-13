@@ -634,7 +634,7 @@
       this._groundBase = coarse;
       this.ground = (la, lo) => (this.W === W && W.ok ? w.height(la, lo) ?? coarse(la, lo) : coarse(la, lo));
       this._wtOff = w.onLoad(() => { if (this.W === W && W.ok) this.invalidate(); });
-      W.ready = w.prefetch(lat, lon, Math.min(this.R, 4000), this.o.spin ? 8 : 7, this.o.weltWait ?? 9000).then(() => {
+      W.ready = w.prefetch(lat, lon, Math.min(this.R, 4000), this.o.spin ? 7 : 6, this.o.weltWait ?? 5000).then(() => {
         if (this.W !== W || this._dead) return false;
         W.ok = w.root.st === 2; this._wtShDirty = true; this.invalidate(); this.onWelt?.(W.ok);
         return W.ok;

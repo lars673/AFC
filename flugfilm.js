@@ -281,6 +281,8 @@ export class FlugFilm {
     const ctx = out.getContext('2d');
     const ovc = document.createElement('canvas');
     // Zeichenfläche auf Videogrösse (sichtbar bleibt sie verkleinert)
+    // feste Videogrösse: die laufende Auflösungsregelung von Welt3 (_adapt) solange aus
+    const adaptKeep = this.w._adapt; this.w._adapt = () => {};
     r.setPixelRatio(1); r.setSize(width, height, false); this.w.cam.aspect = width / height; this.w.cam.updateProjectionMatrix();
     cv.style.width = '100%'; cv.style.height = '100%'; cv.style.objectFit = 'contain';
     const tauKeep = this.w.tau; this.w.tau = Math.min(tauKeep, 1.0);
@@ -328,7 +330,7 @@ export class FlugFilm {
         blob = new Blob(parts, { type: type.split(';')[0] || 'video/webm' });
       }
     } finally {
-      this.w.tau = tauKeep; r.setPixelRatio(keep.pr); this.w.resize(); cv.style.objectFit = '';
+      this.w.tau = tauKeep; this.w._adapt = adaptKeep; r.setPixelRatio(keep.pr); this.w.resize(); cv.style.objectFit = '';
       this.seek(this.t); this.renderFrame();
     }
     return blob;
