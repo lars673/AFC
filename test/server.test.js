@@ -493,7 +493,8 @@ test('Schrift vom eigenen Server, keine Verbindung zu Google', async () => {
     const css = await fetch(s.base + '/vendor/fonts/fonts.css');
     assert.equal(css.status, 200);
     const urls = [...(await css.text()).matchAll(/url\((\/vendor\/fonts\/[a-z0-9-]+\.woff2)\)/g)].map(m => m[1]);
-    assert.equal(urls.length, 14);
+    assert.equal(urls.length, 16);   // Instrument Sans (2, Hausschrift) + Barlow (14, für Quellen und Datenschutz)
+    assert.ok(urls.includes('/vendor/fonts/instrument-sans-latin.woff2'));
     const f = await fetch(s.base + urls[0]);
     assert.equal(f.status, 200); assert.equal(f.headers.get('content-type'), 'font/woff2');
     const home = await fetch(s.base + '/');

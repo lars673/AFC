@@ -60,19 +60,30 @@
   <section id="daybar" class="daybar" aria-label="Tag wählen"></section>
   <section id="v-decide" class="view" role="tabpanel"></section>
   <section id="v-map" class="view" role="tabpanel" hidden>
+    <div id="homeTop" class="home-top" hidden>
+      <button type="button" class="col-btn" data-act="colfold" aria-label="Panel und Liste ausblenden" title="Panel und Liste ausblenden"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <section id="homePanel" class="home-panel" aria-label="Heute auf einen Blick" aria-live="polite"></section>
+    </div>
+    <button type="button" class="col-show" data-act="colfold" aria-label="Panel und Liste zeigen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="colShowT">Übersicht</span></button>
+    <div id="homeSheet" class="home-sheet" hidden>
+      <button type="button" class="sheet-grip" id="sheetGrip" data-act="sheetsnap" aria-label="Liste zeigen"><span></span><b class="sheet-peek" id="sheetPeek">Gebiete</b></button>
+    </div>
     <div class="mapbox">
       <div id="map" aria-label="Karte der Startplätze"></div>
       <div class="map-tools">
         <button class="map-btn" data-act="layers" aria-expanded="false" aria-controls="layerPanel" title="Ebenen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Ebenen</span></button>
+        <button class="map-btn r-only" data-act="region3d" title="Karte in 3D kippen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18l6-10 4 6 3-4 5 8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M3 21h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>3D</span></button>
         <button class="map-btn" data-act="locate" title="Mein Standort"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Standort</span></button>
-        <button class="map-btn" data-act="route" title="Route von A nach B"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="6" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 17c6 0 2-9 8-10" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg><span>Route</span></button>
-        <button class="map-btn" data-act="airtoggle" aria-pressed="false" title="Lufträume"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l8-3 8 3v7c0 4-4 7-8 8-4-1-8-4-8-8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Luftraum</span></button>
-        <button class="map-btn" data-act="obsttoggle" aria-pressed="false" title="Kabel und Hindernisse (BAZL)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V5M19 21V5M5 7c4 5 10 5 14 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Kabel</span></button>
+        <button class="map-btn c-only" data-act="route" title="Route von A nach B"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="6" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 17c6 0 2-9 8-10" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg><span>Route</span></button>
+        <button class="map-btn c-only" data-act="airtoggle" aria-pressed="false" title="Lufträume"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l8-3 8 3v7c0 4-4 7-8 8-4-1-8-4-8-8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Luftraum</span></button>
+        <button class="map-btn c-only" data-act="obsttoggle" aria-pressed="false" title="Kabel und Hindernisse (BAZL)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V5M19 21V5M5 7c4 5 10 5 14 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Kabel</span></button>
       </div>
       <div id="radarChip" class="radar-chip" hidden></div>
       <div id="obstChip" class="radar-chip obst-chip" hidden></div>
       <div id="satChip" class="radar-chip sat-chip" hidden></div>
       <div id="layerPanel" class="layer-panel" hidden>
+        <div class="lp-h"><b>Ebenen</b><button type="button" class="x-btn" data-act="layers" aria-label="Ebenen schliessen">×</button></div>
+        <div class="lp-wind"></div>
         <fieldset><legend>Grundkarte</legend>
           <label><input type="radio" name="base" value="color"> Landeskarte</label>
           <label><input type="radio" name="base" value="grey"> Landeskarte grau</label>
@@ -92,6 +103,8 @@
           <label><input type="checkbox" name="ov" value="stations" checked> Messstationen</label>
           <label><input type="checkbox" name="ov" value="landings" checked> Landeplätze</label>
         </fieldset>
+        <button type="button" class="btn sec lp-route" data-act="route"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="6" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="6" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 17c6 0 2-9 8-10" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg>Route von A nach B planen</button>
+        <p class="fine lp-fine">Karte: © swisstopo. Hangneigung und Hindernisse sind Orientierungshilfen (Hindernisse: BAZL, nur meldepflichtige ab etwa 25 m über Grund) und ersetzen keine Luftraum- und Hindernisprüfung.</p>
       </div>
       <div id="windBar" class="wind-bar">
         <button type="button" class="bar-fold" data-act="barfold" aria-expanded="true" aria-controls="barBody"><span id="barSum">Wind und Aufwind</span><span class="bar-chev" aria-hidden="true">▾</span></button>
@@ -116,7 +129,7 @@
         </div>
         <div class="wind-row wind-time">
           <button type="button" id="filmBtn" class="film-btn" data-act="film" aria-pressed="false" aria-label="Tagesfilm abspielen" title="Tagesfilm abspielen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path class="i-play" d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/><path class="i-pause" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button>
-          <button type="button" class="film-3d" data-act="region3d" aria-label="Karte in 3D kippen" title="Karte in 3D kippen">3D</button>
+          <button type="button" class="film-3d c-only" data-act="region3d" aria-label="Karte in 3D kippen" title="Karte in 3D kippen">3D</button>
           <label for="windHour" class="wind-h"><svg id="sunArc" class="sun-arc" viewBox="0 0 44 24" width="44" height="24" role="img" aria-label="Sonnenstand" hidden><path d="M4 19a18 15 0 0 1 36 0" fill="none"/><line x1="1" y1="19.5" x2="43" y2="19.5"/><circle cx="22" cy="6" r="3.4"/></svg><b id="windHourT">12 Uhr</b></label>
           <input id="windHour" type="range" min="6" max="20" step="1" value="12" aria-label="Uhrzeit der Wind- und Thermikkarte">
         </div>
@@ -131,7 +144,7 @@
       <div id="mapMsg" class="map-msg" hidden></div>
       <div id="mapSheet" class="sheet" hidden></div>
     </div>
-    <p class="fine">Karte: © swisstopo. Hangneigung und Hindernisse sind Orientierungshilfen (Hindernisse: BAZL, nur meldepflichtige ab etwa 25 m über Grund) und ersetzen keine Luftraum- und Hindernisprüfung.</p>
+    <p class="fine c-only">Karte: © swisstopo. Hangneigung und Hindernisse sind Orientierungshilfen (Hindernisse: BAZL, nur meldepflichtige ab etwa 25 m über Grund) und ersetzen keine Luftraum- und Hindernisprüfung.</p>
   </section>
   <section id="v-learn" class="view" role="tabpanel" hidden></section>
   <section id="v-day" class="view" role="tabpanel" hidden></section>

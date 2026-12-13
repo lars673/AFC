@@ -1999,3 +1999,222 @@ button.pers-chip:hover { background: color-mix(in srgb, var(--accent) 20%, trans
 /* iPhone-Widget einrichten (Profil) */
 .wg-steps { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; line-height: 1.4; }
 .wg-steps .btn { margin: 2px 0; }
+
+/* ==== «Ruhig» (Dezember 2026, Lars: Design-System + ruhigeres UI) ===========================================
+   Design-System in fünf Regeln, damit sich jede Seite aus einem Guss anfühlt:
+   1 Schrift: nur Instrument Sans. Text normal breit, Zahlen und Titel schmal (font-stretch 80 %) mit festen Ziffern.
+     Grössen: 12.5 / 14 / 16 / 19 / 24 / 32 px. Gewichte: 450 Text, 600 Betonung, 650 Titel und Zahlen.
+   2 Farbe: eine einzige Akzentfarbe «Enzian» für alles, was man antippen kann oder gewählt ist. Grün, Gelb, Orange
+     und Rot bleiben ausschliesslich Signalfarben für Score und Gefahren, nie Schmuck.
+   3 Flächen: Glas über der Karte (--glass-ui), zwei Radien: 14 px für Knöpfe und Zeilen, 22 px für Panels.
+   4 Bewegung: drei Tempi. --t1 140 ms Antippen, --t2 280 ms Zustand wechselt, --t3 480 ms grosse Flächen (Blatt,
+     Kamera). Hinein mit --ease (sanft auslaufend), hinaus kürzer mit --ease-in, Blatt und Panels mit --spring.
+     Bewegt werden nur transform und opacity; bei «Bewegung reduzieren» springt alles direkt.
+   5 Haptik: ein feines Tippen bei Knöpfen, Reitern, Stufen des Blatts und Reglern (haptic() in app.js), abschaltbar. */
+:root.pilotv {
+  --f-body: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --f-num: 'Instrument Sans', system-ui, sans-serif;
+  --t1: 140ms; --t2: 280ms; --t3: 480ms;
+  --ease: cubic-bezier(.2,.7,.2,1); --ease-in: cubic-bezier(.55,0,.8,.2);
+  --spring: linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 20.5%, 1.043 24.5%, 1.035 28.4%, 1.007 41%, .998 53.3%, 1);
+  --r-s: 14px; --r-l: 22px;
+  --enzian: #2747c9; --enzian-ink: #ffffff; --enzian-soft: rgba(39,71,201,.12);
+  --glass-ui: rgba(248,251,255,.74); --glass-ui-line: rgba(255,255,255,.7); --glass-ui-shadow: 0 10px 30px rgba(16,34,60,.16), 0 1px 2px rgba(16,34,60,.08);
+}
+:root.pilotv:not([data-theme="sun"]) { --accent: var(--enzian); --accent-ink: var(--enzian-ink); --focus: var(--enzian); }
+:root.pilotv[data-theme="dark"] { --enzian: #8ea4ff; --enzian-ink: #0a1440; --enzian-soft: rgba(142,164,255,.16); --glass-ui: rgba(16,28,44,.72); --glass-ui-line: rgba(255,255,255,.12); --glass-ui-shadow: 0 10px 30px rgba(0,0,0,.4); }
+@media (prefers-color-scheme: dark) { :root.pilotv[data-theme="auto"] { --enzian: #8ea4ff; --enzian-ink: #0a1440; --enzian-soft: rgba(142,164,255,.16); --glass-ui: rgba(16,28,44,.72); --glass-ui-line: rgba(255,255,255,.12); --glass-ui-shadow: 0 10px 30px rgba(0,0,0,.4); } }
+html.pilotv body { font-weight: 450; font-feature-settings: 'tnum' 0; letter-spacing: -.003em; }
+html.pilotv h1, html.pilotv h2, html.pilotv h3, html.pilotv .sec-h { font-stretch: 85%; letter-spacing: -.01em; }
+html.pilotv b, html.pilotv strong { font-weight: 620; }
+html.pilotv .fine { font-size: 13.5px; }
+/* eine Akzentfarbe: frühere Zusatzfarben für Bedienelemente auf Enzian */
+html.pilotv .now-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+html.pilotv .btn, html.pilotv .seg button, html.pilotv .wseg, html.pilotv .map-btn, html.pilotv .x-btn, html.pilotv .ico-btn { transition: transform var(--t1) var(--ease), background-color var(--t2) var(--ease), color var(--t2) var(--ease), border-color var(--t2) var(--ease); }
+html.pilotv .btn:active, html.pilotv .seg button:active, html.pilotv .wseg:active, html.pilotv .map-btn:active, html.pilotv .ico-btn:active, html.pilotv .hp-best:active, html.pilotv .day:active { transform: scale(.97); }
+
+/* ---- Startseite «Heute»: Karte füllt alles, Panels schweben darüber */
+html.pilotv .home-top[hidden], html.pilotv .home-sheet[hidden] { display: none !important; }
+html.pilotv body[data-tab="decide"] { overflow: hidden; height: 100dvh; padding-bottom: 0; overscroll-behavior: none; }
+html.pilotv body[data-tab="decide"]::before { display: none; }
+html.pilotv body[data-tab="decide"] .wrap { padding: 0; max-width: none; }
+html.pilotv body[data-tab="decide"] #v-map { position: fixed; inset: 0; z-index: 0; animation: none; }
+html.pilotv body[data-tab="decide"] .mapbox { position: absolute; inset: 0; height: auto; min-height: 0; border: 0; border-radius: 0; }
+html.pilotv body[data-tab="decide"] header.top { position: fixed; top: 0; left: 0; right: 0; z-index: 640; background: linear-gradient(rgba(240,246,252,.78), rgba(240,246,252,0)); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; pointer-events: none; }
+html.pilotv body[data-tab="decide"] header.top .top-in > * { pointer-events: auto; }
+html.pilotv body[data-tab="decide"] .banner { position: fixed; top: calc(env(safe-area-inset-top) + 58px); left: 10px; right: 10px; z-index: 645; margin: 0; }
+:root.pilotv[data-theme="dark"] body[data-tab="decide"] header.top { background: linear-gradient(rgba(8,16,28,.8), rgba(8,16,28,0)); }
+@media (prefers-color-scheme: dark) { :root.pilotv[data-theme="auto"] body[data-tab="decide"] header.top { background: linear-gradient(rgba(8,16,28,.8), rgba(8,16,28,0)); } }
+
+html.pilotv .home-top { position: fixed; z-index: 620; top: calc(env(safe-area-inset-top) + 56px); left: 10px; right: 10px; display: grid; gap: 8px; pointer-events: none; }
+html.pilotv .home-top > * { pointer-events: auto; }
+/* Tage als ruhige Leiste: nur Tag und Score, die gewählte Zahl als weisse Marke */
+html.pilotv .home-top .daybar { margin: 0; padding: 4px; gap: 2px; grid-auto-columns: minmax(64px, 1fr); border-radius: 18px; background: var(--glass-ui); border: 1px solid var(--glass-ui-line); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); }
+html.pilotv .home-top .day { min-height: 44px; padding: 5px 8px; border: 0; border-radius: var(--r-s); background: transparent !important; box-shadow: none; outline: 0; flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; transition: background-color var(--t2) var(--ease), transform var(--t1) var(--ease); }
+html.pilotv .home-top .day[aria-pressed="true"] { background: var(--panel) !important; box-shadow: 0 1px 3px rgba(16,34,60,.14); outline: 0; }
+html.pilotv .home-top .day .ribbon, html.pilotv .home-top .day .day-d, html.pilotv .home-top .day-c, html.pilotv .home-top .day-n svg { display: none; }
+html.pilotv .home-top .day-h { display: contents; }
+html.pilotv .home-top .day-n { font-size: 14px; font-weight: 600; font-stretch: 90%; color: var(--muted); white-space: nowrap; }
+html.pilotv .home-top .day[aria-pressed="true"] .day-n { color: var(--ink); }
+html.pilotv .home-top .day-s { font-size: 19px; }
+html.pilotv .home-top .day.past .day-s { font-size: 12px; color: var(--muted); }
+
+html.pilotv .home-panel:empty { display: none; }
+html.pilotv .hp { position: relative; padding: 12px 14px 12px; border-radius: var(--r-l); background: var(--glass-ui); border: 1px solid var(--glass-ui-line); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); display: grid; gap: 8px; }
+html.pilotv .hp-t { font: 650 21px/1.15 var(--f-num); font-stretch: 82%; letter-spacing: -.01em; padding-right: 6px; }
+html.pilotv .hp-conf { justify-self: start; margin-top: -4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+html.pilotv .hp-conf::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--check); vertical-align: 1px; }
+html.pilotv .hp-conf.c-unsicher::before { background: var(--wait); }
+html.pilotv .hp-best { display: grid; grid-template-columns: auto minmax(0, 1fr) 18px; align-items: center; gap: 12px; width: 100%; padding: 6px 8px 6px 6px; border: 0; border-radius: 18px; background: var(--panel); color: var(--ink); text-align: left; box-shadow: 0 1px 2px rgba(16,34,60,.08); transition: transform var(--t1) var(--ease); }
+html.pilotv .hp-best .tc-ring { width: 46px; height: 46px; }
+html.pilotv .hp-best .tc-ring b { font-size: 18px; }
+html.pilotv .hp-bt { display: grid; gap: 1px; min-width: 0; }
+html.pilotv .hp-bt b { font: 650 18px/1.15 var(--f-num); font-stretch: 85%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.pilotv .hp-bt span { font-size: 14px; color: var(--muted); }
+html.pilotv .hp-best > svg { color: var(--muted); }
+html.pilotv .hp-txt, html.pilotv .hp-note { font-size: 14.5px; color: var(--muted); }
+html.pilotv .wx { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--ink); }
+html.pilotv .wx-i { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+html.pilotv .wx-i small { color: var(--muted); font-size: 12.5px; }
+html.pilotv .wx-i .sky { width: 18px; height: 18px; }
+html.pilotv .wx-ar { width: 12px; height: 12px; display: inline-block; transform: rotate(var(--d)); background: currentColor; clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%); opacity: .75; }
+html.pilotv .hp .live-all { margin: 0; border: 0; background: transparent; padding: 0; min-height: 0; font-size: 14px; color: var(--muted); }
+html.pilotv .hp-next { justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border-radius: 99px; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+html.pilotv .hp.no .hp-t, html.pilotv .hp.wait .hp-t { color: var(--ink); }
+
+/* Blatt mit der Liste */
+html.pilotv .home-sheet { position: fixed; z-index: 630; left: 0; right: 0; bottom: var(--sheet-b, 84px); height: var(--sheet-full, 70dvh); border-radius: 26px; background: var(--glass-ui); border: 1px solid var(--glass-ui-line); box-shadow: 0 -6px 30px rgba(16,34,60,.14); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); display: flex; flex-direction: column; transform: translate3d(0, 60dvh, 0); will-change: transform; touch-action: none; margin: 0 6px; }
+html.pilotv .home-sheet.anim { transition: transform var(--t3) var(--spring); }
+html.pilotv .home-sheet[data-i="2"] { touch-action: pan-y; }
+html.pilotv .sheet-grip { flex: none; height: 26px; width: 100%; border: 0; background: none; display: grid; place-items: center; cursor: grab; touch-action: none; }
+html.pilotv .sheet-grip span { width: 38px; height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--muted) 45%, transparent); transition: width var(--t2) var(--ease); }
+html.pilotv .sheet-grip:hover span { width: 46px; }
+html.pilotv .home-sheet #v-decide { flex: 1; min-height: 0; overflow: hidden; padding: 0 12px 24px; overscroll-behavior: contain; }
+html.pilotv .home-sheet[data-i="2"] #v-decide { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+html.pilotv .home-sheet #v-decide > :first-child { margin-top: 0; }
+html.pilotv .home-sheet .sec-row:first-of-type { margin-top: 0; }
+html.pilotv .home-sheet .card, html.pilotv .home-sheet .arow.tc-card { background: var(--panel) !important; border-color: transparent !important; box-shadow: none; }
+html.pilotv .home-sheet .tops { gap: 8px; }
+
+/* Kartenknöpfe und Zeitleiste schweben über dem Blatt */
+html.pilotv body[data-tab="decide"] .map-tools { position: fixed; top: auto; right: 12px; bottom: calc(var(--sheet-b, 84px) + var(--sheet-vis, 200px) + 12px); z-index: 610; gap: 8px; background: none; border: 0; box-shadow: none; overflow: visible; transition: bottom var(--t3) var(--spring), opacity var(--t2) var(--ease); }
+html.pilotv body[data-tab="decide"] .map-btn { width: 52px; min-height: 52px; border: 1px solid var(--glass-ui-line); border-radius: 16px; background: var(--glass-ui); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); font-size: 10.5px; font-weight: 600; }
+html.pilotv .map-btn.on { color: var(--accent); }
+html.pilotv .map-btn.on::after { content: ""; position: absolute; top: 7px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+html.pilotv .map-btn { position: relative; }
+html.pilotv body[data-tab="decide"] .wind-bar { position: fixed; left: 12px; right: 76px; bottom: calc(var(--sheet-b, 84px) + var(--sheet-vis, 200px) + 12px); z-index: 610; max-width: 460px; max-height: 40dvh; padding: 6px 10px 6px 6px; gap: 4px; border-radius: 22px; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); transition: bottom var(--t3) var(--spring), opacity var(--t2) var(--ease); }
+html.pilotv body[data-tab="decide"] .wind-bar .wind-time { gap: 8px; flex-wrap: nowrap; }
+html.pilotv body[data-tab="decide"] .wind-bar .wind-time input { min-width: 0; }
+html.pilotv body[data-tab="decide"] .wind-bar .film-btn { width: 38px; height: 38px; box-shadow: none; }
+html.pilotv body[data-tab="decide"] .wind-bar:not(.any) .wind-now, html.pilotv body[data-tab="decide"] .wind-bar:not(.any) .bar-legends { display: none; }
+html.pilotv .bar-sum[hidden] { display: none; }
+html.pilotv:has(.home-sheet[data-i="2"]) body[data-tab="decide"] .map-tools, html.pilotv:has(.home-sheet[data-i="2"]) body[data-tab="decide"] .wind-bar { opacity: 0; pointer-events: none; }
+/* Leaflet: Zoomknöpfe nur mit Maus, Quellenangabe bleibt über dem Blatt sichtbar */
+html.pilotv body[data-tab="decide"] .leaflet-bottom { bottom: calc(var(--sheet-b, 84px) + var(--sheet-vis, 200px)); transition: bottom var(--t3) var(--spring); }
+html.pilotv body[data-tab="decide"] .leaflet-top { top: calc(env(safe-area-inset-top) + 56px); }
+@media (pointer: coarse) { html.pilotv body[data-tab="decide"] .leaflet-control-zoom { display: none; } }
+html.pilotv body[data-tab="decide"] .leaflet-control-attribution { border-radius: 8px 0 0 0; background: rgba(255,255,255,.62); font-size: 10.5px; }
+
+/* Ebenen: ein Blatt für alles (Wind, Aufwind, Grundkarte, Auflagen, Route) */
+html.pilotv body[data-tab="decide"] .layer-panel { position: fixed; top: auto; left: 8px; right: 8px; bottom: var(--sheet-b, 84px); z-index: 700; max-width: 560px; margin: 0 auto; max-height: min(74dvh, 680px); overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; border-radius: 26px; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); box-shadow: 0 -10px 40px rgba(16,34,60,.22); -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5); animation: lp-in var(--t3) var(--spring); }
+@keyframes lp-in { from { transform: translateY(40px); opacity: 0; } }
+html.pilotv .lp-h { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 10px 0 6px; font-size: 19px; font-stretch: 85%; }
+html.pilotv .lp-wind { display: grid; gap: 8px; padding: 4px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+html.pilotv .lp-wind .wind-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+html.pilotv .lp-wind .wind-t { width: 66px; font-weight: 600; color: var(--muted); font-size: 14px; }
+html.pilotv .layer-panel fieldset { border: 0; padding: 6px 0; margin: 0; }
+html.pilotv .layer-panel legend { font-weight: 600; color: var(--muted); font-size: 14px; padding: 0; margin-bottom: 4px; }
+html.pilotv .layer-panel label { min-height: 40px; }
+html.pilotv .lp-route { width: 100%; margin: 8px 0 10px; }
+html.pilotv body:not([data-tab="decide"]) .lp-h .x-btn { display: none; }
+/* Antippen auf der Karte: Detailblatt über dem Listenblatt */
+html.pilotv body[data-tab="decide"] #mapSheet { position: fixed; left: 8px; right: 8px; bottom: var(--sheet-b, 84px); z-index: 690; max-width: 560px; margin: 0 auto; border-radius: 24px; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); box-shadow: 0 -10px 40px rgba(16,34,60,.22); max-height: 60dvh; overflow-y: auto; animation: lp-in var(--t3) var(--spring); }
+html.pilotv body[data-tab="decide"] .map-msg { position: fixed; z-index: 615; left: 12px; right: 12px; top: auto; bottom: calc(var(--sheet-b, 84px) + var(--sheet-vis, 200px) + 76px); max-width: 460px; }
+
+/* Reiterleiste: fünf Reiter, die Marke in Enzian */
+@media (max-width: 759px) { html.pilotv .tabs { grid-template-columns: repeat(5, 1fr); } :root.pilotv:not([data-theme="sun"]) .tabs { background: var(--glass-ui); border-color: var(--glass-ui-line); } }
+html.pilotv .tabs button[aria-selected="true"] { color: var(--accent); }
+html.pilotv .tabs button span { font-weight: 550; font-stretch: 92%; }
+
+/* Breite Bildschirme: Panel und Liste als ruhige Spalte links, Karte rechts daneben voll */
+@media (min-width: 900px) {
+  html.pilotv body[data-tab="decide"] header.top { background: none; }
+  html.pilotv body[data-tab="decide"] .tabs { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); margin: 0; z-index: 650; grid-template-columns: repeat(5, auto); width: auto; max-width: none; }
+  html.pilotv body[data-tab="decide"] .tabs button { padding: 0 16px; }
+  html.pilotv .home-top { left: 16px; right: auto; width: 400px; top: 72px; }
+  html.pilotv .home-sheet { left: 16px; right: auto; width: 400px; margin: 0; top: calc(var(--home-top-end, 330px) + 8px); bottom: 16px; height: auto; transform: none !important; }
+  html.pilotv .home-sheet #v-decide { overflow-y: auto; }
+  html.pilotv .sheet-grip { display: none; }
+  html.pilotv .home-sheet #v-decide { padding-top: 12px; }
+  html.pilotv body[data-tab="decide"] .map-tools { bottom: 24px; right: 16px; }
+  html.pilotv body[data-tab="decide"] .wind-bar { left: 432px; right: 84px; bottom: 24px; margin: 0 auto; }
+  html.pilotv body[data-tab="decide"] .leaflet-bottom { bottom: 0; }
+  html.pilotv body[data-tab="decide"] .leaflet-top { top: 64px; left: 420px; }
+  html.pilotv body[data-tab="decide"] .layer-panel { left: auto; right: 80px; bottom: 24px; width: 380px; }
+  html.pilotv body[data-tab="decide"] #mapSheet { left: 432px; right: 84px; bottom: 90px; }
+  html.pilotv:has(.home-sheet[data-i="2"]) body[data-tab="decide"] .map-tools, html.pilotv:has(.home-sheet[data-i="2"]) body[data-tab="decide"] .wind-bar { opacity: 1; pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) { html.pilotv .home-sheet.anim, html.pilotv body[data-tab="decide"] .map-tools, html.pilotv body[data-tab="decide"] .wind-bar, html.pilotv body[data-tab="decide"] .leaflet-bottom { transition: none; } html.pilotv .layer-panel, html.pilotv #mapSheet { animation: none !important; } }
+
+/* Schmale Ziffern: jede Regel mit --f-num bekommt die schmale Breite der Hausschrift (die font-Kurzform setzt sie sonst zurück) */
+html.pilotv .brand h1, html.pilotv .av, html.pilotv .day-s, html.pilotv .rc, html.pilotv .hl-bt b, html.pilotv .headline h2, html.pilotv .sec-h, html.pilotv .pill, html.pilotv .mini-pill, html.pilotv .panel h3, html.pilotv .brief thead th, html.pilotv .bc.v, html.pilotv .kv b, html.pilotv .mk, html.pilotv .mk-s, html.pilotv .dlg-h h2, html.pilotv .ring b, html.pilotv .why-h, html.pilotv .ia-num, html.pilotv .lb-date, html.pilotv .lb-dur, html.pilotv .chk-h b, html.pilotv .stc-w b, html.pilotv .prof-h, html.pilotv .land-c b, html.pilotv .wk thead th, html.pilotv .cmp thead th, html.pilotv .wk-sec th, html.pilotv .wk-c b, html.pilotv .cmp .linkish, html.pilotv .cmp tbody th, html.pilotv .cmp-best td, html.pilotv .duel-name, html.pilotv .duel-ring b, html.pilotv .duel-dec, html.pilotv .duel-f b, html.pilotv .duel-ctl b, html.pilotv .st-v, html.pilotv .st-m, html.pilotv .st-h, html.pilotv .mk-n, html.pilotv .grp-h b, html.pilotv .radar-chip, html.pilotv .gate-brand b, html.pilotv .gate h1, html.pilotv .pcard-t h2, html.pilotv .pcard-stats b, html.pilotv .prof-form legend, html.pilotv .adm-h, html.pilotv .v3d-top h2, html.pilotv .v3d-pin, html.pilotv .v3d-m.tag, html.pilotv .v3d-pil b, html.pilotv .v3d-stats b, html.pilotv .v3d-time b, html.pilotv .film-3d, html.pilotv .fold-t, html.pilotv .tc-main .arow-name, html.pilotv .tc-ring b, html.pilotv .lc-read b, html.pilotv .op-word, html.pilotv .empty-scene h3, html.pilotv .kv-mini b, html.pilotv .lv b, html.pilotv .lv-spot b, html.pilotv .gw-t b, html.pilotv .intro3d-t b, html.pilotv .ich-ax, html.pilotv .mk-ich, html.pilotv .ens-big b, html.pilotv .ens-h, html.pilotv .ln-t, html.pilotv .ln-var, html.pilotv .sch h4, html.pilotv .sch-h4, html.pilotv .sch-dlg section h3, html.pilotv .sch-verdict > b, html.pilotv .sch-facts b, html.pilotv .sch-score, html.pilotv .sch-sq b, html.pilotv .grp-kind-btn b { font-stretch: 80%; font-variant-numeric: tabular-nums; }
+/* Reiterleiste liegt auf der Startseite über dem Blatt */
+html.pilotv body[data-tab="decide"] .tabs { z-index: 660; }
+/* Tage: Name klein oben, Score darunter, damit fünf Tage auf jedes Handy passen */
+html.pilotv .home-top .day { flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 46px; padding: 4px 2px; }
+html.pilotv .home-top .daybar { grid-auto-columns: minmax(54px, 1fr); }
+html.pilotv .home-top .day-n { font-size: 12.5px; line-height: 1.1; }
+html.pilotv .home-top .day-s { font-size: 19px; line-height: 1.05; }
+html.pilotv .home-sheet { bottom: 0; margin: 0 4px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+html.pilotv .home-sheet #v-decide { padding-bottom: calc(var(--sheet-b, 84px) + 24px); }
+html.pilotv .hp { gap: 7px; padding: 11px 12px; }
+html.pilotv .wx { font-size: 13.5px; gap: 2px 12px; }
+html.pilotv .hp .live-all { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Karte ruhiger: Startplätze als weisse Scheibe mit farbigem Score-Ring (Signalfarbe bleibt, die Karte bleibt lesbar),
+   Anzahl als kleine helle Marke, Messstationen ohne dunklen Rand */
+:root.pilotv:not([data-theme="sun"]) .mk { width: 32px; height: 32px; border: 0; background: #fff !important; color: #0f2233 !important; font-size: 15px; box-shadow: 0 0 0 3.5px var(--mc, #8a958c), 0 3px 10px rgba(16,34,60,.28); }
+:root.pilotv:not([data-theme="sun"]) .mk.s-go { --mc: var(--go); } :root.pilotv:not([data-theme="sun"]) .mk.s-ready { --mc: var(--ready); } :root.pilotv:not([data-theme="sun"]) .mk.s-check { --mc: var(--check); } :root.pilotv:not([data-theme="sun"]) .mk.s-wait { --mc: var(--wait); } :root.pilotv:not([data-theme="sun"]) .mk.s-no { --mc: var(--no); }
+:root.pilotv:not([data-theme="sun"]) .mk.blocked { background: #eef1f4 !important; color: #6b7680 !important; }
+:root.pilotv:not([data-theme="sun"]) .mk .mk-ring { display: none; }
+html.pilotv .mk-n { top: -8px; right: -10px; background: #fff; color: #0f2233; border: 0; box-shadow: 0 1px 4px rgba(16,34,60,.3); font-size: 11px; }
+:root.pilotv:not([data-theme="sun"]) .mk-s { border: 0; background: rgba(255,255,255,.9); color: #33475a; box-shadow: 0 1px 5px rgba(16,34,60,.25); font-weight: 600; }
+:root.pilotv:not([data-theme="sun"]) .mk-s svg { color: #33475a; }
+:root.pilotv:not([data-theme="sun"]) .mk-l { background: #5a6b9a; border-width: 1.5px; box-shadow: 0 1px 3px rgba(16,34,60,.35); }
+html.pilotv body[data-tab="decide"] .mapbox { isolation: auto; }
+/* Zeitleiste bleibt schlank: Legende in einer Zeile, Erklärsätze stehen beim Antippen der Karte */
+html.pilotv body[data-tab="decide"] .wind-bar .bar-legends .fine { display: none !important; }
+html.pilotv body[data-tab="decide"] .wind-bar .wind-legend { font-size: 12.5px; gap: 2px 6px; }
+/* Stufe 0: Liste ausgeblendet, nur eine schmale Leiste mit Griff und «Gebiete» bleibt (Lars 13.12.: sonst zu voll) */
+html.pilotv .sheet-peek { display: none; font-weight: 600; font-size: 15px; color: var(--ink); }
+html.pilotv .home-sheet[data-i="0"] .sheet-grip { height: 52px; align-content: start; gap: 6px; padding-top: 8px; }
+html.pilotv .home-sheet[data-i="0"] .sheet-peek { display: block; }
+html.pilotv .home-sheet[data-i="0"] #v-decide { visibility: hidden; }
+/* Oben klein: eine schmale Zeile (Score, bester Start, Fenster), sobald die Liste offen ist oder die Karte bewegt wird */
+html.pilotv .hp-mini { display: none; width: 100%; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px 6px 8px; border-radius: 18px; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); color: var(--ink); text-align: left; animation: mini-in var(--t2) var(--ease); }
+html.pilotv .hp-mini-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: var(--muted); }
+html.pilotv .hp-mini-t b { color: var(--ink); font-weight: 650; }
+html.pilotv .hp-mini > svg { color: var(--muted); flex: none; }
+@keyframes mini-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+html.pilotv .home-top.compact .daybar, html.pilotv .home-top.compact .hp { display: none; }
+html.pilotv .home-top.compact .hp-mini { display: flex; }
+@media (prefers-reduced-motion: reduce) { html.pilotv .hp-mini { animation: none; } }
+/* Computer: Spalte links ein- und ausblenden */
+html.pilotv .col-btn, html.pilotv .col-show { display: none; }
+@media (min-width: 900px) {
+  html.pilotv .home-top { padding-right: 0; }
+  html.pilotv .col-btn { display: grid; place-items: center; position: absolute; top: 8px; right: -46px; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); box-shadow: var(--glass-ui-shadow); color: var(--ink); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  html.pilotv .home-top, html.pilotv .home-sheet { transition: transform var(--t3) var(--spring), opacity var(--t2) var(--ease); }
+  html.pilotv body.col-off .home-top, html.pilotv body.col-off .home-sheet { transform: translateX(-440px) !important; opacity: 0; pointer-events: none; }
+  html.pilotv body.col-off[data-tab="decide"] .col-show { display: inline-flex; align-items: center; gap: 6px; position: fixed; z-index: 625; top: 72px; left: 16px; min-height: 44px; padding: 0 16px 0 10px; border-radius: 99px; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: var(--ink); font-weight: 600; animation: mini-in var(--t2) var(--ease); }
+  html.pilotv body.col-off[data-tab="decide"] .wind-bar { left: 16px; }
+  html.pilotv body.col-off[data-tab="decide"] .leaflet-top { left: 0; top: 120px; }
+  html.pilotv .hp-mini { display: none !important; } html.pilotv .home-top.compact .daybar, html.pilotv .home-top.compact .hp { display: grid; }
+  html.pilotv .home-top.compact .daybar { display: grid; }
+}
+@media (min-width: 900px) { html.pilotv body[data-tab="decide"]:not(.col-off) .leaflet-top { top: 120px; } }
+
+/* Darstellung umschalten (Profil › Darstellung › Ansicht): Klassisch ist Standard, «Ruhig» per html.pilotv */
+html:not(.pilotv) .home-top, html:not(.pilotv) .home-sheet, html:not(.pilotv) .col-show, html:not(.pilotv) .col-btn, html:not(.pilotv) .r-only, html:not(.pilotv) .lp-h, html:not(.pilotv) .lp-wind, html:not(.pilotv) .lp-route, html:not(.pilotv) .lp-fine { display: none !important; }
+html.pilotv .c-only, html.pilotv .tabs [data-tab="map"], html.pilotv .bar-fold { display: none !important; }
+/* Anzahl-Marke auf der Karte war schwarz auf schwarz (Look «Himmel»): in beiden Ansichten hell */
+.mk-n { background: #fff; color: #0f2233; border-color: #fff; box-shadow: 0 1px 4px rgba(16,34,60,.3); }
