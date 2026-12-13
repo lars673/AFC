@@ -2262,3 +2262,31 @@ body[data-tab="decide"] .mapbox { isolation: auto; }
 /* Zeitleiste bleibt schlank: Legende in einer Zeile, Erklärsätze stehen beim Antippen der Karte */
 body[data-tab="decide"] .wind-bar .bar-legends .fine { display: none !important; }
 body[data-tab="decide"] .wind-bar .wind-legend { font-size: 12.5px; gap: 2px 6px; }
+/* Stufe 0: Liste ausgeblendet, nur eine schmale Leiste mit Griff und «Gebiete» bleibt (Lars 13.12.: sonst zu voll) */
+.sheet-peek { display: none; font-weight: 600; font-size: 15px; color: var(--ink); }
+.home-sheet[data-i="0"] .sheet-grip { height: 52px; align-content: start; gap: 6px; padding-top: 8px; }
+.home-sheet[data-i="0"] .sheet-peek { display: block; }
+.home-sheet[data-i="0"] #v-decide { visibility: hidden; }
+/* Oben klein: eine schmale Zeile (Score, bester Start, Fenster), sobald die Liste offen ist oder die Karte bewegt wird */
+.hp-mini { display: none; width: 100%; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px 6px 8px; border-radius: 18px; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); color: var(--ink); text-align: left; animation: mini-in var(--t2) var(--ease); }
+.hp-mini-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: var(--muted); }
+.hp-mini-t b { color: var(--ink); font-weight: 650; }
+.hp-mini > svg { color: var(--muted); flex: none; }
+@keyframes mini-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+.home-top.compact .daybar, .home-top.compact .hp { display: none; }
+.home-top.compact .hp-mini { display: flex; }
+@media (prefers-reduced-motion: reduce) { .hp-mini { animation: none; } }
+/* Computer: Spalte links ein- und ausblenden */
+.col-btn, .col-show { display: none; }
+@media (min-width: 900px) {
+  .home-top { padding-right: 0; }
+  .col-btn { display: grid; place-items: center; position: absolute; top: 8px; right: -46px; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); box-shadow: var(--glass-ui-shadow); color: var(--ink); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  .home-top, .home-sheet { transition: transform var(--t3) var(--spring), opacity var(--t2) var(--ease); }
+  body.col-off .home-top, body.col-off .home-sheet { transform: translateX(-440px) !important; opacity: 0; pointer-events: none; }
+  body.col-off[data-tab="decide"] .col-show { display: inline-flex; align-items: center; gap: 6px; position: fixed; z-index: 625; top: 72px; left: 16px; min-height: 44px; padding: 0 16px 0 10px; border-radius: 99px; border: 1px solid var(--glass-ui-line); background: var(--glass-ui); box-shadow: var(--glass-ui-shadow); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); color: var(--ink); font-weight: 600; animation: mini-in var(--t2) var(--ease); }
+  body.col-off[data-tab="decide"] .wind-bar { left: 16px; }
+  body.col-off[data-tab="decide"] .leaflet-top { left: 0; top: 120px; }
+  .hp-mini { display: none !important; } .home-top.compact .daybar, .home-top.compact .hp { display: grid; }
+  .home-top.compact .daybar { display: grid; }
+}
+@media (min-width: 900px) { body[data-tab="decide"]:not(.col-off) .leaflet-top { top: 120px; } }

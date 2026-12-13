@@ -59,11 +59,13 @@
 <main id="main" class="wrap">
   <section id="v-map" class="view" role="tabpanel" hidden>
     <div id="homeTop" class="home-top">
+      <button type="button" class="col-btn" data-act="colfold" aria-label="Panel und Liste ausblenden" title="Panel und Liste ausblenden"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <section id="daybar" class="daybar" aria-label="Tag wählen"></section>
       <section id="homePanel" class="home-panel" aria-label="Heute auf einen Blick" aria-live="polite"></section>
     </div>
+    <button type="button" class="col-show" data-act="colfold" aria-label="Panel und Liste zeigen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="colShowT">Übersicht</span></button>
     <div id="homeSheet" class="home-sheet">
-      <button type="button" class="sheet-grip" id="sheetGrip" data-act="sheetsnap" aria-label="Liste grösser oder kleiner"><span></span></button>
+      <button type="button" class="sheet-grip" id="sheetGrip" data-act="sheetsnap" aria-label="Liste zeigen"><span></span><b class="sheet-peek" id="sheetPeek">Gebiete</b></button>
       <section id="v-decide" class="view" role="tabpanel"></section>
     </div>
     <div class="mapbox">

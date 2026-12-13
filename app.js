@@ -313,13 +313,14 @@ function render() {
   renderBanner();
   if (S.tab === 'map') S.tab = 'decide';                // alter Reiter «Karte»: die Karte ist jetzt die Startseite
   document.body.dataset.tab = S.tab;
+  document.body.classList.toggle('col-off', !!store.get('colOff', false));
   $('#daybar').hidden = !S.plan || !onMap();
   if (S.plan) renderDaybar();
   for (const t of ['decide', 'learn', 'day', 'book', 'group', 'profile']) $('#v-' + t).hidden = S.tab !== t;
   $('#v-map').hidden = !onMap(); $('#homeTop').hidden = $('#homeSheet').hidden = !onMap();
   $$('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   tabMark();
-  if (S.tab === 'decide') { renderDecide(); renderMap(); requestAnimationFrame(() => sheetApply()); }
+  if (S.tab === 'decide') { renderDecide(); renderMap(); requestAnimationFrame(() => { if (SHEET.i > 0) topCompact(true); sheetApply(); }); }
   else if (S.tab === 'learn') window.AFCLearnUI?.render($('#v-learn'));
   else if (S.tab === 'day') renderDay();
   else if (S.tab === 'profile') renderProfile();
@@ -675,6 +676,8 @@ function renderDecide() {
   // Die drei besten Gebiete (ab 55) gross mit Ring und Tageskurve, der Rest als ruhige Liste darunter
   const tops = near ? [] : shown.filter(a => (a.days[S.day]?.best.score ?? -1) >= 55).slice(0, 3), rest = shown.filter(a => !tops.includes(a));
   $('#homePanel').innerHTML = homePanelHtml(h, p.days[S.day]?.conf, p.days[S.day]?.sky);
+  { const t = h.site && siteById(h.site); $('#colShowT').textContent = t ? `${nm(t)} ${h.score}` : 'Übersicht'; }
+  $('#sheetPeek').textContent = `Gebiete ${isToday() ? 'heute' : dayName(S.day) === 'Morgen' ? 'morgen' : 'am ' + dayName(S.day)}: ${okN} ${okN === 1 ? 'kommt' : 'kommen'} in Frage`;
   el.innerHTML = `
     ${watchLineHtml()}
     ${surveyCard()}
@@ -714,7 +717,8 @@ function homePanelHtml(h, conf, sky) {
   setTimeout(gwKick, 0);
   const best = s ? `<button type="button" class="hp-best" data-act="site" data-id="${esc(s.id)}">${scoreRing(h.score, 'hl')}<span class="hp-bt"><b>${esc(nm(s))}</b><span>${h.win[0]}–${h.win[1]} Uhr${area && area.name !== nm(s) ? ' · ' + esc(area.name) : ''}</span></span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : '';
   const warn = conf && conf.level !== 'gut' ? `<span class="hp-conf c-${conf.level}">Prognose ${CONF_WORD[conf.level]}</span>` : '';
-  return `<div class="hp ${h.tone}">
+  const mini = `<button type="button" class="hp-mini" data-act="topopen" aria-label="${esc(h.title)}: aufklappen">${s ? `<span class="mini-pill s-${cls(h.score)}">${h.score}</span><span class="hp-mini-t"><b>${esc(nm(s))}</b> ${h.win[0]}–${h.win[1]} Uhr · ${esc(dayName(S.day))}</span>` : `<span class="hp-mini-t"><b>${esc(h.title)}</b> · ${esc(dayName(S.day))}</span>`}<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+  return `${mini}<div class="hp ${h.tone}">
     <h2 class="hp-t">${esc(h.title)}</h2>${warn}
     ${gwHtml(h.gw)}${best}
     ${s ? panelWx(h, sky) : `<p class="hp-txt">${esc(h.text)}</p>`}
@@ -724,13 +728,13 @@ function homePanelHtml(h, conf, sky) {
   </div>`;
 }
 
-/* Blatt: Stufe 0 klein (Karte frei), 1 halb, 2 ganz. Ziehen am Griff oder Antippen wechselt; die Stufe bleibt gespeichert. */
+/* Blatt: Stufe 0 ausgeblendet (nur Griff und Titel, Karte frei; Lars 13.12.), 1 halb, 2 ganz. Ziehen am Griff oder Antippen wechselt; die Stufe bleibt gespeichert. */
 const SHEET = { i: store.get('sheet', 0), drag: null };
 const wide = () => matchMedia('(min-width: 900px)').matches;
 function sheetHeights() {
   const tabs = $('.tabs')?.getBoundingClientRect(), bottom = tabs && tabs.top > innerHeight / 2 ? Math.round(innerHeight - tabs.top + 6) : 8;
   const avail = innerHeight - bottom, topH = $('#homeTop')?.getBoundingClientRect().bottom || 200;
-  return { bottom, full: innerHeight - 60, hs: [Math.round(Math.min(170, avail * 0.28)), Math.max(240, Math.round(avail - topH - 10)), Math.round(avail - 60)] };
+  return { bottom, full: innerHeight - 60, hs: [58, Math.max(240, Math.round(avail - topH - 10)), Math.round(avail - 60)] };
 }
 /** Das Blatt reicht bis zum unteren Rand (die Reiter schweben darüber); px ist die sichtbare Höhe über den Reitern. */
 function sheetApply(px, animate) {
@@ -740,17 +744,26 @@ function sheetApply(px, animate) {
   R.setProperty('--sheet-full', full + 'px');
   R.setProperty('--home-top-end', Math.round($('#homeTop').getBoundingClientRect().bottom) + 'px');
   if (wide()) { sh.style.transform = ''; R.setProperty('--sheet-vis', '0px'); return; }
-  const h = Math.max(hs[0] - 40, Math.min(hs[2], px ?? hs[SHEET.i]));
+  const h = Math.max(hs[0] - 20, Math.min(hs[2], px ?? hs[SHEET.i]));
   sh.classList.toggle('anim', !!animate && !noMotion());
   sh.style.transform = `translate3d(0, ${full - h - bottom}px, 0)`;
   sh.dataset.i = SHEET.i;
   R.setProperty('--sheet-vis', h + 'px');
 }
+/** Nie oben und unten gleichzeitig gross: oben schrumpft zur schmalen Zeile, sobald die Liste offen ist
+    oder die Karte verschoben wird. Antippen der Zeile klappt oben wieder auf und blendet die Liste aus. */
+function topCompact(on) {
+  const t = $('#homeTop'); if (!t || wide()) { t?.classList.remove('compact'); return; }
+  if (t.classList.contains('compact') === !!on) return;
+  t.classList.toggle('compact', !!on);
+  requestAnimationFrame(() => sheetApply(null, true));
+}
 function sheetSnap(i, quiet) {
   const was = SHEET.i;
   SHEET.i = Math.max(0, Math.min(2, i)); store.set('sheet', SHEET.i);
+  topCompact(SHEET.i > 0);
   if (!quiet) { sheetApply(null, true); if (was !== SHEET.i) haptic('snap'); }
-  const g = $('#sheetGrip'); if (g) g.setAttribute('aria-label', ['Liste grösser', 'Liste ganz zeigen', 'Liste kleiner, Karte zeigen'][SHEET.i]);
+  const g = $('#sheetGrip'); if (g) g.setAttribute('aria-label', ['Liste zeigen', 'Liste ganz zeigen', 'Liste ausblenden, Karte frei'][SHEET.i]);
 }
 addEventListener('resize', () => sheetApply());
 if (window.ResizeObserver) new ResizeObserver(() => { if (onMap()) sheetApply(); }).observe($('#homeTop'));
@@ -3772,6 +3785,8 @@ function initMap() {
   M.group = L.layerGroup().addTo(M.map);
   M.sites = L.layerGroup().addTo(M.map);
   M.map.on('zoomend', () => { if (S.plan) drawSites(); });
+  M.map.on('dragstart', () => { if (onMap()) topCompact(true); });
+  M.map.on('zoomstart', e => { if (onMap() && !M.flying) topCompact(true); });
   setBase(BASES[store.get('base')] ? store.get('base') : 'color');
   const ov = store.get('ov', {});
   for (const k of Object.keys(OVERLAYS)) if (ov[k]) setOverlay(k, true);
@@ -5130,6 +5145,8 @@ document.addEventListener('click', async e => {
     case 'grpdel': if (await ask({ title: 'Beitrag löschen?', text: 'Antworten darauf werden auch gelöscht.', ok: 'Löschen', danger: true })) { try { groupSet(await jsonPost(`/api/community/${id}${G.date ? '?date=' + G.date : ''}`, undefined, 'DELETE')); } catch (err) { toast(errTxt(err)); } } break;
     case 'grpshare': try { await jsonPost('/api/me', { prefs: { shareName: b.checked } }, 'PUT'); await groupLoad(); toast(b.checked ? 'Dein Name erscheint bei deinen Flügen' : 'Deine Flüge zählen ohne Namen'); } catch (err) { toast(errTxt(err)); } break;
     case 'sheetsnap': sheetSnap(SHEET.i >= 2 ? 0 : SHEET.i + 1); break;
+    case 'colfold': { const off = !document.body.classList.contains('col-off'); document.body.classList.toggle('col-off', off); store.set('colOff', off); break; }
+    case 'topopen': if (SHEET.i > 0) sheetSnap(0); topCompact(false); break;
     case 'route': routeStart(); break;
     case 'intro': showIntro(); break;
     case 'lbflight': lbLoad().then(() => flightForm(id)).catch(err => toast(errTxt(err))); break;
