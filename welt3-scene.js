@@ -1,7 +1,7 @@
 // 3D-Ansicht auf Three.js (Welt3): dieselbe Schnittstelle wie AFC3D.Scene aus view3d.js, damit app.js sie ohne Umbau
 // verwenden kann, wo WebGPU (oder WebGL2) da ist und die echte Welt das Gebiet abdeckt. Was hier fehlt, macht nichts kaputt.
 import * as THREE from './vendor/three/three.webgpu.js';
-import { attribute, vec3, float } from './vendor/three/three.tsl.js';
+import { attribute, instancedDynamicBufferAttribute, vec3, vec4, float, uv, sqrt, clamp as tclamp, mix, distance, cameraPosition, uniform, screenSize, screenDPR, cameraProjectionMatrix, cameraViewMatrix, varying, select, pow, abs, smoothstep, vec2 } from './vendor/three/three.tsl.js';
 import { Welt3 } from './welt3.js';
 import { Line2 } from './vendor/three/addons/gpu/Line2.js';
 import { LineGeometry } from './vendor/three/addons/gpu/LineGeometry.js';
@@ -46,7 +46,7 @@ export class Scene3 {
     this.R = radius; this.c = { lat, lon }; this.mLon = M_LAT * Math.cos(lat * D2R);
     if (!keep) {
       this.W?.destroy();
-      const W = this.W = new Welt3(this.host, { lat, lon, ex: this.ex, webgl: this.o.webgl, fov: this.o.fov || 38, dbg: this.o.dbg });
+      const W = this.W = new Welt3(this.host, { lat, lon, ex: this.ex, webgl: this.o.webgl, fov: this.o.fov || 38, dbg: this.o.dbg, cache: this.o.cache !== false });
       W.setGrid(this.g); if (this._snow) W.setSnow(this._snow.data, this._snow.month); if (this._ov) W.setOverlay(this._ov, 0, this.ovA ?? 1);
       W.renderer.domElement.className = 'v3d-c'; W.renderer.domElement.tabIndex = 0;
       this.host.insertBefore(W.renderer.domElement, this.host.firstChild);
@@ -83,7 +83,7 @@ export class Scene3 {
   get clouds() { return this._clouds || null; }
 
   /* ---- Linien, Flächen, Säulen, Leuchtstreifen */
-  _group(key) { this._drop(key); const g = new THREE.Group(); this.objs.set(key, g); this.W?.scene.add(g); return g; }
+  _group(key) { if (this.W) this.W.dirty = true; this._drop(key); const g = new THREE.Group(); this.objs.set(key, g); this.W?.scene.add(g); return g; }
   get scene() { return this.W?.scene; }
   setLines(key, lines, o = {}) {
     if (!lines || !lines.length) { this.lines.delete(key); this._drop('L:' + key); return this.invalidate(); }
@@ -130,25 +130,89 @@ export class Scene3 {
       const l = new Line2(geo, m); l.renderOrder = 6; l.frustumCulled = false; g.add(l);
     }
   }
+  /**
+   * Wind- und Thermikteilchen. Wie in view3d: Körner (sim.dots) als weiche runde Punkte, die mit der Helligkeit wachsen,
+   * Fäden als feine Linien; bei Tag deckend gemischt (sonst verschwinden sie auf hellem Luftbild), nachts leuchtend addiert.
+   */
   setStreaks(key, sim) {
     const old = this.streaks.get(key); if (old) { old.obj.parent?.remove(old.obj); old.obj.geometry.dispose(); old.obj.material.dispose(); }
     if (!sim) { this.streaks.delete(key); return this.invalidate(); }
-    const max = Math.min(sim.lines ? 200000 : 16000, sim.max), P = new Float32Array(max * 6), C = new Float32Array(max * 8);
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3).setUsage(THREE.DynamicDrawUsage)); geo.setAttribute('color', new THREE.BufferAttribute(C, 4).setUsage(THREE.DynamicDrawUsage)); geo.setDrawRange(0, 0);
-    const m = new THREE.LineBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const col = attribute('color', 'vec4'); m.colorNode = col.rgb.mul(col.a); m.opacityNode = col.a; m.fog = false;
-    const obj = new THREE.LineSegments(geo, m); obj.frustumCulled = false; obj.renderOrder = 7; this.W?.scene.add(obj);
-    const put = (i, h, t, r, g, b, a, tail) => { if (i >= max) return; P.set(h, i * 6); P.set(t, i * 6 + 3); C.set([r, g, b, a, r, g, b, sim.lines ? (tail ?? a * 0.12) : a * 0.1], i * 8); };
-    this.streaks.set(key, { sim, max, put, obj, P, C, fresh: true });
+    const dots = !!(sim.lines && sim.dots), max = Math.min(sim.lines ? 200000 : 16000, sim.max);
+    const P = new Float32Array(max * 6), C = new Float32Array(max * 8), glow = uniform(0);
+    let obj, pa, ca; const dotK = this._dotK ||= uniform(1.25);
+    if (dots) {
+      // je Linienstück zwei Körner (Anfang und Ende), als Sprites mit Instanzen: Grösse in Pixeln wie gl_PointSize
+      pa = new THREE.InstancedBufferAttribute(P, 3).setUsage(THREE.DynamicDrawUsage); ca = new THREE.InstancedBufferAttribute(C, 4).setUsage(THREE.DynamicDrawUsage);
+      const m = new THREE.PointsNodeMaterial({ transparent: true, depthWrite: false, sizeAttenuation: false });
+      const pos = instancedDynamicBufferAttribute(pa), col = instancedDynamicBufferAttribute(ca);
+      const d = distance(pos, cameraPosition);
+      m.positionNode = pos.add(cameraPosition.sub(pos).normalize().mul(d.mul(0.006)));   // etwas zur Kamera hin, sonst verschluckt das Gelände die bodennahen Körner
+      m.sizeNode = dotK.mul(1.9).mul((this._glowU ||= uniform(0)).mul(0.8).add(1)).mul(sqrt(tclamp(col.a, 0, 1)).mul(1.5).add(0.7)).mul(tclamp(float(2400).div(d.max(1)), 0.55, 1.6));
+      // Leucht-Look: Korn grösser gezeichnet, innen der Kern wie bisher, aussen ein zarter Schein (statt Bloom)
+      const gk = this._glowU ||= uniform(0), g = gk.mul(0.8).add(1);
+      const q = uv().mul(2).sub(1), r = q.dot(q), k = float(1).sub(r).max(0), kc = float(1).sub(r.mul(g).mul(g)).max(0);
+      const a = col.a.mul(kc.mul(kc).mul(1.6).add(k.mul(k).mul(0.3).mul(gk))).clamp(0, 1);
+      const c = mix(col.rgb, vec3(1), kc.mul(0.35).mul(tclamp(col.a.mul(1.4), 0, 1)));
+      m.colorNode = c.mul(a); m.opacityNode = a; m.alphaTest = 0.002;
+      this._blend(m, glow);
+      obj = new THREE.Sprite(m); obj.count = 0; obj.visible = false;
+    } else if (sim.lines) {
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3).setUsage(THREE.DynamicDrawUsage)); geo.setAttribute('color', new THREE.BufferAttribute(C, 4).setUsage(THREE.DynamicDrawUsage)); geo.setDrawRange(0, 0);
+      const m = new THREE.LineBasicNodeMaterial({ transparent: true, depthWrite: false });
+      const col = attribute('color', 'vec4'); m.colorNode = col.rgb.mul(col.a); m.opacityNode = col.a;
+      this._blend(m, glow);
+      obj = new THREE.LineSegments(geo, m);
+      pa = geo.attributes.position; ca = geo.attributes.color;
+    } else {
+      // Bänder wie view3d (Thermik): je Stück ein Viereck in Bildschirmbreite w px, vorn ein heller Punkt, dahinter ein weicher Schweif
+      const geo = new THREE.InstancedBufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
+      geo.setAttribute('qm', new THREE.Float32BufferAttribute([-1, 0, 1, 0, -1, 1, 1, 1], 2)); geo.setIndex([0, 1, 2, 1, 3, 2]);
+      pa = new THREE.InstancedInterleavedBuffer(P, 6).setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('ih', new THREE.InterleavedBufferAttribute(pa, 3, 0)); geo.setAttribute('it', new THREE.InterleavedBufferAttribute(pa, 3, 3));
+      ca = new THREE.InstancedInterleavedBuffer(C, 8).setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('ic', new THREE.InterleavedBufferAttribute(ca, 4, 0)); geo.setAttribute('iw', new THREE.InterleavedBufferAttribute(ca, 1, 7));
+      geo.instanceCount = 0;
+      const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      const qm = attribute('qm', 'vec2'), ih = attribute('ih', 'vec3'), it = attribute('it', 'vec3'), ic = attribute('ic', 'vec4'), iw = attribute('iw', 'float');
+      const VP = cameraProjectionMatrix.mul(cameraViewMatrix), H = VP.mul(vec4(ih, 1)), T = VP.mul(vec4(it, 1)), vp = screenSize;
+      const d0 = H.xy.div(H.w).sub(T.xy.div(T.w)).mul(vp), l = d0.length(), d = select(l.greaterThan(1e-3), d0.div(l.max(1e-3)), vec2(1, 0));
+      const gk = this._glowU ||= uniform(0), w = iw.mul(screenDPR).mul(gk.mul(1.2).add(1.6)), head = qm.y.lessThan(0.5), p = select(head, H, T);
+      const off = vec2(d.y.negate(), d.x).mul(qm.x).mul(w).add(d.mul(select(head, w, w.mul(-0.5)))).mul(2).div(vp).mul(p.w);
+      const clip = vec4(p.xy.add(off), p.z.sub(p.w.mul(0.0008)), p.w);
+      m.vertexNode = select(H.w.lessThan(2).or(T.w.lessThan(2)), vec4(2, 2, 2, 1), clip);
+      const vq = varying(vec2(qm.y, qm.x)), vc = varying(ic);
+      const sq = abs(vq.y), hd = float(1).sub(smoothstep(0, 0.3, vq.x));
+      const a = vc.a.mul(gk.mul(0.6).add(1.2)).mul(pow(float(1).sub(vq.x), 2.2)).mul(float(1).sub(sq.mul(sq))).mul(hd.mul(0.9).add(1)).clamp(0, 1);
+      m.colorNode = mix(vc.rgb, vec3(1, 0.97, 0.85), hd.mul(0.45).add(gk.mul(0.35)).min(1)).mul(a); m.opacityNode = a;   // im Leucht-Look heller, sonst gehen sie auf der Thermik-Ebene unter
+      this._blend(m, glow);
+      obj = new THREE.Mesh(geo, m);
+    }
+    obj.frustumCulled = false; obj.renderOrder = 7; obj.layers.set(1); obj.material.fog = false;
+    if (this.W) this.W.scene.add(obj);
+    const put = (i, h, t, r, g, b, a, tail) => { if (i >= max) return; const o = i * 6, c = i * 8; P[o] = h[0]; P[o + 1] = h[1]; P[o + 2] = h[2]; P[o + 3] = t[0]; P[o + 4] = t[1]; P[o + 5] = t[2];
+      C[c] = r; C[c + 1] = g; C[c + 2] = b; C[c + 3] = a; C[c + 4] = r; C[c + 5] = g; C[c + 6] = b; C[c + 7] = sim.lines ? (tail ?? a * 0.12) : (tail ?? 1.4); };
+    this.streaks.set(key, { sim, max, put, obj, P, C, pa, ca, dots, glow, n: 0, fresh: true });
     this.invalidate();
+  }
+  /** Mischung: vormultiplizierte Farbe; nachts im Leucht-Look addiert, sonst deckend. */
+  _blend(m, glow) {
+    m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor;
+    m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor; m.premultipliedAlpha = false;
   }
   _stepStreaks(dt) {
     let any = false;
+    const night = (this.W?._day ?? 1) < 0.35; if (this._glowU) this._glowU.value = this.glow > 0.5 ? 1 : 0;
     for (const s of this.streaks.values()) {
       if (!s.obj.parent && this.W) this.W.scene.add(s.obj);
-      const n = Math.min(s.max, s.sim.step(s.fresh ? 0 : (this.still ? 0 : dt), s.put) || 0); s.fresh = false;
-      s.obj.geometry.setDrawRange(0, n * 2); s.obj.geometry.attributes.position.needsUpdate = true; s.obj.geometry.attributes.color.needsUpdate = true;
-      any = any || n > 0;
+      const go = s.fresh || (!this.still && dt > 0);
+      if (go) { s.n = Math.min(s.max, s.sim.step(s.fresh ? 0 : Math.min(dt, 0.08), s.put) | 0); s.fresh = false;
+        const add = night && !!s.sim.glow, m = s.obj.material, dst = add ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor;
+        if (m.blendDst !== dst) { m.blendDst = dst; m.needsUpdate = true; }
+        const v = s.n * 2; s.pa.clearUpdateRanges?.(); s.pa.addUpdateRange?.(0, v * 3); s.pa.needsUpdate = true; s.ca.clearUpdateRanges?.(); s.ca.addUpdateRange?.(0, v * 4); s.ca.needsUpdate = true;
+        if (s.dots) { s.obj.count = v; s.obj.visible = v > 1; } else if (s.sim.lines) s.obj.geometry.setDrawRange(0, v); else { s.obj.geometry.instanceCount = s.n; s.obj.visible = s.n > 0; }
+      }
+      any = any || s.n > 0;
     }
     return any;
   }

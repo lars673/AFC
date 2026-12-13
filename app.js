@@ -5846,6 +5846,8 @@ function v3dEngine() {
   if (!w3On()) return Promise.resolve(null);
   return (W3.p ||= import('/welt3-scene.js').then(m => (W3.mod = m), () => null));
 }
+/** Neue 3D-Welt: auf Handys und Tablets den bewährten WebGL2-Weg (schneller, mit gespeichertem Landschaftsbild), WebGPU nur am Computer. */
+const w3Gl = () => !navigator.gpu || !!matchMedia?.('(pointer: coarse)').matches || /iPhone|iPad|Android/.test(navigator.userAgent);
 function v3dUseNew(area) {
   const S3 = W3.mod?.Scene3, AW = window.AFCWelt;
   return !!(S3 && AW && AW.shared('/welt').covers(area.lat, area.lon));
@@ -5909,7 +5911,7 @@ function cloudsSat(sat, c3, d, lat, lon) {
 }
 function v3dScene(g, area) {
   const avoid = () => [$('#v3dHud'), $('#v3dStage .v3d-tools')];
-  const sc = V3.scene = v3dUseNew(area) ? new W3.mod.Scene3($('#v3dStage'), g, { avoid, webgl: !navigator.gpu })
+  const sc = V3.scene = v3dUseNew(area) ? new W3.mod.Scene3($('#v3dStage'), g, { avoid, webgl: w3Gl() })
     : new AFC3D.Scene($('#v3dStage'), g, { mesh: innerWidth >= 700 ? 513 : 301, avoid });   // Handy: bewährte Netzgrösse, bis es auf dem iPhone geprüft ist
   sc.still = noMotion(); sc.cloudsOn = !!V3.clouds;
   sc.glow = sc._glow = MO.glow ? 1 : 0; sc.dusk = duskK(); sc.calm = calmOn();

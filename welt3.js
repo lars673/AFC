@@ -66,8 +66,9 @@ export class Welt3 {
     const sun = this.sun = new THREE.DirectionalLight(0xffffff, 3.2);
     sun.castShadow = true; sun.shadow.mapSize.set(innerWidth < 700 ? 1024 : 2048, innerWidth < 700 ? 1024 : 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 1.5;
     const sc = sun.shadow.camera; sc.near = 10; sc.far = 40000;
+    sun.layers.enableAll(); sun.shadow.autoUpdate = false;   // Schatten nur neu, wenn das Landschaftsbild neu gezeichnet wird
     S.add(sun); S.add(sun.target);
-    this.hemi = new THREE.HemisphereLight(0xbcd4f0, 0x5a5040, 0.9); S.add(this.hemi);
+    this.hemi = new THREE.HemisphereLight(0xbcd4f0, 0x5a5040, 0.9); this.hemi.layers.enableAll(); S.add(this.hemi);
 
     // Dunst: Farbe des Horizonts, nimmt mit Entfernung zu
     this.hazeCol = uniform(new THREE.Color(0.70, 0.78, 0.88));
@@ -164,7 +165,7 @@ export class Welt3 {
     });
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide });
     m.fog = false; const f = frag(); m.colorNode = f.rgb.div(f.a.max(1e-3)); m.opacityNode = f.a;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), m); mesh.frustumCulled = false; mesh.renderOrder = 10; this.scene.add(mesh);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), m); mesh.frustumCulled = false; mesh.renderOrder = 10; mesh.layers.set(1); this.scene.add(mesh);
     return mesh;
   }
   _cloudFrame() {
@@ -225,7 +226,7 @@ export class Welt3 {
   /** Geländehöhe (m ü. M.) an LV95 E/N aus der feinsten geladenen Kachel, sonst null. */
   heightLV(e, n) { const nd = this.w.leaf(e, n); return nd ? nd.at(e, n) : null; }
   /** Freie Kamera: eye und target in Szenenkoordinaten (Arrays [x, y, z]); null = wieder setView-Kamera. */
-  setCamera(eye, target) { this.freeCam = eye ? { eye: [...eye], target: [...target] } : null; this.dirty = true; }
+  setCamera(eye, target) { this.freeCam = eye ? { eye: [...eye], target: [...target] } : null; }   // die Kamera selbst prüft _draw
   /** Kamera: Blick auf lat/lon aus Richtung az (Kompass), Neigung el, Abstand dist (m). */
   setView(v) {
     const t = this.toLocal(v.lat, v.lon, this.ground(v.lat, v.lon));
@@ -371,8 +372,8 @@ export class Welt3 {
     this._vek();
     const now = performance.now(); this._adapt(now); this._dt = this._t0 ? Math.min(0.1, (now - this._t0) / 1000) : 0; this.time = (this.time || 0) + this._dt; this._t0 = now;
     this.moving = this._cabins(eye);
-    if (this._ovFade) { const u = Math.min(1, (now - this._ovFade.t0) / this._ovFade.ms); this.U.ovMix.value = u; if (u >= 1) this._ovFade = null; else this.moving = true; }
-    if (this.onFrame && this.onFrame(this._dt || 0)) this.moving = true;
+    if (this._ovFade) { const u = Math.min(1, (now - this._ovFade.t0) / this._ovFade.ms); this.U.ovMix.value = u; if (u >= 1) this._ovFade = null; else this.moving = true; this.dirty = true; }
+    if (this.onFrame && this.onFrame(this._dt || 0)) { this.moving = true; this.dirty = true; }
     if (this._cloudFrame()) this.moving = true;
     this._names(eye);
     // Schatten folgt dem Blickziel
@@ -381,8 +382,46 @@ export class Welt3 {
     this.sun.target.position.set(t[0], t[1], t[2]); this.sun.position.set(t[0] + sd.x * 20000, t[1] + sd.y * 20000, t[2] + sd.z * 20000);
     this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld();
     this.hazeNear.value = Math.max(800, this.view.dist * 0.6); this.hazeFar.value = Math.max(60000, this.view.dist * 2.6);
-    this.renderer.render(this.scene, c);
+    let sig = up + ':' + this.root.children.length + ':' + (this.exGroup?.children.length || 0) + ':' + this.scene.children.length + ':' + this.extrasBusy;
+    for (const e of on) sig += ',' + e.mesh.id + '.' + e.q;
+    this._draw(c, sig);
     return !!(this.extrasBusy || this.w.loading || this.w.queue.size || [...this.tiles.values()].some(e => e.bm && !e.mesh) || [...this.tiles.values()].some(e => !e.mesh));
+  }
+  /**
+   * Zeichnen. Mit o.cache (Scene3): die ruhende Landschaft (Gelände, Häuser, Bäume, Himmel, Schatten) wird nur neu gerechnet,
+   * wenn sich Kamera, Licht oder Kacheln ändern; sonst wird das gespeicherte Bild samt Tiefe hingelegt und nur, was sich bewegt
+   * (Wind, Kabinen, Wolken: Ebene 1), darüber gezeichnet. Das macht Wind und Kabinen auf dem Handy flüssig.
+   */
+  _draw(c, stat) {
+    const r = this.renderer;
+    if (!this.o.cache || !r.backend?.isWebGLBackend) {
+      c.layers.enableAll(); this.sun.shadow.needsUpdate = true; r.render(this.scene, c); c.layers.set(0); return;
+    }
+    const sz = r.getDrawingBufferSize(this._sz ||= new THREE.Vector2());
+    if (!this._bg || this._bg.width !== sz.x || this._bg.height !== sz.y) {
+      this._bg?.dispose();
+      const dt = new THREE.DepthTexture(sz.x, sz.y); dt.type = THREE.FloatType;
+      this._bg = new THREE.RenderTarget(sz.x, sz.y, { type: THREE.HalfFloatType, samples: 4, depthTexture: dt });
+      if (!this._quad) {
+        const qm = new THREE.MeshBasicNodeMaterial(); qm.fog = false;
+        this._bgT = texture(this._bg.texture); this._bgD = texture(dt);
+        qm.colorNode = this._bgT.rgb; qm.depthNode = this._bgD.x; qm.depthTest = false; qm.depthWrite = true;
+        this._quad = new THREE.QuadMesh(qm);
+      } else { this._bgT.value = this._bg.texture; this._bgD.value = dt; }
+      this.dirty = true;
+    }
+    const e = c.matrixWorld.elements, pj = c.projectionMatrix.elements;
+    let sig = stat + '|' + pj[0].toFixed(5) + ',' + pj[5].toFixed(5) + ',' + pj[10].toFixed(6);
+    for (let i = 0; i < 16; i++) sig += ',' + e[i].toFixed(2);
+    if (this.dirty || sig !== this._sig) {
+      this._sig = sig; this.dirty = false; this.bgFrames = (this.bgFrames || 0) + 1;
+      c.layers.set(0); this.sun.shadow.needsUpdate = true;
+      r.setRenderTarget(this._bg); r.render(this.scene, c); r.setRenderTarget(null);
+    }
+    this._quad.render(r);
+    let dyn = false; this.scene.traverseVisible(o => { if (!dyn && o.layers.mask === 2 && (o.geometry || o.isSprite)) dyn = true; });
+    if (dyn) { c.layers.set(1); const ac = r.autoClear; r.autoClear = false; r.render(this.scene, c); r.autoClear = ac; }
+    c.layers.set(0);
   }
   /* ---- Häuser (swissBUILDINGS3D, Stufe 9) und Bäume (Stufe 10) in der Nähe der Kamera */
   _extras(list, eye) {
@@ -463,11 +502,11 @@ export class Welt3 {
   }
   /* ---- Fahrende Kabinen: Pendelbahnen (rot, mit Halt), Gondeln (hell) und Sessel (dunkel) im Umlauf */
   _cabins(eye) {
-    const L0 = this.lifts; if (!L0 || !L0.length || this.o.lifts === false) return false;
+    const L0 = this.lifts, o3 = this.o; if (!L0 || !L0.length || this.o.lifts === false) return false;
     if (!this._cab) {
       const g = new THREE.BoxGeometry(1, 1, 1); g.translate(0, -0.5, 0);
       const im = this._cab = new THREE.InstancedMesh(g, new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0.1 }), 3000);
-      im.castShadow = true; im.frustumCulled = false; im.count = 0; this.scene.add(im);
+      im.castShadow = !o3.cache; im.frustumCulled = false; im.count = 0; im.layers.set(1); this.scene.add(im);
     }
     const im = this._cab, t = this.time, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), C = new THREE.Color(), vis = 5500;
     let n = 0;
