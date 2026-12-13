@@ -1384,7 +1384,9 @@ function renderProfile() {
       <div class="seg" role="group" aria-label="Bewegung" style="margin-top:10px">${[['full', 'Volle Bewegung'], ['calm', 'Ruhig']].map(([k, n]) => `<button type="button" data-act="motion" data-v="${k}" aria-pressed="${(k === 'calm') === MO.calm}">${n}</button>`).join('')}</div>
       <p class="fine">«Ruhig»: weniger leuchtende Teilchen in 3D, kein Schein, langsamer und ohne Anflug ins Tal beim Öffnen. Die Daten bleiben gleich.</p>
       <div class="seg" role="group" aria-label="3D-Look" style="margin-top:10px">${[['glow', 'Hell mit Leuchten'], ['dark', 'Nacht-Look'], ['day', 'Ohne Leuchten']].map(([k, n]) => `<button type="button" data-act="glowset" data-v="${k}" aria-pressed="${k === (!MO.glow ? 'day' : MO.dark ? 'dark' : 'glow')}">${n}</button>`).join('')}</div>
-      <p class="fine">Look: «Hell mit Leuchten» lässt die Karte fast wie am Tag, Wind und Thermik leuchten trotzdem. «Nacht-Look» dunkelt alles stark ab. «Ohne Leuchten» zeigt die Karte in normalen Farben.</p></div>
+      <p class="fine">Look: «Hell mit Leuchten» lässt die Karte fast wie am Tag, Wind und Thermik leuchten trotzdem. «Nacht-Look» dunkelt alles stark ab. «Ohne Leuchten» zeigt die Karte in normalen Farben.</p>
+      <div class="seg" role="group" aria-label="3D-Grafik" style="margin-top:10px">${[['old', 'Bewährt'], ['new', 'Neue 3D-Welt (Test)']].map(([k, n]) => `<button type="button" data-act="w3set" data-v="${k}" aria-pressed="${(k === 'new') === w3On()}">${n}</button>`).join('')}</div>
+      <p class="fine">«Neue 3D-Welt»: echte Bäume, Häuser, Wolken und Licht (Three.js). Noch im Test: wenn es auf deinem Gerät ruckelt, wieder «Bewährt» wählen.</p></div>
     <div class="panel"><h3>Hilfe</h3><div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn sec" type="button" data-act="intro">Einführung nochmals ansehen</button>${ME.user ? '<button class="btn sec" type="button" data-act="feedback">Rückmeldung an Lars</button>' : ''}</div></div>
     ${accountPanel()}
     <details class="prof-tech" ${S.techOpen ? 'open' : ''}><summary><span class="prof-h">Technik und Daten</span><span class="fine">Verbrauch, was AFC gelernt hat, Datenquellen, Datenschutz</span></summary>
@@ -4986,6 +4988,7 @@ document.addEventListener('click', async e => {
     case 'v3dview': v3dView(b.dataset.v); break;
     case 'view': mapView(b.dataset.v); break;
     case 'v3dglow': MO.glow = !MO.glow; store.set('v3dGlow3', MO.glow); b.setAttribute('aria-pressed', String(MO.glow)); motionSync(); if (V3.mode === 'site') v3dSiteHud(); else if (V3.mode === 'region') v3dRegionHud(); break;
+    case 'w3set': { const on = b.dataset.v === 'new'; try { if (on) localStorage.setItem('afc-w3', '1'); else localStorage.removeItem('afc-w3'); } catch { /* privat */ } $$('[data-act="w3set"]').forEach(x => x.setAttribute('aria-pressed', String((x.dataset.v === 'new') === on))); if (on) v3dEngine(); toast(on ? 'Neue 3D-Welt ist an. Öffne eine 3D-Ansicht.' : 'Wieder die bewährte 3D-Ansicht.'); break; }
     case 'v3dcalm': case 'motion': MO.calm = a === 'motion' ? b.dataset.v === 'calm' : !MO.calm; store.set('ruhig', MO.calm); $$('[data-act="v3dcalm"]').forEach(x => x.setAttribute('aria-pressed', String(MO.calm))); motionSync(); if (a === 'motion') render(); break;
     case 'v3dtog': {
       const k = ['wind', 'clouds'].includes(b.dataset.v) ? b.dataset.v : 'cables'; V3[k] = !V3[k]; b.setAttribute('aria-pressed', String(V3[k]));
@@ -5821,11 +5824,14 @@ function v3dFail(msg) { const el = $('#v3dLoad'); if (el) { el.hidden = false; e
 const DEM_AWS = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 /** swissALTI3D von swisstopo (auf rund 13 m gemittelt, tools/swisstopo-dem.py); ausserhalb des Berner Oberlands die offenen 30-m-Daten. */
 const DEM_URL = '/dem/{z}/{x}/{y}.png', DEM_O = { maxZ: 13, fallback: DEM_AWS };
-const RELIEF_NOTE = dem => (dem ? (dem.z >= 13 ? 'Relief aus swissALTI3D von swisstopo (rund 13 m).' : 'Relief aus swissALTI3D von swisstopo.') : 'Relief aus dem 250-m-Geländemodell: zeigt die Lage, nicht jede Kante.');
+const RELIEF_NOTE = dem => (V3.scene?.W ? 'Gelände swissALTI3D, Luftbild SWISSIMAGE (swisstopo).' : dem ? (dem.z >= 13 ? 'Relief aus swissALTI3D von swisstopo (rund 13 m).' : 'Relief aus swissALTI3D von swisstopo.') : 'Relief aus dem 250-m-Geländemodell: zeigt die Lage, nicht jede Kante.');
 /** Feines Höhenmodell für den Ausschnitt; null bei grossem Ausschnitt, ohne Netz oder wenn es zu lange dauert (dann grobes Relief). */
 async function v3dDem(g, area, timeout = 7000) {
   const el = $('#v3dLoad span'); if (el && !$('#v3dLoad').hidden) el.textContent = 'Feines Gelände wird geladen …';
   const eng = v3dEngine();
+  // Gebiet mit echter Welt (swisstopo-Kacheln): das alte Höhenmodell braucht es nicht, die Welt-Kacheln schon jetzt vorladen
+  const AW = window.AFCWelt, w = AW?.shared('/welt');
+  if (w && area && w.covers(area.lat, area.lon)) { w.prefetch(area.lat, area.lon, Math.min(area.radius || 4000, 4000), 6, 5000).catch(() => {}); await eng; return null; }
   try { return await AFC3D.loadDem(DEM_URL, area, { ...DEM_O, grid: g, timeout }); } catch { return null; } finally { await eng; }
 }
 /* ---- Neue 3D-Ansicht (Three.js + WebGPU, sonst WebGL2) für die echte Welt, wo swisstopo-Kacheln das Gebiet abdecken.
@@ -5917,7 +5923,16 @@ function v3dScene(g, area) {
   // Echte Welt (swisstopo-Kacheln): Schnee aus der Schneekarte bzw. nach Jahreszeit des gewählten Tags
   sc.setSnow(SNOW.data, v3dMonth());
   sc.onWelt = ok => { if (V3.scene !== sc || !ok) return; $('#v3dBaseBtn').hidden = false; v3dAttr(); if (V3.reg) { V3.reg.mk = null; v3dRegionMarkers(); } };
-  $('#v3dLoad').hidden = true;
+  // Echte Welt kommt gleich: nicht zuerst das alte Relief zeigen und dann umspringen, sondern kurz warten und weich einblenden
+  if (sc.W && !sc.welt) {
+    const els = () => document.querySelectorAll('#v3dStage > .v3d-c, #v3dStage > .v3d-labels');
+    els().forEach(e => { e.style.opacity = '0'; });
+    { const el = $('#v3dLoad span'); if (el) el.textContent = 'Echte Welt wird geladen …'; }
+    let done = false;
+    const show = () => { if (done || V3.scene !== sc) return; done = true; els().forEach(e => { e.style.transition = 'opacity .35s'; e.style.opacity = ''; }); $('#v3dLoad').hidden = true; };
+    const t = setTimeout(show, 5500), prev = sc.onWelt;
+    sc.onWelt = ok => { clearTimeout(t); show(); prev?.(ok); };
+  } else $('#v3dLoad').hidden = true;
   return sc;
 }
 /** Quellenhinweis unten im 3D-Bild: mit der echten Welt immer sichtbar (Gelände, Häuser, Namen sind swisstopo-Daten). */

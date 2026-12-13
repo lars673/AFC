@@ -157,3 +157,20 @@ test('Bucket füllen: alle Pakete aus der Liste kopieren, dann Fertig-Marke; zwe
   assert.ok(store.has('welt/v1/fertig'));
   const g = gets; assert.equal(await syncWelt(remote, bucket), true); assert.equal(gets, g);
 });
+
+test('warm: Gesamtverzeichnis und basis in einem Abruf, danach jede Kachel mit höchstens einem Abruf', async () => {
+  const basis = buildPack([{ z: 3, x: 1, y: 2, ext: 'h', buf: Buffer.from('BASIS') }]);
+  const c = buildPack([{ z: 7, x: 9, y: 9, ext: 'webp', buf: Buffer.from('KACHEL7') }]);
+  const ix = p => p.subarray(0, 8 + p.readUInt32LE(4) * 28);
+  const parts = [Buffer.from('AFCI'), Buffer.alloc(4)]; parts[1].writeUInt32LE(2);
+  for (const [n, p] of [['basis', basis], ['c2_2', c]]) { const l = Buffer.alloc(4); l.writeUInt32LE(ix(p).length); parts.push(Buffer.from([n.length]), Buffer.from(n, 'latin1'), l, ix(p)); }
+  const files = { 'index.afci': zlib.gzipSync(Buffer.concat(parts)), 'basis.afcp': basis, 'c2_2.afcp': c }, calls = [];
+  const remote = { async get(name, range) { calls.push(name + (range ? ' ' + range : '')); const b = files[name]; if (!b) return null; if (!range) return b; const [a, e] = range.slice(6).split('-').map(Number); return b.subarray(a, e + 1); } };
+  const W = createWelt({ remote, block: 64 });
+  assert.equal(await W.warm(), true);
+  assert.deepEqual(calls, ['index.afci', 'basis.afcp']);
+  assert.equal(String(await W.get(3, 1, 2, 'h')), 'BASIS');
+  assert.equal(calls.length, 2, 'basis kommt aus dem Speicher');
+  assert.equal(String(await W.get(7, 9, 9, 'webp')), 'KACHEL7');
+  assert.equal(calls.filter(x => x.startsWith('c2_2')).length, 1, 'Verzeichnis war schon da: nur noch der Datenblock');
+});

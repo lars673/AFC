@@ -106,7 +106,7 @@
     constructor(base = '/welt', o = {}) {
       this.base = base.replace(/\/$/, '') + '/' + VER;
       this.root = new Node(this, 0, 0, 0, null);
-      this.maxLoad = o.maxLoad || 12;
+      this.maxLoad = o.maxLoad || 16;
       this.loading = 0; this.queue = new Map(); this.listeners = new Set(); this.frame = 0;
       this.ready = 0; this.failed = false; this.meta = null;
     }
@@ -199,6 +199,18 @@
     async prefetch(lat, lon, radius, zTo, timeout = 6000) {
       const [e, n] = toLV(lat, lon), t0 = performance.now();
       const hit = nd => nd.e0 < e + radius && nd.e0 + nd.s > e - radius && nd.n0 < n + radius && nd.n0 + nd.s > n - radius;
+      // Alle Stufen gleichzeitig anfordern statt eine nach der anderen (die Lage jeder Kachel ist bekannt; was es nicht gibt, meldet 404)
+      this.frame++;
+      for (let z = 0; z <= zTo; z++) {
+        const s = size(z), x0 = Math.floor((e - radius - E0) / s), x1 = Math.floor((e + radius - E0) / s), y0 = Math.floor((n - radius - N0) / s), y1 = Math.floor((n + radius - N0) / s);
+        for (let x = Math.max(0, x0); x <= x1; x++) for (let y = Math.max(0, y0); y <= y1; y++) {
+          if (x >= 1 << z || y >= 1 << z) continue;
+          let nd = this.root, ok = true;
+          for (let l = 1; l <= z && ok; l++) { const sh = z - l, i = ((x >> sh) & 1) | (((y >> sh) & 1) << 1); if (nd.st === 2 && !nd.has(i)) ok = false; else nd = nd.child(i); }
+          if (ok && nd.st === 0) this.want(nd, nd.z);
+        }
+      }
+      this.pump();
       for (;;) {
         let missing = 0;
         const walk = nd => {
