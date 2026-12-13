@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '12.35';
+const APP_VER = '12.36';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -3807,7 +3807,7 @@ function initMap() {
   if (RUHIG() && wide()) M.map.panBy([-210, 0], { animate: false });   // links liegt die Spalte mit Panel und Liste
   M.group = L.layerGroup().addTo(M.map);
   M.sites = L.layerGroup().addTo(M.map);
-  M.map.on('zoomend', () => { if (S.plan) drawSites(); });
+  M.map.on('zoomend', () => { if (S.plan) { drawSites(); drawStations(); } });
   M.map.on('dragstart', () => { if (onMap()) topCompact(true); });
   M.map.on('zoomstart', e => { if (onMap() && !M.flying) topCompact(true); });
   setBase(BASES[store.get('base')] ? store.get('base') : 'color');
@@ -3822,18 +3822,43 @@ function initMap() {
   updateAir();
   return true;
 }
-function arrowIcon(dir, label, cls = '') {
-  return L.divIcon({ className: '', iconSize: [44, 34], iconAnchor: [22, 17], html: `<div class="mk-s ${cls}">${arrow(dir)}<span>${esc(label)}</span></div>` });
-}
-/** Live-Wind einer Station: «Wind/Böen», Farbe nach den Böen, blass wenn die Messung älter als 40 Minuten ist. */
 /** Im Modus «Wind jetzt» bekommen Stationen, an denen die Prognose deutlich daneben liegt, einen Ring; Antippen zeigt beide Werte. */
 function stationNow(st) { return W.meas?.stations.find(x => x.name === st.name) || null; }
 function drawStationsNow() { if (M.map && S.plan && onMap()) renderMap(); }
-function stationIcon(st) {
-  const g = num(st.gust) ? Math.round(st.gust) : null, age = ageMin(st.time, st.age);
-  const c = g == null ? '' : g >= 35 ? 'g-hi' : g >= 25 ? 'g-mid' : 'g-ok';
+/* Messstationen wie bei Burnair (12.36): farbige Scheibe mit Pfeil (wohin der Wind weht, Farbe = Mittelwind),
+   daneben Mittelwind und Böen je mit eigener Farbe (gleiche Skala wie die Windkarte). Weit herausgezoomt
+   oder wenn sich Stationen drängen, nur die Scheibe; Antippen zeigt immer alles samt Verlauf. */
+const DARK_ON = new Set(['#d9b300', '#ef8a1f']);
+const wChip = (v, cls) => { if (!num(v)) return ''; const c = windColor(v); return `<b class="${cls}${DARK_ON.has(c) ? ' dk' : ''}" style="--c:${c}">${Math.round(v)}</b>`; };
+function stationIcon(st, compact) {
+  const w = num(st.wind) ? st.wind : 0, g = num(st.gust) ? st.gust : null, age = ageMin(st.time, st.age);
   const m = stationNow(st), off = m && (Math.abs(m.wind - m.fcWind) >= 10 || (Math.max(m.wind, m.fcWind) >= 12 && Math.abs(((m.dir - m.fcDir + 540) % 360) - 180) >= 60));
-  return arrowIcon(st.dir, g != null ? `${Math.round(st.wind)}/${g}` : String(Math.round(st.wind)), c + (age > 40 ? ' old' : '') + (m ? ' meas' : '') + (off ? ' off' : ''));
+  const cls = (age > 40 ? ' old' : '') + (m ? ' meas' : '') + (off ? ' off' : '') + (compact ? ' cp' : '') + (DARK_ON.has(windColor(w)) ? ' dk' : '');
+  const disc = `<i class="mk-wd" style="--c:${windColor(w)}">${w < 2 || !num(st.dir) ? '<i class="mk-calm"></i>' : windArrow((st.dir + 180) % 360, w, g)}</i>`;
+  const html = `<div class="mk-w${cls}">${disc}${compact ? '' : `<span class="mk-wn">${wChip(w, 'mk-wm')}${g != null ? wChip(g, 'mk-wg') : ''}</span>`}</div>`;
+  return L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12], html });
+}
+/** Zeichnet die Stationen neu (nach Daten, Zoom oder Ebenen). Stationen ohne Platz rücken als kleine Scheibe nach. */
+function drawStations() {
+  if (!M.map || !S.plan) return;
+  if (!M.st) M.st = L.layerGroup().addTo(M.map);
+  M.st.clearLayers();
+  const i = $('#layerPanel input[value="stations"]');
+  if (i && !i.checked) return;
+  const z = M.map.getZoom(), list = (S.plan.stations || []).filter(st => num(st.wind) && num(st.lat));
+  // Wichtig zuerst: frische, windige Stationen; Modellstationen vor reinen Kartenstationen
+  list.sort((a, b) => (ageMin(a.time, a.age) > 40) - (ageMin(b.time, b.age) > 40) || !!a.map - !!b.map || (b.gust ?? b.wind) - (a.gust ?? a.wind));
+  const placed = [], sites = S.plan.sites.map(s => M.map.project([s.lat, s.lon], z));
+  for (const st of list) {
+    const p = M.map.project([st.lat, st.lon], z);
+    // volles Schild braucht etwa 80 x 26 Pixel rechts der Scheibe; sonst nur die Scheibe
+    const full = z >= 10 && !placed.some(q => q.full && Math.abs(q.p.x - p.x) < 84 && Math.abs(q.p.y - p.y) < 28) && !sites.some(q => q.x - p.x > -14 && q.x - p.x < 74 && Math.abs(q.y - p.y) < 24);
+    if (!full && placed.some(q => q.p.distanceTo(p) < 18)) continue;
+    placed.push({ p, full });
+    const title = `${st.name}${st.alt != null ? ` (${Math.round(st.alt)} m)` : ''}: ${Math.round(st.wind)} km/h aus ${dirLabel(st.dir)}${num(st.gust) ? `, Böen ${Math.round(st.gust)}` : ''}`;
+    L.marker([st.lat, st.lon], { icon: stationIcon(st, !full), title, keyboard: true, zIndexOffset: full ? -500 : -900 })
+      .on('click', () => (RT.active ? routeClick({ lat: st.lat, lng: st.lon }) : mapSheet('station', st.code))).addTo(M.st);
+  }
 }
 function renderMap() {
   syncWindBar();
@@ -3850,10 +3875,7 @@ function renderMap() {
   if (showOv('landings')) for (const l of S.plan.landings || []) {
     L.marker([l.lat, l.lon], { icon: L.divIcon({ className: '', iconSize: [14, 14], iconAnchor: [7, 7], html: '<div class="mk-l"></div>' }), title: 'Landeplatz ' + l.name, keyboard: true }).on('click', () => (RT.active ? routeClick({ lat: l.lat, lng: l.lon }, l.alt) : mapSheet('landing', l.id))).addTo(M.group);
   }
-  if (showOv('stations')) for (const st of S.plan.stations || []) {
-    if (!num(st.wind)) continue;
-    L.marker([st.lat, st.lon], { icon: stationIcon(st), title: `${st.name}: ${Math.round(st.wind)} km/h aus ${dirLabel(st.dir)}${num(st.gust) ? `, Böen ${Math.round(st.gust)}` : ''}`, keyboard: true }).on('click', () => (RT.active ? routeClick({ lat: st.lat, lng: st.lon }) : mapSheet('station', st.code))).addTo(M.group);
-  }
+  drawStations();
 }
 /**
  * Startplätze auf der Karte. Liegen Punkte näher als 38 Pixel beieinander (z.B. fünf Starts am Amisbühl),
@@ -4879,9 +4901,38 @@ function mapSheet(kind, id) {
     h = `<div class="sheet-top"><div><h3>${esc(t.title)}</h3><p class="fine" style="margin:0">${t.elev} m · ${T.data?.t ? new Date(T.data.t).getHours() : W.hour} Uhr · Schätzung</p></div></div><ul class="why-list">${t.why.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${airHere(id.lat, id.lng)}<div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   } else {
     const st = S.plan.stations.find(x => x.code === id);
-    h = `<div class="sheet-top"><div><h3>${esc(st.name)}</h3><p class="fine" style="margin:0">${st.alt ?? '–'} m · ${ageTxt(ageMin(st.time, st.age))}</p></div></div><div class="kv"><div><b>${Math.round(st.wind)} ${arrow(st.dir)}</b><span>Wind km/h aus ${dirLabel(st.dir)}</span></div><div><b>${num(st.gust) ? Math.round(st.gust) : '–'}</b><span>Böen km/h</span></div><div><b>${num(st.temp) ? st.temp.toFixed(1) + '°' : '–'}</b><span>Temperatur</span></div></div>${(m => m ? `<p class="fine" style="margin:8px 0 0">Prognose für jetzt: ${m.fcWind} km/h aus ${dirLabel(m.fcDir)}. Gemessen: ${m.wind} km/h aus ${dirLabel(m.dir)}${Math.abs(m.wind - m.fcWind) >= 10 ? `, also ${m.wind > m.fcWind ? 'deutlich mehr' : 'deutlich weniger'} als vorhergesagt` : ''}.</p>` : '')(stationNow(st))}<div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
+    h = `<div class="sheet-top"><div><h3>${esc(st.name)}</h3><p class="fine" style="margin:0">${st.alt ?? '–'} m · ${ageTxt(ageMin(st.time, st.age))} · MeteoSchweiz</p></div></div><div class="kv st-kv"><div><b>${wChip(st.wind, 'mk-wm')} ${num(st.dir) ? arrow((st.dir + 180) % 360) : ''}</b><span>Wind km/h aus ${dirLabel(st.dir)}</span></div><div><b>${num(st.gust) ? wChip(st.gust, 'mk-wg') : '–'}</b><span>Böen km/h</span></div><div><b>${num(st.temp) ? st.temp.toFixed(1) + '°' : '–'}</b><span>Temperatur</span></div></div>${(m => m ? `<p class="fine" style="margin:8px 0 0">Prognose für jetzt: ${m.fcWind} km/h aus ${dirLabel(m.fcDir)}. Gemessen: ${m.wind} km/h aus ${dirLabel(m.dir)}${Math.abs(m.wind - m.fcWind) >= 10 ? `, also ${m.wind > m.fcWind ? 'deutlich mehr' : 'deutlich weniger'} als vorhergesagt` : ''}.</p>` : '')(stationNow(st))}<div class="st-hist" data-code="${esc(st.code)}"><p class="fine" style="margin:0">Verlauf wird geladen …</p></div><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   }
   el.innerHTML = h; el.hidden = false;
+  if (kind === 'station') stationHist(id);
+}
+/** Letzte 3 Stunden einer Station: Fläche = Mittelwind, Linie = Böen, Pfeile = Richtung, Farben wie auf der Karte. */
+async function stationHist(code) {
+  const box = () => $(`#mapSheet .st-hist[data-code="${code}"]`);
+  let j = null;
+  try { const r = await fetch('/api/station?code=' + encodeURIComponent(code), { cache: 'no-cache' }); if (r.ok) j = await r.json(); } catch { /* offline */ }
+  const el = box();
+  if (!el) return;
+  const hs = (j?.hist || []).filter(x => num(x.w));
+  if (hs.length < 3) { el.innerHTML = ''; return; }
+  el.innerHTML = stationHistSvg(hs);
+}
+function stationHistSvg(hs) {
+  const W0 = 320, H0 = 96, padL = 4, padR = 26, top = 14, bot = 18, t0 = Date.parse(hs[0].t), t1 = Date.parse(hs.at(-1).t);
+  const max = Math.max(20, ...hs.map(x => x.g ?? x.w)) * 1.1, span = Math.max(1, t1 - t0);
+  const X = t => padL + (Date.parse(t) - t0) / span * (W0 - padL - padR), Y = v => top + (1 - v / max) * (H0 - top - bot);
+  const id = 'sh' + Math.random().toString(36).slice(2, 7);
+  const stops = WIND_COLORS.flatMap(([lim, c], i) => { const lo = i ? WIND_COLORS[i - 1][0] : 0; if (lo >= max) return []; const hi = Math.min(max, lim); return [[1 - hi / max, c], [1 - lo / max, c]]; })
+    .sort((a, b) => a[0] - b[0]).map(([o, c]) => `<stop offset="${o.toFixed(3)}" stop-color="${c}"/>`).join('');
+  const area = `M${X(hs[0].t).toFixed(1)},${Y(0)} ` + hs.map(x => `L${X(x.t).toFixed(1)},${Y(x.w).toFixed(1)}`).join(' ') + ` L${X(hs.at(-1).t).toFixed(1)},${Y(0)} Z`;
+  const gl = hs.filter(x => num(x.g)), gust = gl.length > 1 ? `<path d="${gl.map((x, i) => `${i ? 'L' : 'M'}${X(x.t).toFixed(1)},${Y(x.g).toFixed(1)}`).join(' ')}" fill="none" stroke="url(#${id})" stroke-width="2" stroke-dasharray="3 2.5" stroke-linecap="round"/>` : '';
+  const every = Math.max(1, Math.round(hs.length / 6)), arrows = hs.filter((x, i) => num(x.d) && x.w >= 2 && (i % every === 0 || i === hs.length - 1)).map(x => `<g transform="translate(${X(x.t).toFixed(1)},7) rotate(${Math.round(x.d)})"><path d="M0,-5 L0,5 M-3.2,1.8 L0,5 L3.2,1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>`).join('');
+  const hrs = []; for (let t = Math.ceil(t0 / 3600000) * 3600000; t <= t1; t += 3600000) hrs.push(t);
+  const ax = hrs.map(t => { const x = X(new Date(t).toISOString()); return `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${top}" y2="${H0 - bot}" class="sh-grid"/><text x="${x.toFixed(1)}" y="${H0 - 4}" text-anchor="middle">${new Date(t).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' })}</text>`; }).join('');
+  const last = hs.at(-1), lab = v => `<text x="${W0 - padR + 4}" y="${(Y(v) + 4).toFixed(1)}" class="sh-v">${Math.round(v)}</text>`;
+  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const trend = (() => { const a = hs.slice(0, Math.min(3, hs.length)), b = hs.slice(-3), d = avg(b.map(x => x.w)) - avg(a.map(x => x.w)); return Math.abs(d) < 4 ? 'gleichbleibend' : d > 0 ? `zunehmend (+${Math.round(d)} km/h)` : `abnehmend (${Math.round(d)} km/h)`; })();
+  return `<p class="st-hist-h"><b>Letzte ${Math.round(span / 3600000)} Stunden</b> <span>Wind ${trend}</span></p><svg class="st-hist-svg" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Wind und Böen der letzten Stunden, ${trend}"><defs><linearGradient id="${id}" x1="0" y1="${top}" x2="0" y2="${H0 - bot}" gradientUnits="userSpaceOnUse">${stops}</linearGradient></defs>${ax}<path d="${area}" fill="url(#${id})" opacity=".42"/><path d="${hs.map((x, i) => `${i ? 'L' : 'M'}${X(x.t).toFixed(1)},${Y(x.w).toFixed(1)}`).join(' ')}" fill="none" stroke="url(#${id})" stroke-width="2.4" stroke-linejoin="round"/>${gust}${arrows}${lab(last.w)}${num(last.g) && last.g - last.w >= 3 ? lab(last.g) : ''}</svg><p class="fine sh-key"><span><span class="sh-k a"></span> Mittelwind</span><span><span class="sh-k g"></span> Böen</span><span>Pfeil: wohin der Wind weht</span></p>`;
 }
 function locate() {
   if (!navigator.geolocation) return toast('Standort wird von diesem Gerät nicht unterstützt');

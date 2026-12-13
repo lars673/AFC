@@ -47,6 +47,15 @@ test('Server liefert Plan, Detail, Health – guter Tag', async () => {
     const r2 = await fetch(s.base + '/api/plan?level=normal', { headers: { 'If-None-Match': r.headers.get('etag') } });
     assert.equal(r2.status, 304);
     assert.ok(p.stations.length >= 5);
+    // Kartenstation ausserhalb des Modellrahmens: auf der Karte (map), aber nicht im Modell und nicht in «Wind jetzt»
+    const pix = p.stations.find(x => x.code === 'PIX');
+    assert.ok(pix && pix.map === true && Number.isFinite(pix.wind) && Number.isFinite(pix.gust), JSON.stringify(p.stations.map(x => x.code)));
+    assert.ok(!p.stations.some(x => x.code === 'ZZZ'));
+    assert.ok(p.stations.filter(x => !x.map).length >= 5);
+    const hist = await (await fetch(s.base + '/api/station?code=PIX')).json();
+    assert.ok(hist.hist.length >= 1 && Number.isFinite(hist.hist[0].w) && Number.isFinite(hist.hist[0].g));
+    assert.equal((await fetch(s.base + '/api/station?code=ZZZ')).status, 404);
+    assert.equal((await fetch(s.base + '/api/station?code=../x')).status, 404);
     assert.ok(p.region.days[0].hours.length > 0);
     // Detail
     const d = await (await fetch(s.base + '/api/site/' + p.sites[0].id)).json();
@@ -75,6 +84,7 @@ test('Server liefert Plan, Detail, Health – guter Tag', async () => {
     const wn = await (await fetch(s.base + '/api/wind?level=10m&now=1')).json();
     assert.equal(wn.u.length, wn.grid.nx * wn.grid.ny);
     assert.ok(wn.measured.stations.length > 0 && wn.measured.stations.every(x => Number.isFinite(x.wind) && Number.isFinite(x.fcWind)));
+    assert.ok(!wn.measured.stations.some(x => x.name === 'Pilatus Test'));
     const tn = await (await fetch(s.base + '/api/thermal?now=1')).json();
     assert.ok(tn.wind['10m'].u.length === wn.u.length && tn.measured.at);
     // Thermikkarte: Wetterwerte je Rasterpunkt und Geländeraster
