@@ -384,7 +384,7 @@
         float k = cover*1.3 - smoothstep(.55, .25, n.y)*.55 - forest*.45 + (nz - .5)*.35 + max(0., -dot(n.xz, u_sun.xz))*.08;
         float sw = smoothstep(.42, .62, k)*(1. - wa)*(1. - .7*forest);   // im Wald bleibt es dunkel, nur etwas Schnee zwischen den Bäumen
         // Schnee: hell, aber mit Relief; Schatten bläulich (Himmelslicht), Sonnenseite warm
-        vec3 sc = vec3(.84, .87, .93)*(u_amb*vec3(.8, .87, 1.02)*(.7 + .3*n.y) + u_sunCol*dif*.74)*(1. + v_cv*.12);
+        vec3 sc = vec3(.84, .87, .93)*(u_amb*vec3(.8, .87, 1.02)*(.7 + .3*n.y) + u_sunCol*dif*(.74 + .3*smoothstep(.35, .05, u_sun.y)))*(1. + v_cv*.12);
         pl = mix(pl, sc, sw);
       }
       if (wa > .01) {
@@ -468,7 +468,7 @@
       vec3 p = a_ip + vec3(r2.x*w*(1. + .12*sin(a_v.y*9. + rnd*20.)), a_v.y*hgt, r2.y*w*(1. + .12*cos(a_v.y*7. + rnd*13.)));
       v_lp = vec3(r2.x, a_v.y*2., r2.y)*3. + rnd*17.;
       float ph = u_time*1.3 + a_ip.x*.21 + a_ip.z*.17; p.xz += vec2(sin(ph), cos(ph*.8))*.14*a_v.y*k;
-      v_pos = p; v_n = normalize(vec3(a_vn.x/w, a_vn.y/max(hgt, .1), a_vn.z/w)); v_col = a_ic; v_y = a_v.y;
+      v_pos = p; v_n = normalize(vec3(a_vn.x/w, a_vn.y/max(hgt, .1), a_vn.z/w)); v_col = a_ic*vec3(.88 + .16*rnd, .9 + .22*fract(rnd*7.3), .86 + .2*fract(rnd*3.1)); v_y = a_v.y;   // jeder Baum etwas anders grün
       gl_Position = u_mvp*vec4(p, 1.);
     }`;
   const FS_TR = HI + WX_COM + `
@@ -479,7 +479,7 @@
       vec3 n = normalize(v_n + vec3(sin(q.y*3.1 + q.x), cos(q.z*2.9 - q.y), sin(q.x*2.7 + q.z))*.35); float sh = shAt(v_pos, n), nd = dot(n, u_sun);
       float dif = (max(nd, 0.)*.85 + max(-nd, 0.)*.12)*sh;          // etwas Licht scheint durchs Laub
       vec3 L = u_amb*(.72 + .3*n.y) + u_sunCol*dif;
-      vec3 base = mix(vec3(dot(v_col, vec3(.33))), v_col, 1.25)*.82;
+      vec3 base = mix(vec3(dot(v_col, vec3(.33))), v_col, 1.3)*.94;
       vec3 c = base*(.40*(.35 + .65*dayK()) + .85*L)*(.5 + .5*v_y)*(.82 + .3*nz);
       c = mix(c, c*vec3(.5, .55, .8) + vec3(.01, .01, .04), u_glow);
       gl_FragColor = vec4(haze(c, v_pos), 1.);
@@ -1621,9 +1621,9 @@
       gl.uniformMatrix4fv(P.u.u_mvp, false, mvp);
       gl.uniform3fv(P.u.u_sun, sv);
       // echte Welt: tiefe Sonne kräftiger und wärmer (Abendlicht), Umgebungslicht kühler und schwächer
-      const wk = clamp(1 - e / 22, 0, 1) ** 1.6, sk = clamp((e + 1) / 6, 0, 1), dA = clamp(e / 14, 0, 1);
-      const SC = WT ? [1.0 * sk, (0.93 - 0.36 * wk) * sk, (0.84 - 0.56 * wk) * sk] : [(0.78 + 0.16 * warm) * day, (0.74 - 0.06 * warm) * day, (0.66 - 0.2 * warm) * day];
-      const AM = WT ? [0.2 + 0.32 * dA, 0.23 + 0.32 * dA, 0.33 + 0.27 * dA] : [0.24 + 0.30 * day, 0.27 + 0.30 * day, 0.34 + 0.28 * day];
+      const wk = clamp(1 - e / 22, 0, 1) ** 1.6, sk = clamp((e + 1.5) / 4, 0, 1), dA = clamp(e / 14, 0, 1);   // Alpenglühen: auch knapp über dem Horizont noch kräftiges, rosiges Licht auf den Gipfeln
+      const SC = WT ? [(1.0 + 0.14 * wk) * sk, (0.93 - 0.40 * wk) * sk, (0.84 - 0.50 * wk) * sk] : [(0.78 + 0.16 * warm) * day, (0.74 - 0.06 * warm) * day, (0.66 - 0.2 * warm) * day];
+      const AM = WT ? [0.17 + 0.35 * dA, 0.2 + 0.35 * dA, 0.29 + 0.31 * dA] : [0.24 + 0.30 * day, 0.27 + 0.30 * day, 0.34 + 0.28 * day];
       gl.uniform3fv(P.u.u_sunCol, SC); gl.uniform3fv(P.u.u_amb, AM);
       gl.uniform3fv(P.u.u_eye, eye); gl.uniform3fv(P.u.u_fog, bot); gl.uniform2f(P.u.u_c, 0, 0);
       gl.uniform3f(P.u.u_f, this.R, fogA, fogA + this.R * 2.6);
