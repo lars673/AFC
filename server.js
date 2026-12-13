@@ -28,7 +28,7 @@ import { widgetData, scriptableScript } from './lib/widget.js';
 import { cleanFlight, cleanGear, cleanSettings, cleanBackup, flightsCsv, siteFeedbackByLevel, cleanPilotSnap, voterLevel } from './lib/logbook.js';
 import { loadVapid, sendPush, cleanSubscription } from './lib/webpush.js';
 import { buildNotices, cleanPrefs, groupNotice } from './lib/notify.js';
-import { camUrlOk, makeCache } from './lib/media.js';
+import { camUrlOk, camGeoOk, makeCache } from './lib/media.js';
 import { makeRadar, tileOk as radarTileOk, RADAR_SOURCE } from './lib/radar.js';
 import { parseLive, makeTracker } from './lib/live.js';
 import { measuredWind } from './lib/windnow.js';
@@ -42,6 +42,7 @@ import { zipHas, parseObstacleKmz, indexObstacles, obstaclesInBox, obstaclesNear
 import { httpGet } from './lib/http.js';
 import { createBahnen, bahnPayload, jungfrauPerioden, jungfrauHeute } from './lib/bahnen.js';
 import { createWelt, serveWelt, bucketFromEnv, remoteFromUrl, syncWelt } from './lib/welt.js';
+import { createSplats, serveSplat } from './lib/splats.js';
 import { fetchEnsemble, ensembleCheck, pairDiff, ENS_MIN } from './lib/ensemble.js';
 import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
 import { accuracyData, accuracyHtml } from './lib/genau.js';
@@ -110,6 +111,8 @@ const WELT_URL = process.env.AFC_WELT_URL || 'https://raw.githubusercontent.com/
 const WELT_REMOTE = WELT_URL !== '0' ? remoteFromUrl(WELT_URL, { token: process.env.AFC_WELT_TOKEN }) : null;
 const WELT_BUCKET = bucketFromEnv();
 const WELT = createWelt({ dir: process.env.AFC_WELT_DIR || path.join(dataDir, 'welt'), bucket: WELT_BUCKET, remote: WELT_REMOTE });
+// Fotoechte Startplätze (Splats) aus demselben Daten-Repo, Ordner splats/
+const SPLATS = createSplats({ dir: path.join(dataDir, 'splats'), remote: WELT_URL !== '0' ? remoteFromUrl(WELT_URL.replace(/\/?$/, '/') + 'splats/', { token: process.env.AFC_WELT_TOKEN }) : null });
 if (WELT_REMOTE && WELT_BUCKET) setTimeout(() => syncWelt(WELT_REMOTE, WELT_BUCKET, t => console.log(t)).catch(e => console.error('Welt-Kopie:', e.message)), 20000).unref();
 // Im Internet gehostet (Railway o. ä., AFC_HOSTED=1): Updates kommen per GitHub von selbst, nicht über den Knopf.
 const HOSTED = process.env.AFC_HOSTED === '1';
@@ -2281,8 +2284,10 @@ const STATIC = new Map([
   ['/igc.js', ['lib/igc.js', 'text/javascript; charset=utf-8']],
   ['/lernen.js', ['lib/lernen.js', 'text/javascript; charset=utf-8']], ['/lernen-ui.js', ['lernen-ui.js', 'text/javascript; charset=utf-8']], ['/lernen-3d.js', ['lernen-3d.js', 'text/javascript; charset=utf-8']], ['/lernen-3d-szenen.js', ['lernen-3d-szenen.js', 'text/javascript; charset=utf-8']],
   // Realistische Lern-Szenen (Three.js, MIT) mit Gelände und Wind
-  ['/lernen-real.js', ['lernen-real.js', 'text/javascript; charset=utf-8']], ['/lernen-real-szenen.js', ['lernen-real-szenen.js', 'text/javascript; charset=utf-8']], ['/lernen-schirm.js', ['lernen-schirm.js', 'text/javascript; charset=utf-8']], ['/lernen-real-helfer.js', ['lernen-real-helfer.js', 'text/javascript; charset=utf-8']], ['/lernen-real-manoever.js', ['lernen-real-manoever.js', 'text/javascript; charset=utf-8']],
+  ['/lernen-real.js', ['lernen-real.js', 'text/javascript; charset=utf-8']], ['/lernen-real-szenen.js', ['lernen-real-szenen.js', 'text/javascript; charset=utf-8']], ['/lernen-schirm.js', ['lernen-schirm.js', 'text/javascript; charset=utf-8']], ['/schirm-modell.js', ['schirm-modell.js', 'text/javascript; charset=utf-8']], ['/lernen-real-helfer.js', ['lernen-real-helfer.js', 'text/javascript; charset=utf-8']], ['/lernen-real-manoever.js', ['lernen-real-manoever.js', 'text/javascript; charset=utf-8']],
   ['/vendor/three/three.module.js', ['vendor/three/three.module.js', 'text/javascript; charset=utf-8']], ['/vendor/three/three.core.js', ['vendor/three/three.core.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/objects/Sky.js', ['vendor/three/addons/objects/Sky.js', 'text/javascript; charset=utf-8']],
+  // Flugfilm und echte Welt mit Three.js WebGPU (welt3.js), Video-Verpackung MP4 (mp4-muxer, MIT)
+  ['/welt-cams.js', ['welt-cams.js', 'text/javascript; charset=utf-8']], ['/webcam3d.js', ['webcam3d.js', 'text/javascript; charset=utf-8']], ['/startplatz-splat.js', ['startplatz-splat.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/GaussianSplat.js', ['vendor/three/addons/splat/GaussianSplat.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/CountingSort.js', ['vendor/three/addons/splat/CountingSort.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/GaussianSplatUtils.js', ['vendor/three/addons/splat/GaussianSplatUtils.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/SPZLoader.js', ['vendor/three/addons/splat/SPZLoader.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/GaussianSplatPLYLoader.js', ['vendor/three/addons/splat/GaussianSplatPLYLoader.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/PLYLoader.js', ['vendor/three/addons/splat/PLYLoader.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/fflate.module.js', ['vendor/three/addons/splat/fflate.module.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/zstddec.module.js', ['vendor/three/addons/splat/zstddec.module.js', 'text/javascript; charset=utf-8']], ['/flugfilm.js', ['flugfilm.js', 'text/javascript; charset=utf-8']], ['/flugfilm-regie.js', ['flugfilm-regie.js', 'text/javascript; charset=utf-8']], ['/welt3.js', ['welt3.js', 'text/javascript; charset=utf-8']], ['/vendor/three/three.webgpu.js', ['vendor/three/three.webgpu.js', 'text/javascript; charset=utf-8']], ['/vendor/three/three.tsl.js', ['vendor/three/three.tsl.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/gpu/SkyMesh.js', ['vendor/three/addons/gpu/SkyMesh.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/gpu/WaterMesh.js', ['vendor/three/addons/gpu/WaterMesh.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/gpu/CSMShadowNode.js', ['vendor/three/addons/gpu/CSMShadowNode.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/gpu/CSMFrustum.js', ['vendor/three/addons/gpu/CSMFrustum.js', 'text/javascript; charset=utf-8']], ['/vendor/mp4-muxer/mp4-muxer.mjs', ['vendor/mp4-muxer/mp4-muxer.mjs', 'text/javascript; charset=utf-8']],
   ['/lernen-3d/gelaende.json', ['lernen-3d/gelaende.json', 'application/json; charset=utf-8']], ['/lernen-3d/gelaende.bin', ['lernen-3d/gelaende.bin', 'application/octet-stream']], ['/lernen-3d/wind-sued.bin', ['lernen-3d/wind-sued.bin', 'application/octet-stream']], ['/lernen-3d/wind-nordost.bin', ['lernen-3d/wind-nordost.bin', 'application/octet-stream']], ['/lernen-3d/wind-west.bin', ['lernen-3d/wind-west.bin', 'application/octet-stream']],
   ['/terrain-grid.bin', ['lib/terrain-grid.bin', 'application/octet-stream']],
   ['/landcover-grid.bin', ['lib/landcover-grid.bin', 'application/octet-stream']],
@@ -2290,6 +2295,8 @@ const STATIC = new Map([
   ['/pano.json', ['lib/pano.json', 'application/json; charset=utf-8']],
   ['/icon-192.png', ['icon-192.png', 'image/png']], ['/icon-512.png', ['icon-512.png', 'image/png']],
   // Leaflet liegt im Projekt: Karte lädt vom eigenen Rechner, auch ohne cdnjs (Handy über Tailscale)
+  // neue 3D-Ansicht der echten Welt (Three.js, WebGPU)
+  ...['welt3.js', 'welt3-scene.js', 'vendor/three/three.webgpu.js', 'vendor/three/three.tsl.js', ...['SkyMesh', 'Line2', 'LineSegments2', 'LineGeometry', 'LineSegmentsGeometry'].map(n => `vendor/three/addons/gpu/${n}.js`)].map(f => ['/' + f, [f, 'text/javascript; charset=utf-8']]),
   ['/vendor/leaflet/leaflet.js', ['vendor/leaflet/leaflet.js', 'text/javascript; charset=utf-8']],
   ['/vendor/leaflet/leaflet.css', ['vendor/leaflet/leaflet.css', 'text/css; charset=utf-8']],
   ['/vendor/qrcode/qrcode.js', ['vendor/qrcode/qrcode.js', 'text/javascript; charset=utf-8']],
@@ -2662,17 +2669,24 @@ const server = http.createServer(async (req, res) => {
       // Webcam-Check: eine Webcam-Adresse je Startplatz, die alle sehen. Ändern darf, wer sie hinterlegt hat, oder der Admin.
       if (p === '/api/cams') {
         const me = userOf(req), all = sharedCams();
-        const out = () => Object.fromEntries(Object.entries(all).map(([k, c]) => [k, { u: c.u, by: c.by, at: c.at, own: !authOn() || c.uid === me?.id || isAdmin(req) }]));
+        const out = () => Object.fromEntries(Object.entries(all).map(([k, c]) => [k, { u: c.u, by: c.by, at: c.at, ...(c.geo ? { geo: c.geo } : {}), own: !authOn() || c.uid === me?.id || isAdmin(req) }]));
         if (req.method === 'GET') return sendJson(req, res, 200, { ok: true, cams: out() });
         if (req.method === 'PUT') {
           if (limited(req, 'post', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
           const b = await readBody(req, 2048), id = String(b?.id || ''), cur = all[id];
           if (!SITES.some(x => x.id === id)) return sendJson(req, res, 400, { error: 'Startplatz unbekannt' });
           if (cur && authOn() && cur.uid !== me?.id && !isAdmin(req)) return sendJson(req, res, 403, { error: `Diese Webcam hat ${cur.by || 'jemand anderes'} hinterlegt. Bitte dort oder beim Admin melden.` });
-          if (b.u) {
+          if (b.geo !== undefined && !b.u) {
+            // nur die Ausrichtung in der 3D-Welt ändern (Standort, Blickrichtung, Bildwinkel); null entfernt sie
+            if (!cur) return sendJson(req, res, 400, { error: 'Zuerst eine Webcam hinterlegen' });
+            const geo = b.geo === null ? null : camGeoOk(b.geo);
+            if (b.geo !== null && !geo) return sendJson(req, res, 400, { error: 'Ausrichtung ungültig' });
+            if (geo) cur.geo = { ...geo, by: String(me?.name || '').slice(0, 40), at: nowIso() }; else delete cur.geo;
+          } else if (b.u) {
             const url = camUrlOk(b.u);
             if (!url) return sendJson(req, res, 400, { error: 'Adresse ungültig (nur https, kein lokales Netz)' });
-            all[id] = { u: url, by: String(me?.name || '').slice(0, 40), uid: me?.id || '', at: nowIso() };
+            // neue Adresse: alte Ausrichtung gilt nicht mehr (anderes Bild)
+            all[id] = { u: url, by: String(me?.name || '').slice(0, 40), uid: me?.id || '', at: nowIso(), ...(cur?.u === url && cur.geo ? { geo: cur.geo } : {}) };
           } else delete all[id];
           kvSet('cams', JSON.stringify(all));
           return sendJson(req, res, 200, { ok: true, cams: out() });
@@ -2812,6 +2826,7 @@ const server = http.createServer(async (req, res) => {
     }
     // Echte 3D-Welt: Luftbild SWISSIMAGE und Höhen swissALTI3D (© swisstopo) in Kacheln mit Detailstufen (tools/welt/)
     if (p.startsWith('/welt/') && (req.method === 'GET' || req.method === 'HEAD') && await serveWelt(WELT, req, res, p, SEC)) return;
+    if (p.startsWith('/splats/') && (req.method === 'GET' || req.method === 'HEAD') && await serveSplat(SPLATS, req, res, p, SEC)) return;
     // Feines Gelände aus swissALTI3D (© swisstopo), von tools/swisstopo-dem.py erzeugt: Höhenkacheln im Terrarium-Format
     const dm = /^\/dem\/(1[0-3])\/(\d{1,5})\/(\d{1,5})\.png$/.exec(p);
     if (dm && (req.method === 'GET' || req.method === 'HEAD')) {
