@@ -93,7 +93,7 @@ test('Server liefert Plan, Detail, Health – guter Tag', async () => {
     assert.equal(tr.status, 200);
     const th = await tr.json();
     assert.equal(th.sun.length, th.grid.nx * th.grid.ny);
-    assert.ok(th.sunPos.elev > 20, 'Sonnenhöhe ' + th.sunPos.elev);
+    assert.ok(th.sunPos.elev > 15, 'Sonnenhöhe ' + th.sunPos.elev);   // Mittag um Wintersonnenwende in Interlaken: knapp 20°
     assert.ok(th.top.every(x => x === null || x > 1000) && th.top.some(x => x > 1500), 'Thermikhöhe ' + th.top.slice(0, 3));
     assert.equal(th.wind['800'].u.length, th.grid.nx * th.grid.ny);
     // Tagesfilm: alle Stunden eines Tages in einer Antwort, gleiche Werte wie die Einzelstunde
