@@ -6480,8 +6480,8 @@ async function skyApply() {
     if (tok !== SKY.tok || SKY.sc !== sc) return;
     sc.setClouds(c, noMotion() || !SKY.ready ? 1 : 1500);
     SKY.fog = c?.fog ?? 0;
-    // Wind: feine Fäden am Gelände, wie in der 3D-Ansicht, nur weniger und ruhiger
-    if (d && window.AFCMotion) {
+    // Wind: feine Fäden am Gelände, wie in der 3D-Ansicht, nur weniger und ruhiger (nachts nicht: im Dunkeln sähen sie aus wie Lichter)
+    if (d && window.AFCMotion && sc.sun.elev > -5) {
       if (SKY.wsim && sc.streaks.get('wind')?.sim === SKY.wsim) SKY.wsim.setField(windSampler(d));
       else { SKY.wsim = AFCMotion.wind(sc, windSampler(d), { n: innerWidth < 700 ? 3500 : 5000, calm: calmOn() || SKY.lvl >= 1, glow: false, R: 4500, plain: true }); sc.setStreaks('wind', SKY.wsim); }
       SKY.wsim.under = SKY.fog || 0;
@@ -6873,11 +6873,11 @@ function lv3Glider(out, sc, P, hd, roll, span, col, px) {
     const p0 = at(a0, 0.65), p1 = at(a1, 0.65), p2 = at(a1, -0.35), p3 = at(a0, -0.35);
     push(p0, k); push(p1, k); push(p2, k); push(p0, k); push(p2, k); push(p3, k);
   }
-  // Leinen: von den Flügelenden und der Mitte zum Piloten, gut einen Bildpunkt breit (dünne Bänder quer zur Leine)
-  const d = [0.16, 0.17, 0.2], lw = Math.max(span * 0.006, px * 0.9);
+  // Leinen: von den Flügelenden und der Mitte zum Piloten, fein und hell (von weitem sieht man sie kaum; dunkel wirken sie wie ein Fächer)
+  const d = [0.16, 0.17, 0.2], ln = [0.42 + 0.3 * day, 0.44 + 0.3 * day, 0.5 + 0.3 * day], lw = Math.max(span * 0.0025, px * 0.42);
   for (const a of [-A * 0.97, -A * 0.4, A * 0.4, A * 0.97]) {
     const x = R * Math.sin(a), y = L - R * 0.62 * (1 - Math.cos(a)), t = w(x, y, 0), b0 = w(-lw, 0, 0), b1 = w(lw, 0, 0), t1 = w(x + lw * 2, y, 0);
-    for (const p of [b0, b1, t1, b0, t1, t]) out.push(p[0], p[1], p[2], d[0], d[1], d[2], 0.75);
+    for (const p of [b0, b1, t1, b0, t1, t]) out.push(p[0], p[1], p[2], ln[0], ln[1], ln[2], 0.42);
   }
   // Pilot: kleiner dunkler Körper unter der Kappe
   const b = span * 0.075;
@@ -6896,7 +6896,7 @@ function lv3Frame(sc, ts, on) {
     if (Math.hypot(P[0], P[2]) > sc.R * 1.6 || dist > 30000) { lv3Mark(sc, q.k, null); continue; }
     const span = Math.max(11, 34 * dist * kpx);                    // mindestens 34 Bildpunkte breit
     lv3Glider(out, sc, P, g.hd, g.roll, span, q.col, dist * kpx);
-    lv3Mark(sc, q.k, g, span * 1.25);
+    lv3Mark(sc, q.k, g, span * 0.8);                                 // Zahl knapp über der Kappe
     if (trail || !st.lines) {
       const pts = [], cols = [];
       for (let i = 0; i <= 20; i++) {

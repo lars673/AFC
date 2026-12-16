@@ -1096,7 +1096,7 @@
     /** Schattenbild aus Sonnensicht rund um den Blickpunkt (neu nur, wenn sich Sonne, Ausschnitt oder Kacheln ändern). */
     _weltShadow(sv, eye) {
       const gl = this.gl, W = this.W, AW = window.AFCWelt, g = this._wt;
-      if (!g || this.sun.elev < 0.5 || this.o.spin || this.fineShadows === false) { this._sm = null; return; }
+      if (!g || this._light().elev < 0.5 || this.o.spin || this.fineShadows === false) { this._sm = null; return; }
       const phone = g.cap < 400, size = phone ? 1024 : 2048;
       let sm = g.sm;
       if (!sm) {
@@ -1205,6 +1205,16 @@
         die bei dieser Dämmerung sichtbar sein können (der Katalog ist nach Helligkeit sortiert). */
     /** Mond, wie ihn die Szene zeigt: { alt, az (°), k beleuchteter Anteil, lum Helligkeit (Vollmond 1), … } oder null. */
     moon() { return this._moonNow(); }
+    /** Woher das Licht aufs Gelände kommt: am Tag und in der frühen Dämmerung von der Sonne; in der Pilotensicht nachts vom Mond,
+        wenn er über dem Horizont steht. Danach richten sich Licht und Schatten (grob und fein). */
+    _light() {
+      const e = this.sun.elev;
+      if (this.o.look && !this.o.bg && e < -1.5) {
+        const m = this._moonNow();
+        if (m && m.alt > 0.3 && m.light * smooth01((-e - 2) / 6) > 0.003) return { az: m.az, elev: m.alt, moon: true };
+      }
+      return { az: this.sun.az, elev: e, moon: false };
+    }
     /** Mond für Zeit und Ort der Szene (nur neu, wenn sich die Zeit ändert): Richtung, Bildachsen (Mondnorden oben),
         Lichtrichtung fürs Gelände und Stärke des Mondlichts (Vollmond hoch am Himmel = 1, Halbmond gut 0.3). */
     _moonNow() {
@@ -1307,11 +1317,11 @@
     /** pos: { az, elev } in Grad, dazu t (ms, aus sunAt): die Zeit, nach der Sterne und Mond stehen. */
     setSun(pos) { if (!pos) return; this.sun = { az: pos.az, elev: pos.elev, t: pos.t ?? null }; if (this.H) { this._shadow(); this._wtShDirty = true; const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sh); gl.bufferData(gl.ARRAY_BUFFER, this.SH, gl.DYNAMIC_DRAW); } this.invalidate(); }
     _shadow() {
-      const { N, H, step: s, R } = this, e = this.sun.elev, out = this.SH;
+      const { N, H, step: s, R } = this, L = this._light(), e = L.elev, out = this.SH;   // nachts in der Pilotensicht: Mondschatten
       if (e <= 0.3) { out.fill(0); return; }
       // dichtes Relief: nur jeden zweiten Punkt rechnen und dazwischen mitteln (gleich schnell wie beim groben Relief)
       const q = N > 190 ? 2 : 1, M = Math.floor((N - 1) / q) + 1;
-      const tan = Math.tan(e * D2R), sx = Math.sin(this.sun.az * D2R), sz = -Math.cos(this.sun.az * D2R), d0 = Math.max(s * q, 120);
+      const tan = Math.tan(e * D2R), sx = Math.sin(L.az * D2R), sz = -Math.cos(L.az * D2R), d0 = Math.max(s * q, 120);
       const tmp = this._shTmp?.length === M * M ? this._shTmp : (this._shTmp = new Float32Array(M * M)), sm = this._shSm?.length === M * M ? this._shSm : (this._shSm = new Float32Array(M * M));
       const top = Math.max(this.hMax, 4300);
       for (let b = 0; b < M; b++) for (let a = 0; a < M; a++) {
@@ -1895,7 +1905,7 @@
       const top = bg ? bg.slice() : this.sky.top.map((v, i) => night[i] + (v - night[i]) * day), bot = bg ? bg.slice() : this.sky.bot.map((v, i) => nightB[i] + (v - nightB[i]) * day);
       if (!bg && e > -4 && e < 12) { const w = 1 - Math.abs(e - 3) / 9; bot[0] += 0.12 * Math.max(0, w); bot[1] += 0.035 * Math.max(0, w); }
       // Blaue Stunde (Pilotensicht): nach Sonnenuntergang bleibt der Himmel tiefblau, bis die Sonne gut 10° unter dem Horizont ist
-      if (lk && !bg && e < 0 && e > -13) { const b = smooth01((e + 12) / 8) * (1 - day); for (let i = 0; i < 3; i++) { top[i] += [0.024, 0.05, 0.13][i] * b; bot[i] += [0.05, 0.07, 0.15][i] * b; } }
+      if (lk && !bg && e < 0 && e > -14) { const b = smooth01((e + 14) / 9) * (1 - day); for (let i = 0; i < 3; i++) { top[i] += [0.024, 0.05, 0.13][i] * b; bot[i] += [0.05, 0.07, 0.15][i] * b; } }
       // Mond (Pilotensicht): am Tag eine blasse Scheibe, nachts Licht für Himmel, Berge und Wolken. nk: wie sehr es dafür Nacht ist
       const mo = lk && !bg ? this._moonNow() : null, nk = smooth01((-e - 2) / 6), ML = this._ml = mo ? mo.light * nk : 0;
       if (ML > 0) for (let i = 0; i < 3; i++) { top[i] += [0.03, 0.055, 0.12][i] * ML; bot[i] += [0.05, 0.07, 0.13][i] * ML; }
@@ -1915,7 +1925,7 @@
       this._drawStars(mvp);
       // Gelände
       const WT = this.welt;
-      if (WT && this._wt) { const es = Math.max(this.sun.elev, 0.5) * D2R, as = this.sun.az * D2R; this._weltShadow([Math.sin(as) * Math.cos(es), Math.sin(es), -Math.cos(as) * Math.cos(es)], eye); }
+      if (WT && this._wt) { const L = this._light(), es = Math.max(L.elev, 0.5) * D2R, as = L.az * D2R; this._weltShadow([Math.sin(as) * Math.cos(es), Math.sin(es), -Math.cos(as) * Math.cos(es)], eye); }
       P = WT ? this.P.wt : this.P.ter; gl.useProgram(P.p); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       if (!WT) {
@@ -1934,7 +1944,7 @@
       const wk = clamp(1 - e / 22, 0, 1) ** 1.6, sk = clamp((e + 1.5) / 4, 0, 1), dA = tw ? clamp((e + 7) / 21, 0, 1) : clamp(e / 14, 0, 1);   // Alpenglühen: auch knapp über dem Horizont noch kräftiges, rosiges Licht auf den Gipfeln
       const SC = moonLit ? [0.5 * ML, 0.55 * ML, 0.68 * ML] : WT ? [(1.0 + 0.14 * wk) * sk, (0.93 - 0.40 * wk) * sk, (0.84 - 0.50 * wk) * sk] : [(0.78 + 0.16 * warm) * day, (0.74 - 0.06 * warm) * day, (0.66 - 0.2 * warm) * day];
       const AM = WT ? [0.17 + 0.35 * dA, 0.2 + 0.35 * dA, 0.29 + 0.31 * dA] : [0.24 + 0.30 * day, 0.27 + 0.30 * day, 0.34 + 0.28 * day];
-      if (lk && !bg) { const k = smooth01((-e - 3) / 7), an = [0.075 + 0.07 * ML, 0.09 + 0.08 * ML, 0.14 + 0.1 * ML]; for (let i = 0; i < 3; i++) AM[i] += (an[i] - AM[i]) * k; }   // Nacht: Berge dunkel, Schnee schimmert
+      if (lk && !bg) { const k = smooth01((-e - 3) / 7), an = [0.092 + 0.07 * ML, 0.108 + 0.08 * ML, 0.165 + 0.1 * ML]; for (let i = 0; i < 3; i++) AM[i] += (an[i] - AM[i]) * k; }   // Nacht: Berge dunkel, Schnee schimmert (so hell, wie es dunkelgewöhnte Augen sehen)
       gl.uniform3fv(P.u.u_sunCol, SC); gl.uniform3fv(P.u.u_amb, AM);
       gl.uniform3fv(P.u.u_eye, eye); gl.uniform3fv(P.u.u_fog, bot); gl.uniform2f(P.u.u_c, 0, 0);
       gl.uniform3f(P.u.u_f, this.R, fogA, fogA + this.R * 2.6);
@@ -2090,11 +2100,11 @@
     _drawLines(mvp, gk) {
       const gl = this.gl, P = this.P.fl;
       let any = false; for (const st of this.streaks.values()) if (st.lines && st.n) any = true;
-      if (!any) return;
+      // Himmelsbild: die Windfäden werden mit dem Tageslicht leiser und sind nachts weg (sonst leuchten sie wie Lichter übers Land)
+      const lit = this.o.look ? clamp((this.sun.elev + 5) / 8, 0, 1) : 1;
+      if (!any || lit < 0.02) return;
       gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.u_mvp, false, mvp);
       gl.enableVertexAttribArray(P.a.a_p); gl.enableVertexAttribArray(P.a.a_c);
-      // Pilotensicht: nachts leuchten die Windfäden nicht wie Lichter übers Land, sie werden mit dem Tageslicht leiser
-      const lit = this.o.look ? clamp((this.sun.elev + 7) / 10, 0.14, 1) : 1;
       for (const st of this.streaks.values()) {
         if (!st.lines || !st.n) continue;
         if (!st.buf) { st.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, st.buf); gl.bufferData(gl.ARRAY_BUFFER, st.data, gl.DYNAMIC_DRAW); st.dirty = false; }
