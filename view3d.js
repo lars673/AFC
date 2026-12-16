@@ -418,6 +418,10 @@
       // tiefe Sonne: das Licht des Aufnahmetags tritt zurück, Hänge zur Sonne glühen, abgewandte liegen im Schatten
       float lowK = smoothstep(.04, .45, u_sun.y);
       vec3 pl = ph*(.42*(.35 + .65*day)*(.4 + .6*lowK)*vec3(1.) + (.78 + .42*(1. - lowK))*L)*(1. + v_cv*.10);
+      // Nahbereich (Blick vom Start): feine Körnung, damit Wiese und Schnee aus der Nähe nicht verwaschen wirken
+      float det = 1. - smoothstep(40., 420., length(v_pos - u_eye));
+      float gr = det*((texture2D(u_noise, v_pos.xz/2.7).r - .5)*.12 + (texture2D(u_noise, v_pos.xz/.83).g - .5)*.08);
+      pl *= 1. + gr;
       // Schnee über dem Sommer-Luftbild: aus der Schneekarte (ICON-CH1, je Zelle 0-100 %) oder aus der Schneegrenze der Jahreszeit.
       // Er liegt zuerst oben, auf flachem Gelände und an Schattenhängen; steile Wände und Wald bleiben länger dunkel.
       if (u_snw.x > .5) {
@@ -428,7 +432,7 @@
         float k = cover*1.3 - smoothstep(.55, .25, n.y)*.55 - forest*.45 + (nz - .5)*.35 + max(0., -dot(n.xz, u_sun.xz))*.08;
         float sw = smoothstep(.42, .62, k)*(1. - wa)*(1. - .7*forest);   // im Wald bleibt es dunkel, nur etwas Schnee zwischen den Bäumen
         // Schnee: hell, aber mit Relief; Schatten bläulich (Himmelslicht), Sonnenseite warm
-        vec3 sc = vec3(.84, .87, .93)*(u_amb*vec3(.8, .87, 1.02)*(.7 + .3*n.y) + u_sunCol*dif*(.74 + .3*smoothstep(.35, .05, u_sun.y)))*(1. + v_cv*.12);
+        vec3 sc = vec3(.84, .87, .93)*(u_amb*vec3(.8, .87, 1.02)*(.7 + .3*n.y) + u_sunCol*dif*(.74 + .3*smoothstep(.35, .05, u_sun.y)))*(1. + v_cv*.12)*(1. + gr*.9);
         pl = mix(pl, sc, sw);
       }
       if (wa > .01) {
@@ -1596,7 +1600,8 @@
     setPov(o) {
       if (!o) { if (this.pov) { this.pov = null; this._mk = null; this.invalidate(); } return; }
       const p = this.pov || (this.pov = { look: [0, 0], held: 0, rel: 0 }), e = this.toLocal(o.lat, o.lon, o.alt);
-      if (Math.abs(e[0]) < this.R && Math.abs(e[2]) < this.R) e[1] = Math.max(e[1], (this._meshH(e[0], e[2]) + 8) * this.ex);   // nie im Gelände
+      // nie im Gelände: gegen das, was gezeichnet ist (echte Welt, sonst das Relief)
+      if (Math.abs(e[0]) < this.R && Math.abs(e[2]) < this.R) { const g = this.welt ? this.ground(o.lat, o.lon) : null; e[1] = Math.max(e[1], ((g ?? this._meshH(e[0], e[2])) + (o.agl ?? 8)) * this.ex); }
       p.eye = e; p.yaw = o.yaw || 0; p.pitch = o.pitch ?? -10; p.roll = o.roll || 0; p.fov = o.fov || 0; p.fog = o.fog || 0;
       this.invalidate();
     }
@@ -1614,7 +1619,8 @@
       const c = this.canvas, pts = new Map();
       let last = null, moved = 0;
       const stop = () => { this._fly = null; this.orbit = 0; this.onUser?.(); };
-      const spin = !!this.o.spin || !!this.o.look, held = () => { if (this.pov) { this.pov.held = pts.size; this.pov.rel = performance.now(); } };
+      // o.lookFree (Blick vom Start, bildschirmfüllend): rundum und hoch/runter schauen, zwei Finger zoomen; o.look allein lässt die Seite scrollen
+      const free = !!this.o.lookFree, spin = !free && (!!this.o.spin || !!this.o.look), held = () => { if (this.pov) { this.pov.held = pts.size; this.pov.rel = performance.now(); } };
       c.style.touchAction = spin ? 'pan-y' : 'none';
       const down = e => { c.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); last = null; moved = 0; this._vel = [0, 0]; this._pvel = [0, 0]; this._glide = false; this._pt = performance.now(); stop(); held(); };
       const move = e => {
@@ -1623,7 +1629,13 @@
         const cam = this.cam, pv = this.pov;
         if (pv) {
           // Pilotensicht: ziehen heisst umschauen
-          if (pts.size === 1) { const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy); pv.look[0] = clamp(pv.look[0] - dx * 0.25, -160, 160); if (!this.o.look) pv.look[1] = clamp(pv.look[1] + dy * 0.2, -55, 40); }
+          const zk = pv.fz || 1;   // eingezoomt: Finger bewegt den Blick entsprechend weniger
+          if (pts.size === 1) { const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy); pv.look[0] = free ? ((pv.look[0] - dx * 0.25 * zk) % 360 + 540) % 360 - 180 : clamp(pv.look[0] - dx * 0.25, -160, 160); if (!this.o.look || free) pv.look[1] = clamp(pv.look[1] + dy * 0.2 * zk, -55, 40); }
+          else if (pts.size === 2 && free) {
+            const [a, b] = [...pts.values()], d = Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1]));
+            if (last) pv.fz = clamp((pv.fz || 1) * last.d / d, 0.35, 1.2);
+            last = { d }; moved += 10;
+          }
         } else if (spin) {
           const dx = e.clientX - prev[0]; moved += Math.abs(dx) + Math.abs(e.clientY - prev[1]);
           if (pts.size === 1) { cam.az -= dx * 0.45; this._vel = [-dx * 0.45, 0]; }
@@ -1647,7 +1659,7 @@
       c.addEventListener('contextmenu', e => e.preventDefault());
       if (spin) { c.addEventListener('keydown', e => { const k = { ArrowLeft: 10, ArrowRight: -10 }[e.key]; if (k) { e.preventDefault(); stop(); this.cam.az += k; this.invalidate(); } }); return; }
       // Mausrad zoomt; auf dem Trackpad: zwei Finger seitlich drehen, auf- und zuziehen zoomt
-      c.addEventListener('wheel', e => { e.preventDefault(); if (this.pov) return; stop(); const dy = e.ctrlKey ? e.deltaY * 4 : e.deltaY; this.cam.dist *= Math.exp(clamp(dy, -120, 120) * 0.0016); if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) this.cam.az -= clamp(e.deltaX, -60, 60) * 0.35; this._clampCam(); this.invalidate(); }, { passive: false });
+      c.addEventListener('wheel', e => { e.preventDefault(); if (this.pov) { if (free) { this.pov.fz = clamp((this.pov.fz || 1) * Math.exp(clamp(e.deltaY, -120, 120) * 0.0016), 0.35, 1.2); this.pov.rel = performance.now(); this.invalidate(); } return; } stop(); const dy = e.ctrlKey ? e.deltaY * 4 : e.deltaY; this.cam.dist *= Math.exp(clamp(dy, -120, 120) * 0.0016); if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) this.cam.az -= clamp(e.deltaX, -60, 60) * 0.35; this._clampCam(); this.invalidate(); }, { passive: false });
       c.addEventListener('keydown', e => {
         const k = { ArrowLeft: [8, 0, 1], ArrowRight: [-8, 0, 1], ArrowUp: [0, 5, 1], ArrowDown: [0, -5, 1], '+': [0, 0, 0.85], '=': [0, 0, 0.85], '-': [0, 0, 1.18] }[e.key];
         if (!k) return;
@@ -1689,7 +1701,7 @@
       if (this.orbit) { c.az += this.orbit * dt / 1000; busy = true; }
       const pv = this.pov;
       if (pv && !pv.held && (pv.look[0] || pv.look[1])) {
-        if (performance.now() - pv.rel > 900) { const k = Math.pow(0.9, dt / 16); pv.look[0] *= k; pv.look[1] *= k; if (Math.abs(pv.look[0]) + Math.abs(pv.look[1]) < 0.15) pv.look = [0, 0]; }
+        if (performance.now() - pv.rel > (this.o.lookHold || 900)) { const k = Math.pow(this.o.lookHold ? 0.95 : 0.9, dt / 16); pv.look[0] *= k; pv.look[1] *= k; if (Math.abs(pv.look[0]) + Math.abs(pv.look[1]) < 0.15) pv.look = [0, 0]; }
         busy = true;
       }
       const o = this._ov;
@@ -1722,7 +1734,7 @@
       if (pv) {
         const yw = (pv.yaw + pv.look[0]) * D2R, pt = clamp(pv.pitch + pv.look[1], -80, 60) * D2R;
         eye = pv.eye; at = [eye[0] + Math.sin(yw) * Math.cos(pt), eye[1] + Math.sin(pt), eye[2] - Math.cos(yw) * Math.cos(pt)];
-        near = 6; far = this.R * 6; fov = pv.fov || 62; fogA = pv.fog || this.R * 0.8;
+        near = 6; far = this.R * 6; fov = (pv.fov || 62) * (pv.fz || 1); fogA = pv.fog || this.R * 0.8;
       } else { eye = this._eyePos(); near = Math.max(this.welt ? 8 : 20, c.dist * 0.04); far = c.dist + this.R * 5; }
       if (this.welt) far = Math.max(far, this.W.reach * 1.05);
       this._eye = eye;
