@@ -177,6 +177,7 @@
     return out;
   }
 
+  const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
   /* ---- Shader */
   const HI = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
   /* Himmel nach Blickrichtung: oben tiefblau, zum Horizont hell und dunstig, um die Sonne ein Schein, bei tiefer Sonne warm.
@@ -191,10 +192,62 @@
     }`;
   const VS_SKY = 'attribute vec2 a_p; uniform mat4 u_ivp; varying vec3 v_d; varying float v_y; void main(){ vec4 a = u_ivp*vec4(a_p, -1., 1.), b = u_ivp*vec4(a_p, 1., 1.); v_d = b.xyz/b.w - a.xyz/a.w; v_y = a_p.y*.5+.5; gl_Position = vec4(a_p, 0.999, 1.); }';
   // u_bloom (Pilotensicht): die Sonne blendet weich in den Himmel hinein, statt als flache Scheibe dazustehen
-  const FS_SKY = HI + SKYF + `varying vec3 v_d; varying float v_y; uniform float u_flat, u_bloom; uniform vec3 u_bot;
+  /* Milchstrasse (Nachthimmel der Pilotensicht): ein Band entlang der echten galaktischen Ebene (u_gal: Szene → galaktisch),
+     zum Zentrum im Schützen hin breiter und heller, die Winter-Milchstrasse (Fuhrmann, Einhorn) schwach, die Schwanwolke hell,
+     dazu der dunkle Riss vom Schwan zum Adler. Körnung aus dem Wolkenrauschen in zwei Projektionen (ohne Naht). */
+  const MILKY = `uniform mat3 u_gal; uniform float u_mw; uniform sampler2D u_mwN;
+    float milky(vec3 d){
+      vec3 g = u_gal*d; float r = max(length(g.xy), 1e-4); vec2 cs = g.xy/r; float b = atan(g.z, r);
+      float dc = 1. - cs.x, wid = .085 + .085*exp(-dc*6.), A = .3 + .7*exp(-dc*1.15);
+      A += .3*exp(-(1. - dot(cs, vec2(.191, .982)))*22.);
+      float w = cs.x*cs.x, n1 = mix(texture2D(u_mwN, vec2(g.y, g.z)*1.6 + .17).g, texture2D(u_mwN, vec2(g.x, g.z)*1.6 + .53).g, w);
+      float n2 = mix(texture2D(u_mwN, vec2(g.y, g.z)*4.1 + .71).b, texture2D(u_mwN, vec2(g.x, g.z)*4.1 + .29).b, w);
+      float rl = 1. - smoothstep(.06, .19, 1. - dot(cs, vec2(.731, .682)));
+      float rift = rl*exp(-pow((b - .035 - .03*(n1 - .5))/(.024 + .03*n2), 2.))*.85;
+      float bw = b/wid;
+      return A*exp(-bw*bw)*(.45 + .9*n1*n1 + .35*(n2 - .5))*(1. - rift)*smoothstep(-.02, .2, d.y);
+    }`;
+  /* Mond: eine Kugel, von der echten Sonne beleuchtet (so stimmen Phase und die Lage der hellen Seite von selbst), Oberfläche
+     aus dem eigenen Mondbild, Licht nach Lommel-Seeliger (der Vollmond ist fast gleichmässig hell, nicht wie eine Kugel
+     schattiert), die Nachtseite schwach im Erdschein. Darum ein Hof, der nachts den Himmel um den Mond aufhellt.
+     u_moon: x Sinus des Bildradius, y Erdschein, z Hof, w an. u_moonC: Farbe und Helligkeit der beleuchteten Seite. */
+  const MOONF = `uniform vec3 u_moonD, u_moonR, u_moonN, u_moonC; uniform vec4 u_moon; uniform sampler2D u_moonT;
+    vec3 moon(vec3 d){
+      float cd = dot(d, u_moonD); if (cd < .2) return vec3(0.);
+      float t = 1. - cd; vec3 c = vec3(0.);
+      if (u_moon.z > .001) c = vec3(.72, .8, 1.)*u_moon.z*(exp(-t*12000.)*.32 + exp(-t*900.)*.12 + exp(-t*70.)*.05);
+      vec2 q = vec2(dot(d, u_moonR), dot(d, u_moonN))/u_moon.x; float r = length(q);
+      if (r < 1.) {
+        vec3 N = q.x*u_moonR + q.y*u_moonN - sqrt(1. - r*r)*u_moonD;
+        float mu0 = dot(N, u_sunD), mu = sqrt(1. - r*r), alb = texture2D(u_moonT, q*.5 + .5).r;
+        float lit = pow(2.*max(mu0, 0.)/(max(mu0, 0.) + mu + .03), .6)*smoothstep(-.03, .05, mu0);
+        c += (u_moonC*lit + vec3(.55, .62, .78)*u_moon.y)*alb*smoothstep(1., .9, r);
+      }
+      return c;
+    }`;
+  const FS_SKY = HI + SKYF + MILKY + MOONF + `varying vec3 v_d; varying float v_y; uniform float u_flat, u_bloom; uniform vec3 u_bot;
     void main(){ vec3 d = normalize(v_d); float mu = max(dot(d, u_sunD), 0.);
       vec3 c = u_flat > .5 ? mix(u_bot, u_top, smoothstep(.25, 1., v_y)) : skyCol(d) + vec3(1., .95, .85)*(smoothstep(.99985, .99993, mu) + u_bloom*(pow(mu, 900.)*.5 + pow(mu, 6000.)*.9))*u_sg;
+      if (u_mw > .0005) c += vec3(.82, .87, 1.)*milky(d)*u_mw;
+      if (u_moon.w > .5) c += moon(d);
       gl_FragColor = vec4(c, 1.); }`;
+  /* Sterne (Dezember 2026): jeder Stern ein weicher Punkt am echten Ort. Helligkeit und Grösse nach seiner Grösse (mag),
+     ein Hauch Farbe nach B−V. Zum Horizont hin mehr Luft: schwächer und röter (Luftmasse nach Kasten & Young, vereinfacht).
+     u_st: x Grenzgrösse (Dämmerung), y Gesamtstärke (Wolken, Mond), z Uhr fürs Funkeln (s), w Funkeln an. u_px: Bildpunkte je CSS-Pixel. */
+  const VS_STAR = `attribute vec4 a_s, a_c; uniform mat4 u_mvp; uniform mat3 u_eq; uniform vec4 u_st; uniform float u_px; varying vec4 v_c;
+    void main(){
+      vec3 d = u_eq*a_s.xyz; float h = max(d.y, 0.), X = 1./(h + .025*exp(-11.*h));
+      float m = a_s.w + .3*(X - 1.), b = clamp((u_st.x - m)/4.2, 0., 1.), f = smoothstep(0., .5, u_st.x - m);
+      float tw = a_c.a < 0. ? 1. : 1. + u_st.w*(.07 + .45*pow(1. - h, 8.))*sin(u_st.z*(4. + 6.*a_c.a) + a_c.a*61.);   // a < 0: Planet, funkelt nicht
+      vec3 c = a_c.rgb*mix(vec3(1.), vec3(1., .74, .5), clamp((X - 1.)/16., 0., 1.));
+      float I = f*mix(.26, 1., b*b)*tw*u_st.y;
+      v_c = vec4(c*I, 3.6 + 3.4*(1. - b));
+      vec4 p = u_mvp*vec4(d, 0.);
+      gl_Position = I > .004 && d.y > -.03 ? vec4(p.xy, 0., p.w) : vec4(2., 2., 2., 1.);
+      gl_PointSize = (2.4 + 5.6*b*b*b)*u_px*(1. + .2*max(0., -1. - m));
+    }`;
+  const FS_STAR = HI + `varying vec4 v_c; void main(){ vec2 q = gl_PointCoord*2. - 1.; float r2 = dot(q, q); if (r2 > 1.) discard;
+    float k = v_c.a, a = (exp(-r2*k) - exp(-k))/(1. - exp(-k)); gl_FragColor = vec4(v_c.rgb*a, 1.); }`;
   const VS_TER = `attribute vec3 a_pos, a_n; attribute vec2 a_uv, a_duv; attribute float a_w, a_sh, a_cv;
     uniform mat4 u_mvp; varying vec3 v_pos, v_n; varying vec2 v_uv, v_duv; varying float v_w, v_sh, v_cv;
     void main(){ v_pos = a_pos; v_n = a_n; v_uv = a_uv; v_duv = a_duv; v_w = a_w; v_sh = a_sh; v_cv = a_cv; gl_Position = u_mvp*vec4(a_pos, 1.); }`;
@@ -596,7 +649,7 @@
     _initGL() {
       const gl = this.gl, deriv = !!gl.getExtension('OES_standard_derivatives');
       this._u32 = !!gl.getExtension('OES_element_index_uint');      // erlaubt ein Relief mit mehr als 65 000 Punkten
-      this.P = { sky: this._prog(VS_SKY, FS_SKY), ter: this._prog(VS_TER, FS_TER(deriv)), line: this._prog(VS_LINE, FS_LINE), flat: this._prog(VS_FLAT, FS_FLAT), cld: this._prog(VS_CLD, FS_CLD), str: this._prog(VS_STR, FS_STR), blur: this._prog(VS_Q, FS_BLUR), fl: this._prog(VS_FL, FS_FL), dot: this._prog(VS_DOT, FS_DOT), pil: this._prog(VS_PIL, FS_PIL), wt: this._prog(VS_WT, FS_WT(deriv)), bd: this._prog(VS_BD, FS_BD(deriv)), tr: this._prog(VS_TR, FS_TR), sm: this._prog(VS_SM, FS_SM), smt: this._prog(VS_TR, FS_SM), puff: this._prog(VS_PUFF, FS_PUFF) };
+      this.P = { sky: this._prog(VS_SKY, FS_SKY), ter: this._prog(VS_TER, FS_TER(deriv)), line: this._prog(VS_LINE, FS_LINE), flat: this._prog(VS_FLAT, FS_FLAT), cld: this._prog(VS_CLD, FS_CLD), str: this._prog(VS_STR, FS_STR), blur: this._prog(VS_Q, FS_BLUR), fl: this._prog(VS_FL, FS_FL), dot: this._prog(VS_DOT, FS_DOT), pil: this._prog(VS_PIL, FS_PIL), wt: this._prog(VS_WT, FS_WT(deriv)), bd: this._prog(VS_BD, FS_BD(deriv)), tr: this._prog(VS_TR, FS_TR), sm: this._prog(VS_SM, FS_SM), smt: this._prog(VS_TR, FS_SM), puff: this._prog(VS_PUFF, FS_PUFF), star: this._prog(VS_STAR, FS_STAR) };
       this._inst = gl.getExtension('ANGLE_instanced_arrays');
       this._wt = null; this._aniso = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
       this.B = { sky: gl.createBuffer(), ter: gl.createBuffer(), sh: gl.createBuffer(), idx: gl.createBuffer(), cld: gl.createBuffer(), cldF: gl.createBuffer(), cldI: gl.createBuffer() };
@@ -609,7 +662,7 @@
       if (this._cl) { this._cl.dirty = true; this._cl.pfBuf = null; this._cl.pfIdx = null; this._cl.pfIdxN = 0; this._cl.pfKey = ''; }
       for (const m of [this.lines, this.tris]) for (const v of m.values()) v.buf = null;
       for (const v of this.streaks.values()) v.buf = null;
-      this._strIdx = null;
+      this._strIdx = null; this._stB = null; this._plB = null; this.X.moon = null;
     }
     /** Alles, was im Speicher der App liegt, (wieder) auf die Grafikkarte laden. */
     _upload() {
@@ -1147,6 +1200,96 @@
       gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, sm.tex); gl.uniform1i(P.u.u_smap, 7);
       gl.uniformMatrix4fv(P.u.u_smvp, false, sm.M); gl.uniform4f(P.u.u_smi, sm.texel, sm.bias, this.debugShadow || 1, sm.nOff);
     }
+    /** Sterne über den Himmel legen (vor dem Gelände: Berge, Häuser und Wolken decken sie danach zu). Nur in der Pilotensicht
+        (o.look), nur mit bekannter Zeit (setSun mit t) und erst, wenn es dunkel genug ist. Gezeichnet werden nur die Sterne,
+        die bei dieser Dämmerung sichtbar sein können (der Katalog ist nach Helligkeit sortiert). */
+    /** Mond, wie ihn die Szene zeigt: { alt, az (°), k beleuchteter Anteil, lum Helligkeit (Vollmond 1), … } oder null. */
+    moon() { return this._moonNow(); }
+    /** Mond für Zeit und Ort der Szene (nur neu, wenn sich die Zeit ändert): Richtung, Bildachsen (Mondnorden oben),
+        Lichtrichtung fürs Gelände und Stärke des Mondlichts (Vollmond hoch am Himmel = 1, Halbmond gut 0.3). */
+    _moonNow() {
+      if (this.sun.t == null || !this.c) return null;
+      const key = this.sun.t + '|' + this.c.lat + '|' + this.c.lon;
+      if (this._moK === key) return this._mo;
+      this._moK = key;
+      const m = moonAt(this.sun.t, this.c.lat, this.c.lon), d = m.dir, p = m.pole, pd = p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
+      let N = [p[0] - d[0] * pd, p[1] - d[1] * pd, p[2] - d[2] * pd]; const nl = Math.hypot(...N) || 1; N = N.map(v => v / nl);
+      const R = [d[1] * N[2] - d[2] * N[1], d[2] * N[0] - d[0] * N[2], d[0] * N[1] - d[1] * N[0]];   // rechts im Bild (Mare Crisium)
+      const el = Math.max(m.alt, 0.5) * D2R, az = m.az * D2R;
+      m.N = N; m.R = R; m.lightD = [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
+      m.light = Math.sqrt(m.lum) * smooth01((m.alt + 1) / 9);
+      return (this._mo = m);
+    }
+    _moonUni(P, mo, nk) {
+      const gl = this.gl;
+      if (!mo || mo.alt < -3) { gl.uniform4f(P.u.u_moon, 0, 0, 0, 0); return; }
+      if (!this.X.moon) {
+        const t = this.X.moon = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 128, 128, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, moonTex(128)); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.generateMipmap(gl.TEXTURE_2D);
+      }
+      // Luftmasse wie bei den Sternen: tief am Horizont schwächer und orange
+      const h = Math.max(mo.dir[1], 0), X = 1 / (h + 0.025 * Math.exp(-11 * h)), ext = Math.pow(10, -0.4 * 0.25 * (X - 1)), red = clamp((X - 1) / 14, 0, 1);
+      const day = 1 - nk, b = (0.95 - 0.62 * day) * ext, col = [1, 0.96 - 0.22 * red, 0.88 - 0.42 * red].map(v => v * b);
+      gl.uniform3fv(P.u.u_moonD, mo.dir); gl.uniform3fv(P.u.u_moonR, mo.R); gl.uniform3fv(P.u.u_moonN, mo.N); gl.uniform3fv(P.u.u_moonC, col);
+      gl.uniform4f(P.u.u_moon, Math.sin(mo.rad * (this.moonX ?? 3)), 0.05 * (1 - mo.k) * nk, Math.sqrt(mo.lum) * nk * ext, 1);
+      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.X.moon); gl.uniform1i(P.u.u_moonT, 5);
+    }
+    /** Drehungen für Zeit und Ort (Sterne und Milchstrasse), nur neu, wenn sich die Zeit ändert. */
+    _skyMats() {
+      const key = this.sun.t + '|' + this.c.lat + '|' + this.c.lon;
+      if (this._eqK === key) return;
+      this._eqK = key; const M = this._eqM = skyMat(this.sun.t, this.c.lat, this.c.lon), G = this._galM = new Float32Array(9);
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { let v = 0; for (let k = 0; k < 3; k++) v += GAL[r][k] * M[k * 3 + c]; G[c * 3 + r] = v; }
+    }
+    /** Stärke der Milchstrasse: erst in tiefer Nacht (Sonne gut 12° unter dem Horizont), nicht durch Wolken. */
+    _milkyK() {
+      if (!this.o.look || this.sun.t == null || !this.c) return 0;
+      const k = clamp((starLim(this.sun.elev) - 4.6) / 1.2, 0, 1) * this._starK() * (1 - 0.92 * clamp((this._ml || 0) * 2.5, 0, 1));
+      if (k <= 0) return 0;
+      this._skyMats();
+      return k * (this.milky ?? 0.12);
+    }
+    _drawStars(mvp) {
+      if (!this.o.look || this.o.bg || this.sun.t == null || !this.c) return;
+      const lim = starLim(this.sun.elev) - 1.6 * (this._ml || 0);   // Mondlicht überstrahlt die schwachen Sterne
+      if (lim < -1.5) return;
+      const S = STAR;
+      if (!S) { starLoad()?.then(d => { if (d) this.invalidate(); }); return; }
+      const k = this._starK();
+      if (k < 0.01) return;
+      let n = 0; { let lo = 0, hi = S.n; const m = lim + 0.6; while (lo < hi) { const mid = (lo + hi) >> 1; if (S.mag[mid] <= m) lo = mid + 1; else hi = mid; } n = lo; }
+      if (!n) return;
+      const gl = this.gl, P = this.P.star;
+      if (!this._stB) { this._stB = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this._stB); gl.bufferData(gl.ARRAY_BUFFER, S.buf, gl.STATIC_DRAW); }
+      this._skyMats();
+      gl.useProgram(P.p); gl.bindBuffer(gl.ARRAY_BUFFER, this._stB);
+      gl.enableVertexAttribArray(P.a.a_s); gl.vertexAttribPointer(P.a.a_s, 4, gl.FLOAT, false, 32, 0);
+      gl.enableVertexAttribArray(P.a.a_c); gl.vertexAttribPointer(P.a.a_c, 4, gl.FLOAT, false, 32, 16);
+      gl.uniformMatrix4fv(P.u.u_mvp, false, mvp); gl.uniformMatrix3fv(P.u.u_eq, false, this._eqM);
+      gl.uniform4f(P.u.u_st, lim, k, this._twt || 0, this.still ? 0 : 1); gl.uniform1f(P.u.u_px, this.canvas.width / Math.max(1, this.w));
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      gl.drawArrays(gl.POINTS, 0, n);
+      // Planeten: eigener kleiner Puffer, neu, wenn sich die Zeit um mehr als zehn Minuten ändert
+      const pk = Math.round(this.sun.t / 600000);
+      if (this._plK !== pk || !this._plB) {
+        this._plK = pk; const pa = new Float32Array(PLANETS.length * 8);
+        planetsAt(this.sun.t).forEach((q, i) => { const c = starRgb(q.bv); pa.set([q.dir[0], q.dir[1], q.dir[2], q.mag, c[0], c[1], c[2], -1], i * 8); });
+        if (!this._plB) this._plB = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this._plB); gl.bufferData(gl.ARRAY_BUFFER, pa, gl.DYNAMIC_DRAW);
+      } else gl.bindBuffer(gl.ARRAY_BUFFER, this._plB);
+      gl.vertexAttribPointer(P.a.a_s, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(P.a.a_c, 4, gl.FLOAT, false, 32, 16);
+      gl.drawArrays(gl.POINTS, 0, PLANETS.length);
+      gl.disable(gl.BLEND); gl.disableVertexAttribArray(P.a.a_s); gl.disableVertexAttribArray(P.a.a_c);
+    }
+    /** Wie stark die Sterne durchkommen: Wolkendecke (Mittel über das Gebiet) dämpft sie. */
+    _starK() {
+      const cl = this._cl?.cur;
+      if (!cl || !(cl.an > 0.004) || this.cloudsOn === false) return 1;
+      if (this._stCl !== cl) { this._stCl = cl; let a = 0; for (const v of cl.cov) a += v; this._stCov = cl.cov.length ? a / cl.cov.length : 0; }
+      return 1 - 0.96 * clamp((this._stCov * cl.an - 0.25) / 0.65, 0, 1);
+    }
     _skyUni(P, top, bot) {
       const u = this._skyU; if (!u) return;
       { const gl = this.gl; gl.uniform3fv(P.u.u_top, top || this._skyTop); if (bot) gl.uniform3fv(P.u.u_fog, bot); gl.uniform3fv(P.u.u_sunD, u.d); gl.uniform1f(P.u.u_warm, u.warm); gl.uniform1f(P.u.u_sg, u.sg); }
@@ -1161,7 +1304,8 @@
     toGeo(x, z) { return [this.c.lat - z / M_LAT, this.c.lon + x / this.mLon]; }
 
     /* ---- Sonne: Richtung, Farbe und Schattenwurf der Berge (je Geländepunkt, weichgezeichnet) */
-    setSun(pos) { if (!pos) return; this.sun = { az: pos.az, elev: pos.elev }; if (this.H) { this._shadow(); this._wtShDirty = true; const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sh); gl.bufferData(gl.ARRAY_BUFFER, this.SH, gl.DYNAMIC_DRAW); } this.invalidate(); }
+    /** pos: { az, elev } in Grad, dazu t (ms, aus sunAt): die Zeit, nach der Sterne und Mond stehen. */
+    setSun(pos) { if (!pos) return; this.sun = { az: pos.az, elev: pos.elev, t: pos.t ?? null }; if (this.H) { this._shadow(); this._wtShDirty = true; const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sh); gl.bufferData(gl.ARRAY_BUFFER, this.SH, gl.DYNAMIC_DRAW); } this.invalidate(); }
     _shadow() {
       const { N, H, step: s, R } = this, e = this.sun.elev, out = this.SH;
       if (e <= 0.3) { out.fill(0); return; }
@@ -1383,7 +1527,7 @@
       const up = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
       const P = this.P.puff; gl.useProgram(P.p);
       gl.uniformMatrix4fv(P.u.u_mvp, false, mvp); gl.uniform3fv(P.u.u_rt, rt); gl.uniform3fv(P.u.u_up, up); gl.uniform3fv(P.u.u_eye, eye);
-      gl.uniform3fv(P.u.u_sv, this._skyU?.d || [0, 1, 0]);
+      gl.uniform3fv(P.u.u_sv, this._lightD || this._skyU?.d || [0, 1, 0]);
       gl.uniform2f(P.u.u_dr, dr[0], dr[1]); gl.uniform1f(P.u.u_RR, RR); gl.uniform1f(P.u.u_t, this.time); gl.uniform1f(P.u.u_ex, this.ex);
       gl.uniform1f(P.u.u_vis, (this.vis || 42000) * 0.75); gl.uniform1f(P.u.u_a, U.a);
       gl.uniform3fv(P.u.u_lit, U.lit); gl.uniform3fv(P.u.u_dim, U.dim); this._skyUni(P, null, U.bot);
@@ -1684,6 +1828,7 @@
       // Bildrate begrenzen: zu früh für das nächste Bild -> nur wieder anmelden
       if (this.o.fps && this._last && ts - this._last < 1000 / this.o.fps - 3) { this.invalidate(); return; }
       const dt = Math.min(80, ts - (this._last || ts)); this._last = ts;
+      this._twt = (this._twt || 0) + dt / 1000;
       let busy = false; const c = this.cam;
       if (this._fly) {
         const f = this._fly, k = ease(clamp((performance.now() - f.t0) / f.ms, 0, 1));
@@ -1745,18 +1890,29 @@
       gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
       // o.twilight (Himmelsbild): die Dämmerung bleibt länger hell, wie in echt (bis etwa 7° unter dem Horizont)
       const e = this.sun.elev, tw = !!this.o.twilight, day = tw ? clamp((e + 7) / 17, 0, 1) ** 1.3 : clamp(e / 12, 0, 1), low = clamp(e / 30, 0, 1);
-      const night = [0.07, 0.10, 0.17], bg = this.o.bg;
-      const top = bg ? bg.slice() : this.sky.top.map((v, i) => night[i] + (v - night[i]) * day), bot = bg ? bg.slice() : this.sky.bot.map((v, i) => night[i] * 1.6 + (v - night[i] * 1.6) * day);
+      // o.look (Himmelsbild, Blick vom Start): echter Nachthimmel, fast schwarz, zum Horizont ein Hauch Licht aus den Tälern
+      const lk = !!this.o.look, night = lk ? [0.011, 0.018, 0.038] : [0.07, 0.10, 0.17], nightB = lk ? [0.034, 0.046, 0.078] : night.map(v => v * 1.6), bg = this.o.bg;
+      const top = bg ? bg.slice() : this.sky.top.map((v, i) => night[i] + (v - night[i]) * day), bot = bg ? bg.slice() : this.sky.bot.map((v, i) => nightB[i] + (v - nightB[i]) * day);
       if (!bg && e > -4 && e < 12) { const w = 1 - Math.abs(e - 3) / 9; bot[0] += 0.12 * Math.max(0, w); bot[1] += 0.035 * Math.max(0, w); }
+      // Blaue Stunde (Pilotensicht): nach Sonnenuntergang bleibt der Himmel tiefblau, bis die Sonne gut 10° unter dem Horizont ist
+      if (lk && !bg && e < 0 && e > -13) { const b = smooth01((e + 12) / 8) * (1 - day); for (let i = 0; i < 3; i++) { top[i] += [0.024, 0.05, 0.13][i] * b; bot[i] += [0.05, 0.07, 0.15][i] * b; } }
+      // Mond (Pilotensicht): am Tag eine blasse Scheibe, nachts Licht für Himmel, Berge und Wolken. nk: wie sehr es dafür Nacht ist
+      const mo = lk && !bg ? this._moonNow() : null, nk = smooth01((-e - 2) / 6), ML = this._ml = mo ? mo.light * nk : 0;
+      if (ML > 0) for (let i = 0; i < 3; i++) { top[i] += [0.03, 0.055, 0.12][i] * ML; bot[i] += [0.05, 0.07, 0.13][i] * ML; }
       const gk = this._glow, tk = gk * (this.dusk ?? 1);   // tk: wie stark Himmel und Gelände abgedunkelt werden (hell 0.3, Nacht-Look 1)
       if (tk > 0) { const gt = [0.03, 0.016, 0.11], gb = [0.09, 0.05, 0.22]; for (let i = 0; i < 3; i++) { top[i] += (gt[i] - top[i]) * tk; bot[i] += (gb[i] - bot[i]) * tk; } }
       // Himmel
       let P = this.P.sky; gl.useProgram(P.p); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sky); gl.enableVertexAttribArray(P.a.a_p); gl.vertexAttribPointer(P.a.a_p, 2, gl.FLOAT, false, 0, 0);
-      { const es = e * D2R, as = this.sun.az * D2R, warm = clamp((14 - e) / 12, 0, 1) * clamp((e + 6) / 6, 0, 1);
+      { const es = e * D2R, as = this.sun.az * D2R, wl = lk ? 9 : 6, warm = clamp((14 - e) / 12, 0, 1) * clamp((e + wl) / wl, 0, 1);   // Pilotensicht: das Abendrot hält länger
         this._skyU = { d: [Math.sin(as) * Math.cos(es), Math.sin(es), -Math.cos(as) * Math.cos(es)], warm: warm * (1 - tk), sg: clamp((e + 2) / 4, 0, 1) * (1 - tk) * (bg ? 0 : 1) };
-        gl.uniformMatrix4fv(P.u.u_ivp, false, inv4(mvp)); gl.uniform1f(P.u.u_flat, bg ? 1 : 0); gl.uniform1f(P.u.u_bloom, this.o.look ? 1 : 0); this._skyUni(P, top, bot); }
+        gl.uniformMatrix4fv(P.u.u_ivp, false, inv4(mvp)); gl.uniform1f(P.u.u_flat, bg ? 1 : 0); gl.uniform1f(P.u.u_bloom, this.o.look ? 1 : 0); this._skyUni(P, top, bot);
+        const mw = bg ? 0 : this._milkyK();
+        gl.uniform1f(P.u.u_mw, mw);
+        if (mw > 0) { gl.uniformMatrix3fv(P.u.u_gal, false, this._galM); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.X.noise); gl.uniform1i(P.u.u_mwN, 3); }
+        this._moonUni(P, mo, nk); }
       gl.uniform3fv(P.u.u_top, top); gl.uniform3fv(P.u.u_bot, bot); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); this._skyTop = top; gl.disableVertexAttribArray(P.a.a_p);
+      this._drawStars(mvp);
       // Gelände
       const WT = this.welt;
       if (WT && this._wt) { const es = Math.max(this.sun.elev, 0.5) * D2R, as = this.sun.az * D2R; this._weltShadow([Math.sin(as) * Math.cos(es), Math.sin(es), -Math.cos(as) * Math.cos(es)], eye); }
@@ -1768,14 +1924,17 @@
         att(P.a.a_pos, 3, 0); att(P.a.a_n, 3, 12); att(P.a.a_uv, 2, 24); att(P.a.a_duv, 2, 32); att(P.a.a_w, 1, 40); att(P.a.a_cv, 1, 44);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sh); gl.enableVertexAttribArray(P.a.a_sh); gl.vertexAttribPointer(P.a.a_sh, 1, gl.FLOAT, false, 0, 0);
       }
-      const er = Math.max(e, 0) * D2R, sa = this.sun.az * D2R, sv = [Math.sin(sa) * Math.cos(er), Math.sin(er) * 1.0, -Math.cos(sa) * Math.cos(er)];
+      const er = Math.max(e, 0) * D2R, sa = this.sun.az * D2R, moonLit = ML > 0.003 && e < -1.5;
+      const sv = moonLit ? mo.lightD : [Math.sin(sa) * Math.cos(er), Math.sin(er) * 1.0, -Math.cos(sa) * Math.cos(er)];
+      this._lightD = moonLit ? mo.lightD : this._skyU?.d;
       const warm = 1 - low;
       gl.uniformMatrix4fv(P.u.u_mvp, false, mvp);
       gl.uniform3fv(P.u.u_sun, sv);
       // echte Welt: tiefe Sonne kräftiger und wärmer (Abendlicht), Umgebungslicht kühler und schwächer
       const wk = clamp(1 - e / 22, 0, 1) ** 1.6, sk = clamp((e + 1.5) / 4, 0, 1), dA = tw ? clamp((e + 7) / 21, 0, 1) : clamp(e / 14, 0, 1);   // Alpenglühen: auch knapp über dem Horizont noch kräftiges, rosiges Licht auf den Gipfeln
-      const SC = WT ? [(1.0 + 0.14 * wk) * sk, (0.93 - 0.40 * wk) * sk, (0.84 - 0.50 * wk) * sk] : [(0.78 + 0.16 * warm) * day, (0.74 - 0.06 * warm) * day, (0.66 - 0.2 * warm) * day];
+      const SC = moonLit ? [0.5 * ML, 0.55 * ML, 0.68 * ML] : WT ? [(1.0 + 0.14 * wk) * sk, (0.93 - 0.40 * wk) * sk, (0.84 - 0.50 * wk) * sk] : [(0.78 + 0.16 * warm) * day, (0.74 - 0.06 * warm) * day, (0.66 - 0.2 * warm) * day];
       const AM = WT ? [0.17 + 0.35 * dA, 0.2 + 0.35 * dA, 0.29 + 0.31 * dA] : [0.24 + 0.30 * day, 0.27 + 0.30 * day, 0.34 + 0.28 * day];
+      if (lk && !bg) { const k = smooth01((-e - 3) / 7), an = [0.075 + 0.07 * ML, 0.09 + 0.08 * ML, 0.14 + 0.1 * ML]; for (let i = 0; i < 3; i++) AM[i] += (an[i] - AM[i]) * k; }   // Nacht: Berge dunkel, Schnee schimmert
       gl.uniform3fv(P.u.u_sunCol, SC); gl.uniform3fv(P.u.u_amb, AM);
       gl.uniform3fv(P.u.u_eye, eye); gl.uniform3fv(P.u.u_fog, bot); gl.uniform2f(P.u.u_c, 0, 0);
       gl.uniform3f(P.u.u_f, this.R, fogA, fogA + this.R * 2.6);
@@ -1821,6 +1980,7 @@
         gl.uniform4fv(P.u.u_cv, cl.cv); gl.uniform2fv(P.u.u_off, cl.off); gl.uniform1f(P.u.u_R, this.R); gl.uniform1f(P.u.u_sc, cl.sc);
         gl.uniform3fv(P.u.u_eye, eye); gl.uniform3fv(P.u.u_fogc, bot); gl.uniform1f(P.u.u_hzk, this.o.look ? (this.vis || 42000) * 0.45 : 0); gl.uniform3fv(P.u.u_sunD, this._skyU?.d || [0, 1, 0]);
         const amb = [0.24 + 0.30 * day, 0.27 + 0.30 * day, 0.34 + 0.28 * day], sun = [(0.78 + 0.16 * warm) * day, (0.74 - 0.06 * warm) * day, (0.66 - 0.2 * warm) * day];
+        if (lk && !bg) { const k = smooth01((-e - 1) / 6); for (let i = 0; i < 3; i++) { amb[i] += (AM[i] - amb[i]) * k; sun[i] += (SC[i] - sun[i]) * k; } }   // Nebelmeer nachts dunkel, im Mondlicht silbern
         gl.uniform3f(P.u.u_lit, Math.min(1, amb[0] * 0.78 + sun[0] * 0.75), Math.min(1, amb[1] * 0.78 + sun[1] * 0.75), Math.min(1, amb[2] * 0.78 + sun[2] * 0.75));
         gl.uniform3f(P.u.u_dim, amb[0] * 1.02 + 0.06 * day, amb[1] * 1.02 + 0.07 * day, amb[2] * 1.02 + 0.09 * day);
         if (tk > 0.5) { gl.uniform3f(P.u.u_lit, 0.42 - 0.1 * tk, 0.40 - 0.08 * tk, 0.62); gl.uniform3f(P.u.u_dim, 0.10, 0.08, 0.24); }
@@ -1933,6 +2093,8 @@
       if (!any) return;
       gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.u_mvp, false, mvp);
       gl.enableVertexAttribArray(P.a.a_p); gl.enableVertexAttribArray(P.a.a_c);
+      // Pilotensicht: nachts leuchten die Windfäden nicht wie Lichter übers Land, sie werden mit dem Tageslicht leiser
+      const lit = this.o.look ? clamp((this.sun.elev + 7) / 10, 0.14, 1) : 1;
       for (const st of this.streaks.values()) {
         if (!st.lines || !st.n) continue;
         if (!st.buf) { st.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, st.buf); gl.bufferData(gl.ARRAY_BUFFER, st.data, gl.DYNAMIC_DRAW); st.dirty = false; }
@@ -1940,11 +2102,11 @@
         const dots = !!st.sim?.dots, Q = dots ? this.P.dot : P, mode = dots ? gl.POINTS : gl.LINES;
         if (dots) { gl.useProgram(Q.p); gl.uniformMatrix4fv(Q.u.u_mvp, false, mvp); gl.uniform1f(Q.u.u_ps, 1.9 * this.canvas.width / Math.max(1, this.w)); gl.uniform1f(Q.u.u_core, this.o.look ? 0 : 0.35); gl.enableVertexAttribArray(Q.a.a_p); gl.enableVertexAttribArray(Q.a.a_c); }
         gl.vertexAttribPointer(Q.a.a_p, 3, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(Q.a.a_c, 4, gl.FLOAT, false, 28, 12);
-        gl.blendFunc(gl.ONE, gk > 0.75 ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(Q.u.u_a, 1);   // heller Look: deckend statt additiv, sonst verschwinden die Fäden auf Schnee
+        gl.blendFunc(gl.ONE, gk > 0.75 ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(Q.u.u_a, lit);   // heller Look: deckend statt additiv, sonst verschwinden die Fäden auf Schnee
         gl.drawArrays(mode, 0, st.n * 2);
         if (this._bloomOn) {
           const b = this._bl; gl.bindFramebuffer(gl.FRAMEBUFFER, b.f0); gl.viewport(0, 0, b.w, b.h);
-          gl.blendFunc(gl.ONE, gl.ONE); gl.uniform1f(Q.u.u_a, 0.9); gl.drawArrays(mode, 0, st.n * 2);
+          gl.blendFunc(gl.ONE, gl.ONE); gl.uniform1f(Q.u.u_a, 0.9 * lit); gl.drawArrays(mode, 0, st.n * 2);
           gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height);
         }
         if (dots) { gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.u_mvp, false, mvp); }
@@ -1999,7 +2161,7 @@
       gl.disableVertexAttribArray(P.a.a_p); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.enable(gl.DEPTH_TEST);
     }
     /** Sofort zeichnen (für Clips, die das Bild gleich weiterverwenden). */
-    renderNow(dt = 0) { if (this._dead || this._gone) return; this.time += dt; this._sdt = dt; this._glow = this.glow; if (this.orbit) this.cam.az += this.orbit * dt; this._ov.mix = 1; if (this._drape.ok) this._drape.a = 1; this._cloudStep(true); this._draw(); }
+    renderNow(dt = 0) { if (this._dead || this._gone) return; this.time += dt; this._twt = (this._twt || 0) + dt; this._sdt = dt; this._glow = this.glow; if (this.orbit) this.cam.az += this.orbit * dt; this._ov.mix = 1; if (this._drape.ok) this._drape.a = 1; this._cloudStep(true); this._draw(); }
 
     destroy() {
       this._dead = true; cancelAnimationFrame(this._raf); this._ro?.disconnect(); this._wtOff?.();
@@ -2010,6 +2172,157 @@
   }
 
   /** Sonnenstand (NOAA-Näherung, wie lib/util.js): { elev, az } in Grad. */
+  /* ---- Sterne (Dezember 2026, Lars: «der Nachthimmel mit Sternen»). Katalog: vendor/sterne/sterne.json (7235 Sterne bis
+     Grösse 6.5, aus d3-celestial / Hipparcos), einmal je Seite geladen, erst wenn es dämmert. */
+  let STAR = null, STAR_P = null, STAR_FAIL = 0;
+  function starLoad() {
+    if (STAR || STAR_P || Date.now() - STAR_FAIL < 60000) return STAR_P;
+    STAR_P = fetch('/vendor/sterne/sterne.json').then(r => (r.ok ? r.json() : null)).then(j => {
+      const s = j?.s, n = s ? (s.length / 4) | 0 : 0;
+      if (!n) throw new Error('keine Sterne');
+      const buf = new Float32Array(n * 8), mag = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const ra = s[i * 4] / 100 * D2R, de = s[i * 4 + 1] / 100 * D2R, c = Math.cos(de), rgb = starRgb(s[i * 4 + 3] / 100);
+        mag[i] = s[i * 4 + 2] / 100;
+        buf.set([c * Math.cos(ra), c * Math.sin(ra), Math.sin(de), mag[i], rgb[0], rgb[1], rgb[2], (i * 0.6180339887) % 1], i * 8);
+      }
+      STAR = { buf, mag, n }; return STAR;
+    }).catch(() => { STAR_FAIL = Date.now(); return null; }).finally(() => { STAR_P = null; });
+    return STAR_P;
+  }
+  /** Sternfarbe aus dem Farbindex B−V: Temperatur nach Ballesteros (2012), Farbe eines schwarzen Strahlers, nur ein Hauch davon
+      (nachts sieht das Auge kaum Farben; die hellsten roten und blauen Sterne erkennt man trotzdem). */
+  function starRgb(bv) {
+    bv = clamp(Number.isFinite(bv) ? bv : 0.6, -0.4, 2);
+    const t = 46 * (1 / (0.92 * bv + 1.7) + 1 / (0.92 * bv + 0.62));
+    const r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
+    const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+    const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+    const c = [r, g, b].map(v => clamp(v, 0, 255) / 255), mx = Math.max(...c, 1e-6);
+    return c.map(v => 0.42 + 0.58 * v / mx);
+  }
+  /** Grenzgrösse nach Sonnenhöhe (°): ab etwa −2° die hellsten Sterne, bei −12° (nautische Dämmerung vorbei) bis Grösse 4.6,
+      in voller Nacht in den Bergen bis 6.4. */
+  function starLim(e) {
+    const T = [[-2, -1.6], [-4, 0], [-6, 1.2], [-9, 3], [-12, 4.6], [-15, 5.6], [-18, 6.4]];
+    if (e >= -2) return -1.6;
+    for (let i = 1; i < T.length; i++) if (e >= T[i][0]) { const [e0, l0] = T[i - 1], [e1, l1] = T[i]; return l0 + (l1 - l0) * (e - e0) / (e1 - e0); }
+    return 6.4;
+  }
+  /** Drehung von Himmelsrichtungen (Äquator J2000, x zum Frühlingspunkt, z zum Himmelsnordpol) in die Szene (x Ost, y oben,
+      z Süd) für Zeit ms und Ort. Mit Präzession (IAU 1976) und mittlerer Sternzeit; Nutation und Refraktion vernachlässigt
+      (unter einer Bogenminute). Ergebnis spaltenweise für WebGL (mat3). */
+  // Äquator J2000 → galaktisch (Zeilen: zum Zentrum der Milchstrasse, l = 90°, galaktischer Nordpol)
+  const GAL = [[-0.0548755604162154, -0.8734370902348850, -0.4838350155487132], [0.4941094278755837, -0.4448296299600112, 0.7469822444972189], [-0.8676661490190047, -0.1980763734312015, 0.4559837761750669]];
+  function skyMat(ms, latDeg, lonDeg) {
+    const jd = ms / 86400000 + 2440587.5, d = jd - 2451545, T = d / 36525, as = D2R / 3600;
+    const ze = (2306.2181 * T + 0.30188 * T * T) * as, z = (2306.2181 * T + 1.09468 * T * T) * as, th = (2004.3109 * T - 0.42665 * T * T) * as;
+    const cz = Math.cos(ze), sz = Math.sin(ze), cZ = Math.cos(z), sZ = Math.sin(z), ct = Math.cos(th), st = Math.sin(th);
+    const P = [[cz * ct * cZ - sz * sZ, -sz * ct * cZ - cz * sZ, -st * cZ], [cz * ct * sZ + sz * cZ, -sz * ct * sZ + cz * cZ, -st * sZ], [cz * st, -sz * st, ct]];
+    const H = horizRows(d, T, latDeg, lonDeg), out = new Float32Array(9);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) out[c * 3 + r] = H[r][0] * P[0][c] + H[r][1] * P[1][c] + H[r][2] * P[2][c];
+    return out;
+  }
+
+  /** Zeilen der Drehung Äquator (des Datums) → Szene für d Tage seit J2000 und Ort (mittlere Sternzeit). */
+  function horizRows(d, T, latDeg, lonDeg) {
+    const L = ((280.46061837 + 360.98564736629 * d + 0.000387933 * T * T + lonDeg) % 360) * D2R, f = latDeg * D2R;
+    const cL = Math.cos(L), sL = Math.sin(L), cf = Math.cos(f), sf = Math.sin(f);
+    return [[-sL, cL, 0], [cf * cL, cf * sL, sf], [sf * cL, sf * sL, -cf]];
+  }
+  const rows = (H, v) => H.map(r => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+  /* ---- Mond (Dezember 2026, Lars: «dann der Mond»). Ort nach der gekürzten Mondtheorie von Montenbruck & Pfleger
+     (Astronomie mit dem Personal Computer; auf wenige Bogenminuten genau), dazu die Parallaxe: der Mond ist so nah, dass er
+     vom Berg aus bis 1° tiefer steht als vom Erdmittelpunkt. Die Phase muss das Bild nicht rechnen: die Mondkugel wird von
+     der echten Sonne beleuchtet. Hier gerechnet für das Licht: beleuchteter Anteil und Helligkeit (Vollmond = 1). */
+  function moonAt(ms, latDeg, lonDeg) {
+    const jd = ms / 86400000 + 2440587.5, d = jd - 2451545, T = d / 36525, P2 = 2 * Math.PI, fr = x => x - Math.floor(x), ARC = 206264.806;
+    const L0 = fr(0.606433 + 1336.855225 * T), l = P2 * fr(0.374897 + 1325.552410 * T), ls = P2 * fr(0.993133 + 99.997361 * T);
+    const D = P2 * fr(0.827361 + 1236.853086 * T), F = P2 * fr(0.259086 + 1342.227825 * T), sn = Math.sin;
+    const dL = 22640 * sn(l) - 4586 * sn(l - 2 * D) + 2370 * sn(2 * D) + 769 * sn(2 * l) - 668 * sn(ls) - 412 * sn(2 * F) - 212 * sn(2 * l - 2 * D)
+      - 206 * sn(l + ls - 2 * D) + 192 * sn(l + 2 * D) - 165 * sn(ls - 2 * D) - 125 * sn(D) - 110 * sn(l + ls) + 148 * sn(l - ls) - 55 * sn(2 * F - 2 * D);
+    const S = F + (dL + 412 * sn(2 * F) + 541 * sn(ls)) / ARC, h = F - 2 * D;
+    const N = -526 * sn(h) + 44 * sn(l + h) - 31 * sn(-l + h) - 23 * sn(ls + h) + 11 * sn(-ls + h) - 25 * sn(-2 * l + F) + 21 * sn(-l + F);
+    const lam = P2 * fr(L0 + dL / 1296000), bet = (18520 * sn(S) + N) / ARC;
+    const rKm = 385000 - 20905 * Math.cos(l) - 3699 * Math.cos(2 * D - l) - 2956 * Math.cos(2 * D) - 570 * Math.cos(2 * l) + 246 * Math.cos(2 * l - 2 * D);
+    const eps = (23.439291 - 0.0130042 * T) * D2R, ce = Math.cos(eps), se = Math.sin(eps), cb = Math.cos(bet);
+    const eq = [cb * Math.cos(lam), ce * cb * sn(lam) - se * sn(bet), se * cb * sn(lam) + ce * sn(bet)];
+    const H = horizRows(d, T, latDeg, lonDeg), g = rows(H, eq), k = rKm / 6378.14;
+    const v = [g[0] * k, g[1] * k - 1, g[2] * k], n = Math.hypot(v[0], v[1], v[2]), dir = v.map(c => c / n);   // vom Beobachter aus (Parallaxe)
+    // Sonne (ekliptikale Länge wie in sunAt) und Phasenwinkel
+    const Mr = ((357.52911 + 35999.05029 * T) % 360) * D2R, C = (1.914602 - 0.004817 * T) * sn(Mr) + 0.019993 * sn(2 * Mr) + 0.000289 * sn(3 * Mr);
+    const lamS = (((280.46 + 36000.77 * T) % 360) + C) * D2R, cpsi = cb * Math.cos(lam - lamS), psi = Math.acos(clamp(cpsi, -1, 1));
+    const i = Math.atan2(1.496e8 * sn(psi), rKm - 1.496e8 * cpsi) / D2R;          // Phasenwinkel (0 Vollmond, 180 Neumond)
+    const lum = Math.pow(10, -0.4 * (0.026 * Math.abs(i) + 4e-9 * i ** 4));     // Helligkeit gegenüber Vollmond (Halbmond ≈ 0.09)
+    return { dir, alt: Math.asin(clamp(dir[1], -1, 1)) / D2R, az: (Math.atan2(dir[0], -dir[2]) / D2R + 360) % 360, rKm, rad: Math.asin(1737.4 / (n * 6378.14)),
+      i, k: (1 + Math.cos(i * D2R)) / 2, lum, pole: rows(H, [0, -se, ce]) };
+  }
+  /* ---- Planeten (Dezember 2026): Merkur bis Saturn nach den genäherten Bahnelementen des JPL (Standish, «Keplerian Elements
+     for Approximate Positions of the Major Planets», gültig 1800–2050, auf Bogenminuten genau). Sie sind oft die hellsten
+     Lichter am Abendhimmel; anders als Sterne funkeln sie nicht. */
+  const PLANETS = [   // a, e, I, L, Länge des Perihels, Knoten; je Wert und Änderung pro Jahrhundert; dazu Helligkeit H, Phasengang, B−V
+    ['Merkur', [0.38709927, 0.00000037, 0.20563593, 0.00001906, 7.00497902, -0.00594749, 252.25032350, 149472.67411175, 77.45779628, 0.16047689, 48.33076593, -0.12534081], -0.42, [0.038, -0.000273, 0.000002], 0.93],
+    ['Venus', [0.72333566, 0.00000390, 0.00677672, -0.00004107, 3.39467605, -0.00078890, 181.97909950, 58517.81538729, 131.60246718, 0.00268329, 76.67984255, -0.27769418], -4.40, [0.0009, 0.000239, -0.00000065], 0.82],
+    ['Mars', [1.52371034, 0.00001847, 0.09339410, 0.00007882, 1.84969142, -0.00813131, -4.55343205, 19140.30268499, -23.94362959, 0.44441088, 49.55953891, -0.29257343], -1.52, [0.016, 0, 0], 1.36],
+    ['Jupiter', [5.20288700, -0.00011607, 0.04838624, -0.00013253, 1.30439695, -0.00183714, 34.39644051, 3034.74612775, 14.72847983, 0.21252668, 100.47390909, 0.20469106], -9.40, [0.005, 0, 0], 0.83],
+    ['Saturn', [9.53667594, -0.00125060, 0.05386179, -0.00050991, 2.48599187, 0.00193609, 49.95424423, 1222.49362201, 92.59887831, -0.41897216, 113.66242448, -0.28867794], -8.88, [0.044, 0, 0], 1.04]];
+  const EARTH = [1.00000261, 0.00000562, 0.01671123, -0.00004392, -0.00001531, -0.01294668, 100.46457166, 35999.37244981, 102.93768193, 0.32327364, 0, 0];
+  /** Ort in der Ekliptik J2000 (AE) aus den Bahnelementen zur Zeit T (Jahrhunderte seit J2000). */
+  function kepler(el, T) {
+    const v = i => el[i] + el[i + 1] * T, a = v(0), e = v(2), I = v(4) * D2R, L = v(6), w0 = v(8), O = v(10);
+    const w = (w0 - O) * D2R, Om = O * D2R; let M = ((L - w0) % 360 + 540) % 360 - 180; M *= D2R;
+    let E = M + e * Math.sin(M); for (let k = 0; k < 6; k++) E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+    const xp = a * (Math.cos(E) - e), yp = a * Math.sqrt(1 - e * e) * Math.sin(E), cw = Math.cos(w), sw = Math.sin(w), cO = Math.cos(Om), sO = Math.sin(Om), cI = Math.cos(I), sI = Math.sin(I);
+    return [(cw * cO - sw * sO * cI) * xp + (-sw * cO - cw * sO * cI) * yp, (cw * sO + sw * cO * cI) * xp + (-sw * sO + cw * cO * cI) * yp, sw * sI * xp + cw * sI * yp];
+  }
+  /** Planeten für Zeit ms: je Name, Richtung (Äquator J2000, Einheitsvektor) und Helligkeit (mag). */
+  function planetsAt(ms) {
+    const T = (ms / 86400000 + 2440587.5 - 2451545) / 36525, ea = kepler(EARTH, T), ce = Math.cos(23.43928 * D2R), se = Math.sin(23.43928 * D2R);
+    return PLANETS.map(([name, el, H, ph, bv]) => {
+      const p = kepler(el, T), g = [p[0] - ea[0], p[1] - ea[1], p[2] - ea[2]], r = Math.hypot(...p), dl = Math.hypot(...g);
+      const al = Math.acos(clamp((p[0] * g[0] + p[1] * g[1] + p[2] * g[2]) / (r * dl), -1, 1)) / D2R;   // Phasenwinkel
+      const mag = H + 5 * Math.log10(r * dl) + ph[0] * al + ph[1] * al * al + ph[2] * al ** 3;
+      const eq = [g[0] / dl, (ce * g[1] - se * g[2]) / dl, (se * g[1] + ce * g[2]) / dl];
+      return { name, dir: eq, mag, bv };
+    });
+  }
+  /** Mondbild (Vorderseite, Norden oben, Mare Crisium rechts) als Helligkeit 0–255, eigene Arbeit von AFC: die grossen Maria
+      als dunkle Flächen an ihren echten Orten (selenografische Breite, Länge, Radius in Grad), helle Strahlenkrater (Tycho,
+      Kopernikus, Kepler, Aristarch), dazu feines Rauschen. Reicht für die 10 bis 20 Bildpunkte, die der Mond am Himmel hat. */
+  let MOON_TEX = null;
+  function moonTex(S = 128) {
+    if (MOON_TEX) return MOON_TEX;
+    const MARIA = [[32.8, -15.6, 17, 0.5], [28, 17.5, 11, 0.52], [8.5, 31.4, 13, 0.5], [17, 59.1, 8.5, 0.48], [-7.8, 51.3, 12, 0.58], [-15.2, 35.5, 5.5, 0.55],
+      [-21.3, -16.6, 10.5, 0.6], [-24.4, -38.6, 6.4, 0.55], [-10, -23.1, 6, 0.6], [7.5, -30.9, 8, 0.6], [13.3, 3.6, 4, 0.6], [2.4, 1.7, 3, 0.66], [10.9, -8.8, 4, 0.62],
+      [18, -57, 19, 0.52], [3, -53, 15, 0.55], [33, -52, 13, 0.55], [-4, -41, 11, 0.6], [24, -41, 10, 0.55], [45, -38, 8, 0.6], [-12, -62, 9, 0.62],
+      [57, -30, 5.5, 0.62], [56, -10, 5.5, 0.62], [57, 10, 5.5, 0.62], [58, 28, 5, 0.65], [44.1, -31.5, 4.5, 0.58], [16, 86, 4, 0.65], [-2, 84, 4, 0.65], [-45, 80, 6, 0.7]];
+    const RAYS = [[-43.3, -11.4, 1.6, 48, 1.0], [9.6, -20.1, 1.3, 16, 0.6], [8.1, -38, 0.9, 10, 0.45], [23.7, -47.4, 0.8, 5, 0.5]];
+    const gc = (a1, o1, a2, o2) => { const c = Math.sin(a1 * D2R) * Math.sin(a2 * D2R) + Math.cos(a1 * D2R) * Math.cos(a2 * D2R) * Math.cos((o2 - o1) * D2R); return Math.acos(clamp(c, -1, 1)) / D2R; };
+    const brg = (a1, o1, a2, o2) => Math.atan2(Math.sin((o2 - o1) * D2R) * Math.cos(a2 * D2R), Math.cos(a1 * D2R) * Math.sin(a2 * D2R) - Math.sin(a1 * D2R) * Math.cos(a2 * D2R) * Math.cos((o2 - o1) * D2R));
+    let seed = 1729; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const rayDir = RAYS.map(r => Array.from({ length: 14 }, () => rnd() * 2 * Math.PI));
+    const nz = noiseData(), out = new Uint8Array(S * S);
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+      const x = (i + 0.5) / S * 2 - 1, y = (j + 0.5) / S * 2 - 1, r2 = x * x + y * y;
+      if (r2 > 1.02) { out[j * S + i] = 180; continue; }
+      const z = Math.sqrt(Math.max(0, 1 - r2)), lat = Math.asin(clamp(y, -1, 1)) / D2R, lon = Math.atan2(x, z) / D2R;
+      const tn = nz[((j & 127) * 128 + (i & 127)) * 4] / 255, tf = nz[(((j * 3) & 127) * 128 + ((i * 3) & 127)) * 4 + 2] / 255;
+      let a = 0.86 + 0.1 * tn + 0.06 * (tf - 0.5), mare = 1;
+      for (const [mla, mlo, mr, md] of MARIA) {   // überlappende Maria werden nicht doppelt dunkel: das dunkelste zählt
+        const dd = gc(lat, lon, mla, mlo), edge = mr * (0.75 + 0.55 * tn);
+        if (dd < edge * 1.3) mare = Math.min(mare, 1 - (1 - md) * smooth01((edge * 1.3 - dd) / (edge * 0.5)) * (0.9 + 0.2 * tf));
+      }
+      a *= mare;
+      RAYS.forEach(([rla, rlo, rr, rl, rk], q) => {
+        const dd = gc(lat, lon, rla, rlo);
+        if (dd < rr) a += 0.5 * rk * (1 - dd / rr);
+        else if (dd < rl) { const b = brg(rla, rlo, lat, lon); let w = 0; for (const t of rayDir[q]) { const db = Math.abs(((b - t + 3 * Math.PI) % (2 * Math.PI)) - Math.PI); w = Math.max(w, Math.exp(-((db * dd * D2R * 60) ** 2))); } a += 0.16 * rk * w * (1 - dd / rl); }
+      });
+      out[j * S + i] = Math.round(clamp(a, 0, 1) * 255);
+    }
+    return (MOON_TEX = out);
+  }
+
   function sunAt(ms, latDeg, lonDeg) {
     const jd = ms / 86400000 + 2440587.5, T = (jd - 2451545) / 36525, Mr = ((357.52911 + 35999.05029 * T) % 360) * D2R;
     const C = (1.914602 - 0.004817 * T) * Math.sin(Mr) + 0.019993 * Math.sin(2 * Mr) + 0.000289 * Math.sin(3 * Mr);
@@ -2018,8 +2331,8 @@
     const H = (gmst + lonDeg) * D2R - ra, la = latDeg * D2R;
     const elev = Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(H));
     const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(la) - Math.tan(dec) * Math.cos(la));
-    return { elev: elev / D2R, az: (az / D2R + 540) % 360 };
+    return { elev: elev / D2R, az: (az / D2R + 540) % 360, t: ms };
   }
 
-  window.AFC3D = { Scene, sunAt, loadDem, supported() { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl') || c.getContext('experimental-webgl')); } catch { return false; } } };
+  window.AFC3D = { Scene, sunAt, loadDem, himmel: { skyMat, starLim, starRgb, moonAt, moonTex, planetsAt }, supported() { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl') || c.getContext('experimental-webgl')); } catch { return false; } } };
 })();

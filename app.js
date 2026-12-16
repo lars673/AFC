@@ -6376,9 +6376,24 @@ function skyEye(sc, s) {
     const b = (face + dy) * D2R, gh = sc.ground(lat + Math.cos(b) * d / 111320, lon + Math.sin(b) * d / kLo);
     if (num(gh)) top = Math.max(top, Math.atan2(gh - alt, d) / D2R);
   }
-  const pitch = Math.min(6, Math.max(-14, top - Math.atan(0.28 * Math.tan(fov / 2 * D2R)) / D2R));
-  return { lat, lon, alt, yaw: face, pitch, fov, fog: 26000 };
+  // Tag: die Berge füllen das Bild bis gut zur Hälfte. Nacht: der Blick hebt sich, gut die Hälfte Himmel (da sind die Sterne)
+  const tf = Math.tan(fov / 2 * D2R), pDay = Math.min(6, Math.max(-14, top - Math.atan(0.28 * tf) / D2R)), pNight = Math.min(22, Math.max(-6, top + Math.atan(0.12 * tf) / D2R));
+  const E = { lat, lon, alt, yaw: face, face, pitch: pDay + (pNight - pDay) * lookNight(sc), pDay, pNight, fov, fog: 26000 };
+  E.yaw = skyNightYaw(sc, E);
+  return E;
 }
+/** Nachts dreht sich das Himmelsbild ein Stück zum Mond, wenn er tief über den Bergen steht und knapp neben dem Bild wäre
+    (höchstens 50° zur Seite); sonst bleibt der Blick in Startrichtung. */
+function skyNightYaw(sc, E) {
+  const m = sc.moon?.(), n = lookNight(sc);
+  if (!m || n <= 0 || m.alt < 1 || m.alt > 38) return E.face;
+  const hf = 2 * Math.atan(Math.tan(E.fov / 2 * D2R) * (sc.w || 1) / Math.max(1, sc.h || 1)) / D2R, lim = Math.max(0, hf / 2 - 10);
+  const d = ((m.az - E.face + 540) % 360) - 180;
+  if (Math.abs(d) <= lim || Math.abs(d) > lim + 50) return E.face;
+  return E.face + (d - Math.sign(d) * lim) * n;
+}
+/** Wie sehr es Nacht ist: 0 bis 3° Sonne unter dem Horizont, 1 ab 9° darunter. */
+function lookNight(sc) { const e = sc?.sun?.elev ?? 30; return Math.min(1, Math.max(0, (-e - 3) / 6)); }
 async function skyMount(h) {
   const slot = $('#skySlot');
   if (!slot) { if (!skyOk() || RUHIG()) skyEnd(); else skyWake(); return; }   // Pilotenansicht: die Karte ist die Startseite
@@ -6449,6 +6464,11 @@ async function skyApply() {
   const w = skyWhen(s), tok = SKY.tok;
   SKY.sunT = Date.now();
   sc.setSun(AFC3D.sunAt(w.live ? Date.now() : w.t, s.lat, s.lon));
+  const E = SKY.eye;
+  if (E?.pNight != null) {                                  // in der Dämmerung hebt sich der Blick langsam zum Sternenhimmel (und dreht sich zum Mond)
+    const p = E.pDay + (E.pNight - E.pDay) * lookNight(sc), y = skyNightYaw(sc, E);
+    if (Math.abs(p - E.pitch) > 0.05 || Math.abs(y - E.yaw) > 0.05) { E.pitch = p; E.yaw = y; if (sc.pov && !sc.pov.held && sc.still) sc.setPov({ ...E }); }
+  }
   const key = s.id + '|' + (w.live ? nowKey() : '') + '|' + w.iso;
   if (key === SKY.key && Date.now() - SKY.at < 10 * 60000) return;
   SKY.applying = true;
@@ -6616,7 +6636,8 @@ function pvArrow() {
 function pvSockTris(sc, base, W, t) {
   const out = [], ex = sc.ex, e = sc.sun?.elev ?? 30, day = Math.min(1, Math.max(0.07, (e + 6) / 16)), sunK = e > 0 ? 0.62 * Math.min(1, e / 8) : 0;
   const sd = sc._skyU?.d || [0, 1, 0], push = (p, c, k) => out.push(p[0], p[1], p[2], c[0] * k, c[1] * k, c[2] * k, 1);
-  const lit = n => 0.3 * day + 0.08 + sunK * Math.max(0, n[0] * sd[0] + n[1] * sd[1] + n[2] * sd[2]);
+  const ml = (sc._ml || 0) * 0.45, ld = sc._lightD || sd;   // nachts: Mondlicht
+  const lit = n => 0.3 * day + 0.08 + sunK * Math.max(0, n[0] * sd[0] + n[1] * sd[1] + n[2] * sd[2]) + ml * Math.max(0, n[0] * ld[0] + n[1] * ld[1] + n[2] * ld[2]);
   const [bx, by, bz] = base, H = 5 * ex, grey = [0.62, 0.64, 0.66];
   for (const [dx, dz] of [[0.07, 0], [0, 0.07]]) {   // Stange: zwei gekreuzte schmale Flächen
     const a = [bx - dx, by, bz - dz], b = [bx + dx, by, bz + dz], c = [bx + dx, by + H, bz + dz], d = [bx - dx, by + H, bz - dz], k = lit([dz ? 1 : 0, 0, dx ? 1 : 0]) + 0.1;
