@@ -15,7 +15,7 @@ import { spawn, execFile } from 'node:child_process';
 import { LEVELS, DEFAULT_LEVEL } from './lib/scoring.js';
 import * as WN from './lib/wn.js';
 import { fetchForecast, fetchPressureLevels, fetchSecondModel } from './lib/openmeteo.js';
-import { loadStationList, fetchObservations, fetchFoehnIndex, PRESSURE_STATIONS } from './lib/stations.js';
+import { loadStationList, fetchObservations, fetchFoehnIndex, PRESSURE_STATIONS, CORE_STATIONS } from './lib/stations.js';
 import { regionalFromObs } from './lib/regional.js';
 import { PlanModel, areasOf, isRanked, REF_POINT, FOEHN_POINTS, MOUNTAIN_ALT, LEARN_DAYS, LEARN_MIN_N, LEARN_WEIGHT } from './lib/plan.js';
 import { fetchWindGrid, windSlice, thermalSlice, WIND_LEVELS } from './lib/windgrid.js';
@@ -46,6 +46,7 @@ import { createSplats, serveSplat } from './lib/splats.js';
 import { fetchEnsemble, ensembleCheck, pairDiff, ENS_MIN } from './lib/ensemble.js';
 import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
 import { accuracyData, accuracyHtml } from './lib/genau.js';
+import { stationTruth, ognTruth, pilotTruth, judge, summarize as trefferSummary, FLY_FROM, FLY_TO } from './lib/treffer.js';
 import { askMyAfc, myafcError, findSite, toolOverview, toolSite, toolRegion, toolStations, toolProfile, toolSites, MYAFC_MODEL, MYAFC_DAILY } from './lib/myafc.js';
 import { testProgress, testBreakdown } from './lib/testphase.js';
 import { learnPersonal, personalLevel, PERS, KEY_TEXT, STYLE_TEXT } from './lib/personal.js';
@@ -182,7 +183,10 @@ CREATE TABLE IF NOT EXISTS site_pred (site_id TEXT NOT NULL, target TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS nc_cmp (code TEXT NOT NULL, target TEXT NOT NULL, lead INTEGER NOT NULL, made TEXT, fw REAL, fg REAL, fd REAL, ow REAL, og REAL, od REAL, nw REAL, ng REAL, nd REAL, PRIMARY KEY(code, target, lead));
 CREATE TABLE IF NOT EXISTS ms_cmp (code TEXT NOT NULL, target TEXT NOT NULL, lc INTEGER NOT NULL, src TEXT NOT NULL, lead REAL, wind REAL, gust REAL, dir REAL, temp REAL, PRIMARY KEY(code, target, lc, src));
 CREATE TABLE IF NOT EXISTS ogn_spot (date TEXT, hour INTEGER, cell TEXT, lat REAL, lon REAL, climb REAL, top REAL, n INTEGER, PRIMARY KEY(date, hour, cell));
-CREATE TABLE IF NOT EXISTS flight_wx (uid TEXT NOT NULL, fid TEXT NOT NULL, k TEXT NOT NULL, data TEXT, at TEXT, PRIMARY KEY(uid, fid));`);
+CREATE TABLE IF NOT EXISTS flight_wx (uid TEXT NOT NULL, fid TEXT NOT NULL, k TEXT NOT NULL, data TEXT, at TEXT, PRIMARY KEY(uid, fid));
+CREATE TABLE IF NOT EXISTS day_pred (scope TEXT NOT NULL, id TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL, made TEXT NOT NULL, score REAL, site TEXT, peak INTEGER, PRIMARY KEY(scope, id, date, kind));
+CREATE TABLE IF NOT EXISTS ogn_day (date TEXT NOT NULL, site_id TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, maxn INTEGER NOT NULL DEFAULT 0, climb REAL, last TEXT, PRIMARY KEY(date, site_id));
+CREATE TABLE IF NOT EXISTS treffer (area TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL, score REAL, afc TEXT, outcome TEXT, data TEXT, at TEXT, PRIMARY KEY(area, date, kind));`);
 if (!dbAll('PRAGMA table_info(site_fc)').some(c => c.name === 'wstar')) db.exec('ALTER TABLE site_fc ADD COLUMN wstar REAL');
 // Prognose vom Morgen (Vorlauf mindestens 6 h) neben der jüngsten: zum Vergleich mit der Analyse
 if (!dbAll('PRAGMA table_info(ich_fc)').some(c => c.name === 'early_top')) db.exec('ALTER TABLE ich_fc ADD COLUMN early_top REAL');
@@ -584,6 +588,7 @@ async function collectOgnSpots(now = Date.now()) {
   const zp = zurichParts(now);
   if (zp.hour < 8 || zp.hour > 19) return;
   const d = await liveData();
+  if (d?.ok) ognDayTick(d, now);
   if (!d?.ok || !d.spots?.length) return;
   const up = db.prepare('INSERT INTO ogn_spot(date,hour,cell,lat,lon,climb,top,n) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(date,hour,cell) DO UPDATE SET climb=MAX(climb,excluded.climb), top=MAX(top,excluded.top), n=MAX(n,excluded.n)');
   for (const sp of d.spots) {
@@ -592,6 +597,15 @@ async function collectOgnSpots(now = Date.now()) {
     up.run(zp.date, zp.hour, `${la.toFixed(5)},${lo.toFixed(4)}`, la, lo, sp.climb, sp.top, sp.n);
   }
 }
+/* Live-Flüge je Startplatz und Tag für die Trefferquote: Minuten mit Piloten in der Luft, höchste Zahl gleichzeitig,
+   bestes Steigen. Nur Summen, keine Kennungen. Eine Minute zählt höchstens einmal (last). */
+function ognDayTick(d, now = Date.now()) {
+  const zp = zurichParts(now), minute = new Date(Math.floor(now / 60000) * 60000).toISOString();
+  const up = db.prepare(`INSERT INTO ogn_day(date,site_id,minutes,maxn,climb,last) VALUES(?,?,?,?,?,?) ON CONFLICT(date,site_id) DO UPDATE SET
+    minutes=ogn_day.minutes + (CASE WHEN ogn_day.last<excluded.last AND excluded.maxn>0 THEN 1 ELSE 0 END), maxn=MAX(ogn_day.maxn, excluded.maxn), climb=MAX(coalesce(ogn_day.climb,0), coalesce(excluded.climb,0)), last=MAX(ogn_day.last, excluded.last)`);
+  for (const [id, x] of Object.entries(d.sites || {})) if (x?.n > 0 || isNum(x?.climb)) up.run(zp.date, id, x.n > 0 ? 1 : 0, x.n || 0, isNum(x.climb) ? x.climb : null, minute);
+}
+
 function iconchStatus() {
   const since = new Date(Date.now() - 60 * 86400000).toISOString();
   const rows = dbAll('SELECT * FROM sonde_cmp WHERE time>=? ORDER BY time DESC', [since]);
@@ -2760,7 +2774,7 @@ const server = http.createServer(async (req, res) => {
           const r = await pushTo(row, { title: 'AFC-Test', body: 'Benachrichtigungen funktionieren. So meldet sich AFC bei einem guten Flugtag, bei Föhn und wenn der Retter gepackt werden muss.', url: '/', tag: 'test' });
           return sendJson(req, res, r.ok ? 200 : 502, r.ok ? { ok: true } : { error: r.gone ? 'Das Abo ist abgelaufen, bitte neu einschalten' : `Push-Dienst antwortet nicht (${r.status || r.error})` });
         }
-        if (p === '/api/push/run' && pushFetch) return sendJson(req, res, 200, { ok: true, sent: b.phase === 'health' ? await healthTick(Date.now(), b.hour) : b.phase === 'watch' ? await watchTick(Date.now(), b.hour) : b.phase === 'snapshot' ? snapshotSiteForecasts(Date.parse(b.now) || Date.now()) : await pushTick(b.phase) });   // nur in den Tests
+        if (p === '/api/push/run' && pushFetch) return sendJson(req, res, 200, { ok: true, sent: b.phase === 'health' ? await healthTick(Date.now(), b.hour) : b.phase === 'watch' ? await watchTick(Date.now(), b.hour) : b.phase === 'snapshot' ? snapshotSiteForecasts(Date.parse(b.now) || Date.now()) : b.phase === 'daypred' ? snapshotDayPred(Date.parse(b.now) || Date.now()) : b.phase === 'treffer' ? checkTreffer(Date.parse(b.now) || Date.now()) : await pushTick(b.phase) });   // nur in den Tests
         if (p === '/api/push/status') {
           return sendJson(req, res, 200, { ok: true, enabled: PUSH_ON, subscribed: !!row, prefs: row ? JSON.parse(row.prefs) : null, lastOk: row?.last_ok || null, lastError: row?.last_error || null });
         }
@@ -2812,6 +2826,7 @@ const server = http.createServer(async (req, res) => {
           const body = await readBody(req, 64 * 1024);   // Flug mit vereinfachter IGC-Spur
           const item = kind === 'flight' ? cleanFlight({ ...body, id: lid }) : kind === 'gear' ? cleanGear({ ...body, id: lid }) : cleanSettings(body);
           if (item && kind === 'flight') withPilot(uid, lid, item);
+          if (item && kind === 'flight' && item.siteId && item.afcScore == null) { const ms = morningScore(item.siteId, item.date); if (isNum(ms)) item.afcScore = Math.round(ms); }   // abends zeigt die App schon morgen
           if (!item) return sendJson(req, res, 400, { error: kind === 'flight' ? 'Datum fehlt' : 'Art der Ausrüstung fehlt' });
           dbRun('INSERT INTO logbook(uid,kind,id,data,updated) VALUES(?,?,?,?,?) ON CONFLICT(uid,kind,id) DO UPDATE SET data=excluded.data, updated=excluded.updated', [uid, kind, kind === 'settings' ? 'main' : lid, JSON.stringify(item), nowIso()]);
           backupLogbookSoon();
@@ -3026,6 +3041,87 @@ function snapshotSiteForecasts(now = Date.now()) {
   return n;
 }
 const SITE_AREA = Object.fromEntries(SITES.map(s => [s.id, s.area]));
+
+/* ------------------------------------------------------------------ Trefferquote (lib/treffer.js) */
+// Festhalten, was AFC wirklich gesagt hat: am Morgen (7 bis 11 Uhr) für heute und am Vorabend (18 bis 23 Uhr) für morgen,
+// je Gebiet und Startplatz der beste Score des Tages in der Grundstufe. Pro Tag und Art nur einmal (der erste Stand zählt).
+function snapshotDayPred(now = Date.now()) {
+  const zp = zurichParts(now), h = zp.hour;
+  const kind = h >= 7 && h < 11 ? 'morgen' : h >= 18 && h < 23 ? 'vorabend' : null;
+  if (!kind) return 0;
+  const date = kind === 'morgen' ? zp.date : zurichParts(now + 86400000).date;
+  if (dbGet('SELECT 1 AS x FROM day_pred WHERE scope=? AND date=? AND kind=? LIMIT 1', ['area', date, kind])) return 0;
+  const model = currentModel();
+  if (!model?.ok) return 0;
+  // nur mit frischer Prognose: was älter als 6 Stunden ist, hätte die App ohnehin als alt markiert
+  if (state.raw?.fetchedAt && Date.now() - Date.parse(state.raw.fetchedAt) > 6 * 3600000) return 0;
+  const plan = model.planPayload(DEFAULT_LEVEL), di = plan.dates?.indexOf(date);
+  if (!(di >= 0)) return 0;
+  const made = new Date(now).toISOString();
+  const ins = db.prepare('INSERT OR IGNORE INTO day_pred(scope,id,date,kind,made,score,site,peak) VALUES(?,?,?,?,?,?,?,?)');
+  let n = 0;
+  for (const a of plan.areas || []) { const b = a.days?.[di]; if (b?.best && isNum(b.best.score)) { ins.run('area', a.id, date, kind, made, b.best.score, b.siteId, b.best.peak ?? null); n++; } }
+  for (const x of plan.sites || []) { const b = x.days?.[di]?.best; if (b && isNum(b.score)) ins.run('site', x.id, date, kind, made, b.score, x.id, b.peak ?? null); }
+  return n;
+}
+/** Stunden eines Tages (Zürcher Zeit) im Startfenster als UTC-Zeitpunkte. */
+function flyHours(date) {
+  const out = [], t0 = Date.parse(date + 'T00:00:00Z');
+  for (let t = t0 - 3 * 3600000; t < t0 + 27 * 3600000; t += 3600000) { const zp = zurichParts(t); if (zp.date === date && zp.hour >= FLY_FROM && zp.hour <= FLY_TO) out.push(t); }
+  return out;
+}
+/** Messung im Startfenster an der nächsten Hauptstation mit Daten: Stundenmittel Wind, Böenspitze, Regensumme. */
+function stationDay(area, date, hrs) {
+  const from = new Date(hrs[0]).toISOString(), to = new Date(hrs.at(-1) + 3600000).toISOString();
+  const cands = Object.entries(CORE_STATIONS).map(([c, s]) => ({ c, d: haversineKm(area.lat, area.lon, s.lat, s.lon) })).sort((a, b) => a.d - b.d);
+  for (const { c } of cands) {
+    const rows = dbAll('SELECT time, wind, gust, precip FROM observations WHERE code=? AND time>=? AND time<?', [c, from, to]);
+    if (rows.length < 12) continue;
+    const hours = hrs.map(t => {
+      const rs = rows.filter(r => { const ms = Date.parse(r.time); return ms > t && ms <= t + 3600000; });   // 10-Minuten-Werte, die in dieser Stunde enden
+      if (!rs.length) return null;
+      const w = rs.map(r => r.wind).filter(isNum), g = rs.map(r => r.gust).filter(isNum), p = rs.map(r => r.precip).filter(isNum);
+      return { wind: w.length ? w.reduce((a, b) => a + b, 0) / w.length : null, gust: g.length ? Math.max(...g) : null, precip: p.length ? p.reduce((a, b) => a + b, 0) : null };
+    });
+    const reg = dbAll('SELECT time, foehn, bise, obdp FROM reg_obs WHERE time>=? AND time<?', [from, to]);
+    const foehnHours = reg.filter(r => (r.foehn ?? 0) >= 70).length, biseHours = reg.filter(r => (r.bise ?? 0) >= 70 || (r.obdp ?? 0) >= 4).length;
+    return stationTruth({ hours, foehnHours, biseHours, lat: area.lat, code: c });
+  }
+  return null;
+}
+/** Jede Stunde: die letzten 3 Tage (heute ab 17 Uhr) neu beurteilen, weil Piloten-Urteile auch später noch kommen. */
+function checkTreffer(now = Date.now()) {
+  const zp = zurichParts(now), dates = [];
+  for (let i = zp.hour >= 17 ? 0 : 1; i <= 3; i++) dates.push(zurichParts(now - i * 86400000).date);
+  const flights = allFlights();
+  const up = db.prepare('INSERT INTO treffer(area,date,kind,score,afc,outcome,data,at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(area,date,kind) DO UPDATE SET score=excluded.score, afc=excluded.afc, outcome=excluded.outcome, data=excluded.data, at=excluded.at');
+  let n = 0;
+  for (const date of dates) {
+    const preds = dbAll("SELECT * FROM day_pred WHERE scope='area' AND date=?", [date]);
+    if (!preds.length) continue;
+    const hrs = flyHours(date);
+    for (const a of AREAS) {
+      const mine = preds.filter(p => p.id === a.id);
+      if (!mine.length) continue;
+      const ids = new Set(a.sites.map(s => s.id));
+      const station = stationDay(a, date, hrs);
+      const ogn = OGN_URL() ? ognTruth(dbAll('SELECT site_id, minutes, maxn, climb FROM ogn_day WHERE date=?', [date]).filter(r => ids.has(r.site_id))) : null;
+      const cnt = {};
+      for (const f of flights) if (f.date === date && ids.has(f.siteId) && f.afcVerdict) cnt[f.afcVerdict] = (cnt[f.afcVerdict] || 0) + 1;
+      const pilots = pilotTruth(cnt);
+      for (const p of mine) {
+        const j = judge({ score: p.score, station, ogn, pilots });
+        if (!j) continue;
+        up.run(a.id, date, p.kind, p.score, j.afc, j.outcome, JSON.stringify({ src: j.src, why: station?.why || [], truth: station?.truth || null, ogn, pilots, site: p.site, made: p.made }), nowIso());
+        n++;
+      }
+    }
+  }
+  accCache = null;
+  return n;
+}
+/** Was AFC am Morgen für diesen Startplatz gesagt hat (für Kurzbewertungen am Abend, wenn die App schon morgen zeigt). */
+const morningScore = (siteId, date) => dbGet("SELECT score FROM day_pred WHERE scope='site' AND id=? AND date=? ORDER BY CASE kind WHEN 'morgen' THEN 0 ELSE 1 END LIMIT 1", [siteId, date])?.score ?? null;
 function thermalLearned() {
   if (state.thermal && Date.now() - state.thermalAt < 3600000) return state.thermal;
   const flights = allFlights().filter(f => f.track?.thermals?.length);   // Flüge aller Piloten
@@ -3222,6 +3318,8 @@ async function maintenance() {
     const cut120 = new Date(Date.now() - 120 * 86400000).toISOString();
     dbRun('DELETE FROM reg_fc WHERE target<?', [cut120]); dbRun('DELETE FROM reg_obs WHERE time<?', [cut120]);
     dbRun('DELETE FROM usage_ev WHERE day<?', [new Date(Date.now() - USAGE_KEEP_DAYS * 86400000).toISOString().slice(0, 10)]);
+    dbRun('DELETE FROM ogn_day WHERE date<?', [new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10)]);
+    dbRun('DELETE FROM day_pred WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM site_fc WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM ich_fc WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM ich_ana WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);
@@ -3270,6 +3368,9 @@ async function start() {
   if (BACKTEST_AUTO) timers.push(setInterval(() => maybeBacktest(), 3600000));
   if (PUSH_ON) timers.push(setInterval(() => tick('push', async () => { await pushTick(); await healthTick(); await watchTick(); }), 10 * 60000));
   timers.push(setInterval(() => { try { snapshotSiteForecasts(); } catch (e) { console.warn('Prognose festhalten', errMsg(e)); } }, 10 * 60000));
+  timers.push(setInterval(() => { try { snapshotDayPred(); } catch (e) { console.warn('Tagesprognose festhalten', errMsg(e)); } }, 10 * 60000));
+  timers.push(setInterval(() => { try { checkTreffer(); } catch (e) { console.warn('Trefferquote', errMsg(e)); } }, 3600000));
+  setTimeout(() => { try { snapshotDayPred(); checkTreffer(); } catch (e) { console.warn('Trefferquote', errMsg(e)); } }, 5 * 60000).unref();
   if (STAY_AWAKE) { awakeTick(); timers.push(setInterval(() => awakeTick(), 10 * 60000)); }
   updater.start();
 }
@@ -3424,7 +3525,9 @@ function accuracyPublic() {
   if (accCache && Date.now() - accCache.at < 600000) return accCache.d;
   const verdicts = {};
   for (const r of dbAll("SELECT data FROM logbook WHERE kind='flight'")) { const v = JSON.parse(r.data).afcVerdict; if (v) verdicts[v] = (verdicts[v] || 0) + 1; }
-  accCache = { at: Date.now(), d: accuracyData({ history: backtestHistory(), verdicts }) };
+  const since = zurichParts(Date.now() - 45 * 86400000).date;
+  const tr = dbAll('SELECT * FROM treffer WHERE date>=?', [since]).map(r => ({ ...r, areaName: AREAS.find(a => a.id === r.area)?.name || r.area, data: JSON.parse(r.data || '{}') }));
+  accCache = { at: Date.now(), d: { ...accuracyData({ history: backtestHistory(), verdicts }), daily: trefferSummary(tr, { days: 30 }) } };
   return accCache.d;
 }
 function backtestStatus() {

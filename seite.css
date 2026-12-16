@@ -41,3 +41,15 @@ h2{margin-top:0}
 .err{color:var(--no);margin:0 0 10px}
 @media (prefers-color-scheme:dark){.wl button{color:#0d1410}}
 .start .card h2{margin-top:0}.wl button{font-family:inherit}
+/* Trefferquote «Jeden Tag geprüft» (13.0.x) */
+:root{--mild:#c2661a}@media (prefers-color-scheme:dark){:root{--mild:#f0a060}}
+.mild{color:var(--mild)}
+.daily .hit{display:flex;gap:14px;align-items:center;margin:2px 0 12px}
+.daily .hit b{font:700 clamp(46px,14vw,72px)/1 'Barlow Condensed','Barlow',system-ui,sans-serif;white-space:nowrap}
+.daily .hit span{color:var(--muted);font-size:15px;line-height:1.35}
+.dots{list-style:none;margin:0 0 4px;padding:0;display:grid;grid-template-columns:repeat(15,1fr);gap:6px 4px}
+.dots li{display:grid;justify-items:center;gap:2px;font-size:11px;font-variant-numeric:tabular-nums}
+.dots li.go{color:var(--go)}.dots li.check{color:var(--check)}.dots li.no{color:var(--no)}
+.dots i{display:block;width:100%;max-width:18px;aspect-ratio:1;border-radius:50%;background:currentColor}
+.dots li span{color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;margin:4px 0 14px}

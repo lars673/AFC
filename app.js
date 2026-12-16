@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '13.0';
+const APP_VER = '13.0.1';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -1715,10 +1715,45 @@ function flownAskHtml() {
   if (!ME.user || !LB.data || !S.plan?.dates.includes(todayKey())) return '';   // abends zeigt Entscheid schon morgen: trotzdem nach heute fragen
   const h = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Zurich' }));
   if (h < 15 || store.get('flownAsk') === todayKey() || LB.data.flights.some(f => f.date === todayKey())) return '';
-  return `<div class="lb-ask" role="region" aria-label="Heute geflogen?">
+  const L = LG(), sid = flownGuess(), site = siteById(sid);
+  if (!L || !site) return `<div class="lb-ask" role="region" aria-label="Heute geflogen?">
     <div><b>Bist du heute geflogen?</b> <span class="fine">Zwei Tipps, kein Flugbuch nötig. So wird AFC genauer.</span></div>
     <div class="lb-ask-btns"><button type="button" class="btn" data-act="quickrate">Ja, kurz bewerten</button><button type="button" class="btn sec" data-act="flownno">Nein</button></div>
     <button type="button" class="linkbtn fine" data-act="flownskip">Heute nicht mehr fragen</button></div>`;
+  // Ein Tipp genügt: Startplatz ist schon gewählt (dein häufigster Favorit), nur noch sagen, wie AFC lag
+  return `<div class="lb-ask" role="region" aria-label="Heute geflogen?">
+    <div><b>Heute geflogen? Wie lag AFC am ${esc(site.name)}?</b> <span class="fine">Ein Tipp genügt. Daraus entsteht die Trefferquote auf <a href="/genau" target="_blank" rel="noopener">So genau war AFC</a>.</span></div>
+    <div class="lb-ask-btns">${Object.entries(L.VERDICTS).map(([k, n]) => `<button type="button" class="btn${k === 'richtig' ? '' : ' sec'}" data-act="qr1" data-id="${esc(sid)}" data-v="${k}">${n}</button>`).join('')}</div>
+    <p class="fine lb-ask-more"><button type="button" class="linkbtn" data-act="quickrate">Anderer Startplatz</button><button type="button" class="linkbtn" data-act="flownno">Nicht geflogen</button><button type="button" class="linkbtn" data-act="flownskip">Heute nicht fragen</button></p></div>`;
+}
+/** Wo bist du heute wohl geflogen? Der Favorit, an dem du am meisten fliegst, sonst der beste Favorit von heute, sonst der beste Startplatz. */
+function flownGuess() {
+  const d = S.plan?.dates.indexOf(todayKey()) ?? -1, sc = x => x?.days?.[d]?.best?.score ?? -1;
+  const n = {}; for (const f of LB.data?.flights || []) if (f.siteId) n[f.siteId] = (n[f.siteId] || 0) + 1;
+  const favs = [...S.fav].map(siteById).filter(x => x && !x.blocked);
+  const pool = favs.length ? favs : (S.plan?.sites || []).filter(x => !x.blocked);
+  return pool.slice().sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0) || sc(b) - sc(a))[0]?.id || '';
+}
+/** Kurzbewertung speichern (ein Flug mit quick:true). Wirft bei Fehlern. */
+async function quickSave(sid, v) {
+  const L = LG(), today = todayKey(), site = siteById(sid);
+  await lbLoad();
+  // schon eine Kurzbewertung für diesen Startplatz heute? Dann nur das Urteil ändern
+  const old = LB.data.flights.find(f => f.quick && f.date === today && f.siteId === sid);
+  const item = old ? { ...old, afcVerdict: v } : { id: L.newId(), date: today, start: '', durMin: 0, siteId: sid, siteName: site?.name || '', startAlt: num(site?.alt) ? Math.round(site.alt) : null, afcVerdict: v, quick: true, afcScore: afcScoreAt(sid, today, ''), afcFc: await afcFcAt(sid, today, '') };
+  await lbSave('flight', item, true);
+  store.set('flownAsk', today);
+  const left = ME.test && !ME.test.done ? Math.max(0, (ME.test.left ?? 1) - 1) : 0;
+  toast(`Danke! ${v === 'richtig' ? 'Gut zu wissen.' : 'AFC lernt daraus.'}${left ? ` Noch ${left} bis zum Ende der Testphase.` : ''}`);
+  haptic('ok');
+  rerender(); if (v !== 'richtig') loadPlan();
+  rawFetch('/api/me', { cache: 'no-store' }).then(x => x.json()).then(j => { if (j.test) { ME.test = j.test; rerender(); } }).catch(() => {});
+}
+async function quickOne(b) {
+  if (!ME.user || !LG() || b.disabled) return;
+  b.closest('.lb-ask')?.querySelectorAll('button').forEach(x => (x.disabled = true));
+  try { await quickSave(b.dataset.id, b.dataset.v); }
+  catch (err) { b.closest('.lb-ask')?.querySelectorAll('button').forEach(x => (x.disabled = false)); toast('Nicht gespeichert: ' + errTxt(err)); }
 }
 function quickRate(siteId) {
   const L = LG();
@@ -1727,8 +1762,7 @@ function quickRate(siteId) {
   const favs = [...S.fav].map(siteById).filter(Boolean);
   const today = todayKey(), d = S.plan?.dates.indexOf(today) ?? -1;
   const sc = x => x.days?.[d]?.best?.score ?? -1;
-  // Vorschlag: der gewählte Startplatz, sonst der beste Favorit von heute
-  const pick = siteId || favs.slice().sort((a, b) => sc(b) - sc(a))[0]?.id || '';
+  const pick = siteId || flownGuess();
   const opts = [...favs, ...all.filter(x => !S.fav.has(x.id)).sort((a, b) => a.name.localeCompare(b.name))];
   const dd = dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">Bist du heute geflogen?</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
     <div class="prof-form">
@@ -1744,20 +1778,9 @@ function quickRate(siteId) {
     if (v === 'nofly') { dd.onclick = null; closeDlg(dd); store.set('flownAsk', today); noflyForm(sid || pick); return; }
     if (v === 'full') { dd.onclick = null; closeDlg(dd); lbLoad().then(() => flightForm()).catch(err => toast(errTxt(err))); return; }
     if (!sid) { $('#qrErr').textContent = 'Bitte den Startplatz wählen.'; return; }
-    const site = siteById(sid);
     b.disabled = true;
-    try {
-      await lbLoad();
-      // schon eine Kurzbewertung für diesen Startplatz heute? Dann nur das Urteil ändern
-      const old = LB.data.flights.find(f => f.quick && f.date === today && f.siteId === sid);
-      const item = old ? { ...old, afcVerdict: v } : { id: L.newId(), date: today, start: '', durMin: 0, siteId: sid, siteName: site?.name || '', startAlt: num(site?.alt) ? Math.round(site.alt) : null, afcVerdict: v, quick: true, afcScore: afcScoreAt(sid, today, ''), afcFc: await afcFcAt(sid, today, '') };
-      await lbSave('flight', item, true);
-      dd.onclick = null; closeDlg(dd); store.set('flownAsk', today);
-      const left = ME.test && !ME.test.done ? Math.max(0, (ME.test.left ?? 1) - 1) : 0;
-      toast(`Danke! ${v === 'richtig' ? 'Gut zu wissen.' : 'AFC lernt daraus.'}${left ? ` Noch ${left} bis zum Ende der Testphase.` : ''}`);
-      rerender(); if (v !== 'richtig') loadPlan();
-      rawFetch('/api/me', { cache: 'no-store' }).then(x => x.json()).then(j => { if (j.test) { ME.test = j.test; rerender(); } }).catch(() => {});
-    } catch (err) { b.disabled = false; $('#qrErr').textContent = 'Nicht gespeichert: ' + errTxt(err); }
+    try { await quickSave(sid, v); dd.onclick = null; closeDlg(dd); }
+    catch (err) { b.disabled = false; $('#qrErr').textContent = 'Nicht gespeichert: ' + errTxt(err); }
   };
 }
 const stars = n => (num(n) ? '★'.repeat(n) + '<span class="lb-off">' + '★'.repeat(5 - n) + '</span>' : '');
@@ -5258,6 +5281,7 @@ document.addEventListener('click', async e => {
     case 'pushoff': pushDisable(); break;
     case 'pushtest': pushTest(); break;
     case 'quickrate': quickRate(id); break;
+    case 'qr1': quickOne(b); break;
     case 'flownno': store.set('flownAsk', todayKey()); noflyForm([...S.fav][0]); rerender(); break;
     case 'flownskip': store.set('flownAsk', todayKey()); rerender(); break;
     case 'wlshare': wlShare(); break;

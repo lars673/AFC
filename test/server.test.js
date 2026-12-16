@@ -428,6 +428,18 @@ test('Benachrichtigungen: anmelden, Test, Ausrüstung fällig nur einmal, abgela
     const th = (await (await fetch(s.base + '/api/status')).json()).thermal;
     assert.equal(th.niesen.n, 1);
     assert.equal(th.niesen.add, 0);   // ein Flug genügt nicht
+    // Trefferquote: Morgen-Prognose festhalten (einmal pro Tag), Kurzbewertung am Abend bekommt den Morgen-Score, Urteil zählt
+    let at8 = noon - 3 * 3600000;
+    assert.equal(zpOf(at8).hour, '08');
+    const dp = (await (await post('/api/push/run', { phase: 'daypred', now: new Date(at8).toISOString() })).json()).sent;
+    assert.ok(dp > 0, 'Gebiete am Morgen festgehalten');
+    assert.equal((await (await post('/api/push/run', { phase: 'daypred', now: new Date(at8 + 1800000).toISOString() })).json()).sent, 0, 'nur einmal pro Tag');
+    const qf = await (await fetch(s.base + '/api/logbook/flight/q1', { method: 'PUT', headers: H, body: JSON.stringify({ date: `${zp.year}-${zp.month}-${zp.day}`, siteId: 'niesen', siteName: 'Niesen', afcVerdict: 'richtig', quick: true }) })).json();
+    assert.equal(typeof qf.item.afcScore, 'number', 'Score vom Morgen eingesetzt');
+    const tr = (await (await post('/api/push/run', { phase: 'treffer', now: new Date(noon + 7 * 3600000).toISOString() })).json()).sent;
+    assert.ok(tr >= 1);
+    const gj = await (await fetch(s.base + '/api/genau')).json();
+    assert.ok(gj.daily.morgen.n >= 1 && gj.daily.morgen.src.piloten >= 1);
     // Selbstüberwachung: im guten Szenario keine Störung, also keine Meldung
     const stat = await (await fetch(s.base + '/api/status')).json();
     assert.deepEqual(stat.problems, []);

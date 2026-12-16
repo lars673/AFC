@@ -2247,3 +2247,6 @@ html.pilotv .c-only, html.pilotv .tabs [data-tab="map"], html.pilotv .bar-fold {
 .st-legend i:first-child { border-radius: 5px 0 0 5px; } .st-legend i:last-child { border-radius: 0 5px 5px 0; }
 .st-legend i.dk { color: #14202a; }
 @media (prefers-reduced-motion: reduce) { .mk-w { animation: none; } }
+
+/* Abend-Check mit einem Tipp: Nebenwege als ruhige Zeile */
+.lb-ask-more { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; }
