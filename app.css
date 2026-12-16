@@ -2258,7 +2258,7 @@ html.pilotv .c-only, html.pilotv .tabs [data-tab="map"], html.pilotv .bar-fold {
 .sky-stage { z-index: 1; opacity: 0; transition: opacity .9s var(--ease); }   /* über dem gemerkten Bild: echtes Überblenden */
 .sky-slot.on .sky-stage { opacity: 1; }
 .sky-stage .v3d-c { cursor: grab; touch-action: pan-y; }
-.sky-stage .v3d-labels { display: none; }
+.sky-stage .v3d-m:not(.lv3) { display: none; }   /* im Himmelsbild nur die Live-Piloten beschriften */
 /* oben und unten ein Hauch Dunkel, damit Titel und Zahlen auf hellem Himmel und Schnee lesbar bleiben */
 .sky-slot::after { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(rgba(8,22,40,.16), transparent 24%, transparent 62%, rgba(8,22,40,.42)); }
 .hl-hero.sky h2 { z-index: 3; pointer-events: none; text-shadow: 0 1px 2px rgba(8,22,40,.38), 0 2px 18px rgba(8,22,40,.5); }
@@ -2328,3 +2328,10 @@ html.pilotv .c-only, html.pilotv .tabs [data-tab="map"], html.pilotv .bar-fold {
 .pv-stage .v3d-m .v3d-name { font-size: 12px; }
 @media (min-width: 700px) { .pv-ui { padding: 0 20px 18px; } .pv-hud { max-width: 640px; } .pv-time { max-width: 640px; } .pv-stamp { left: 18px; font-size: 13.5px; } }
 @media (prefers-reduced-motion: reduce) { .pv-dot { animation: none; } .pv-ar svg { transition: none; } .pv-hint { animation: none; opacity: 0; } }
+
+/* ---- Live-Piloten in der 3D-Welt: über jedem Schirm das Steigen, klein und ruhig; antippen zeigt mehr */
+.v3d-m.lv3 { min-width: 0; min-height: 0; padding: 0; transition: none; }
+button.v3d-m.lv3 { min-width: 44px; min-height: 30px; display: grid; place-items: center; }
+.lv3-c { padding: 2px 6px; border-radius: 99px; font: 700 12.5px/1.1 var(--f-num); font-variant-numeric: tabular-nums; color: #fff; background: rgba(60,72,84,.72); box-shadow: 0 1px 4px rgba(0,0,0,.35); white-space: nowrap; }
+.lv3-c.lv-up { background: rgba(18,138,69,.88); } .lv3-c.lv-down { background: rgba(47,111,181,.85); }
+.v3d-m.lv3.behind { opacity: .55; }

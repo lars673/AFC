@@ -2951,6 +2951,7 @@ async function liveLoad() {
   if (!liveWanted()) { liveDraw(); return; }
   try { const r = await fetch('/api/live', { headers: { 'X-AFC-Client': clientId } }); const j = r.ok ? await r.json() : null; LIVE.data = j?.ok ? j : null; } catch { LIVE.data = null; }
   liveDraw(); liveText();
+  for (const sc of [SKY.sc, PV.sc]) if (sc) lv3Data(sc);          // Live-Piloten im Himmelsbild und im Blick vom Start
   LIVE.timer = setTimeout(liveLoad, 30000);
 }
 const liveNum = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1).replace('.', ',');
@@ -2991,7 +2992,7 @@ function liveDraw() {
   for (const q of d.spots) put('s' + q.lat + q.lon, [q.lat, q.lon], L.divIcon({ className: '', iconSize: [46, 46], iconAnchor: [23, 23], html: `<div class="lv-spot${q.min > 15 ? ' old' : ''}" style="--o:${Math.max(.3, 1 - q.min / 45).toFixed(2)}"><b>${liveNum(q.climb).replace('+', '')}</b></div>` }), 300,
     `Hier stieg es ${q.min <= 1 ? 'gerade' : 'vor ' + q.min + ' min'} mit ${liveNum(q.climb)} m/s bis ${q.top} m${q.n > 1 ? ` (${q.n} Piloten)` : ''}.`);
   for (const p of d.pilots) put('p' + p.k, [p.lat, p.lon], L.divIcon({ className: '', iconSize: [54, 30], iconAnchor: [15, 15], html: `<div class="lv lv-${liveCls(p.climb)}"><svg viewBox="0 0 24 24" style="transform:rotate(${Math.round(p.track ?? 0)}deg)" aria-hidden="true"><path d="M12 3l7 17-7-4-7 4z"/></svg>${p.climb != null ? `<b>${liveNum(p.climb)}</b>` : ''}</div>` }), 900,
-    `${p.kind === 'hg' ? 'Delta' : 'Gleitschirm'} auf ${p.alt} m${p.agl != null ? ` (${p.agl} m über Grund)` : ''}${p.climb != null ? `, ${p.climb >= 0.3 ? 'steigt' : p.climb <= -0.3 ? 'sinkt' : 'hält die Höhe'} ${liveNum(p.climb)} m/s` : ''}, gemeldet vor ${p.age} s.`);
+    liveTip(p));
   for (const [k, m] of LIVE.mk) if (!seen.has(k)) { LIVE.layer.removeLayer(m); LIVE.mk.delete(k); }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) liveLoad(); });
@@ -5199,6 +5200,7 @@ document.addEventListener('click', async e => {
     case 'pvclose': closeDlg($('#pvDlg')); break;
     case 'pvnow': PV.h = null; pvApply(); break;
     case 'pvtop': pvEnd(); closeDlg($('#pvDlg')); open3dSite(id); break;
+    case 'lv3': { const p = LIVE.data?.pilots?.find(x => 'lv:' + x.k === id); if (p) toast(liveTip(p)); break; }
     case 'splclose': closeDlg($('#splDlg')); break;
     case 'v3dclose': tiltClose(); break;
     case 'v3dzoom': V3.scene?.zoom(Number(b.dataset.v)); break;
@@ -6410,7 +6412,13 @@ async function skyMount(h) {
     SKY.eye = skyEye(sc, s); sc.setPov(SKY.eye);
     sc.onTap = () => pvOpen(s.id);                         // antippen: am Start stehen und hinausschauen
     // ganz sachtes Atmen des Blicks (ein paar Grad hin und her), damit das Bild lebt, ohne zu unterhalten
-    sc.onFrame = ts => { skyPerf(sc, ts); const E = SKY.eye; if (!E || sc.still || !sc.pov || sc.pov.held) return false; sc.pov.yaw = E.yaw + Math.sin(ts / 21000) * 3.2; sc.pov.pitch = E.pitch + Math.sin(ts / 33000) * 0.8; return true; };
+    sc.onFrame = ts => {
+      skyPerf(sc, ts);
+      const lv = lv3Frame(sc, ts, liveOn() && skyWhen(s).live), E = SKY.eye;   // Live-Piloten fliegen mit
+      if (!E || sc.still || !sc.pov || sc.pov.held) return lv;
+      sc.pov.yaw = E.yaw + Math.sin(ts / 21000) * 3.2; sc.pov.pitch = E.pitch + Math.sin(ts / 33000) * 0.8; return true;
+    };
+    lv3Data(sc);
     const show = () => {
       if (SKY.sc !== sc || SKY.ready) return;
       SKY.eye = skyEye(sc, s); sc.setPov({ ...SKY.eye, yaw: sc.pov?.yaw ?? SKY.eye.yaw });   // jetzt mit den genauen Höhen der echten Welt
@@ -6690,7 +6698,9 @@ async function pvOpen(id) {
     sc.canvas.setAttribute('aria-label', `Blick vom Startplatz ${s.name} wie eine Webcam: Gelände, Licht, Wolken und Wind. Ziehen schaut dich um, zwei Finger zoomen.`);
     PV.eye = pvEye(sc, s); sc.setPov(PV.eye);
     const l = nearestLanding(s)?.l;
-    if (l && num(l.lat)) sc.setMarkers([{ id: 'land', lat: l.lat, lon: l.lon, cls: 'top', yield: true, html: `<span class="v3d-pin land">L</span><span class="v3d-name">${esc(l.name)}</span>` }]);
+    sc._lvKeep = l && num(l.lat) ? [{ id: 'land', lat: l.lat, lon: l.lon, cls: 'top', yield: true, html: `<span class="v3d-pin land">L</span><span class="v3d-name">${esc(l.name)}</span>` }] : [];
+    sc.setMarkers(sc._lvKeep);
+    lv3Data(sc);                                              // Live-Piloten in der Luft
     sc.onFrame = ts => {
       if (ts - PV.fovT > 500) {                                 // Handy gedreht: Blickwinkel anpassen
         PV.fovT = ts; const fov = pvFov(sc);
@@ -6698,7 +6708,8 @@ async function pvOpen(id) {
       }
       if (ts - PV.sockT > (noMotion() ? 1e9 : 66)) { PV.sockT = ts; pvSock(ts); }
       if (ts - PV.arT > 120) { PV.arT = ts; pvArrow(); }
-      return !noMotion() && performance.now() - PV.act < PV_IDLE;   // zwei Minuten ohne Berührung: Bild steht still (spart Akku)
+      const lv = lv3Frame(sc, ts, liveOn() && !!pvWhen(s).live);
+      return (!noMotion() || lv) && performance.now() - PV.act < PV_IDLE;   // zwei Minuten ohne Berührung: Bild steht still (spart Akku)
     };
     PV.act = performance.now();
     $('#pvDlg .pv-wrap')?.addEventListener('pointerdown', () => { PV.act = performance.now(); sc.invalidate(); }, { passive: true });
@@ -6753,6 +6764,131 @@ function pvEnd() {
   PV.tok++; clearInterval(PV.clock); clearTimeout(PV.t);
   PV.sc?.destroy();
   Object.assign(PV, { sc: null, d: null, sockAt: null, key: '', applying: false, again: false, eye: null, ready: false, wind: null, ar: null });
+}
+
+/* ---- Live-Piloten in der 3D-Welt (Dezember 2026, Lars: «die Live-Piloten im Panorama»). Im Himmelsbild und im Blick vom
+   Start fliegt jeder Pilot, den das OGN gerade meldet, als kleiner Schirm in seiner Farbe. Wer steigt, kreist (Thermik), wer
+   gleitet, zieht geradeaus weiter; zwischen den Meldungen (alle 20 bis 30 s) rechnet AFC weich weiter und gleitet dann sanft
+   zur neuen Meldung. Dahinter eine feine Spur, daneben das Steigen. Nur «jetzt», nie in einer Prognose-Stunde.
+   Weit weg wird der Schirm grösser gezeichnet, als er ist (sonst wäre er unsichtbar klein); antippen zeigt Höhe und Steigen. */
+const LV3_COL = [[0.97, 0.45, 0.12], [0.98, 0.80, 0.16], [0.88, 0.17, 0.24], [0.18, 0.56, 0.95], [0.52, 0.84, 0.24], [0.62, 0.32, 0.86]];
+const LV3_R = 45, LV3_W = 2 * Math.PI / 24, LV3_TRAIL = 22;     // Kreis beim Thermikfliegen: 45 m, eine Runde in 24 s; Spur 22 s
+/** Zustand je Szene: neue Meldungen übernehmen (weich von der gezeichneten Lage aus). */
+function lv3Data(sc) {
+  const st = sc._lv || (sc._lv = { m: new Map(), sig: '', drawT: 0, trT: 0 });
+  const d = LIVE.data, now = Date.now(), seen = new Set();
+  for (const p of d?.pilots || []) {
+    if (!num(p.lat) || !num(p.alt)) continue;
+    seen.add(p.k);
+    let q = st.m.get(p.k);
+    if (q && q.lat === p.lat && q.lon === p.lon && q.alt === p.alt) { q.p = p; continue; }   // dieselbe Meldung
+    const t = now - (p.age || 0) * 1000;
+    const from = q ? lv3Pos(q, now) : null, h = (p.k.charCodeAt(0) * 31 + p.k.charCodeAt(1) * 7 + p.k.charCodeAt(2)) | 0;
+    const gs = num(p.gs) ? p.gs / 3.6 : 9, tr = (num(p.track) ? p.track : 0) * D2R, climb = num(p.climb) ? Math.max(-4, Math.min(6, p.climb)) : 0;
+    q = { k: p.k, p, lat: p.lat, lon: p.lon, alt: p.alt, t, ve: Math.sin(tr) * gs, vn: Math.cos(tr) * gs, climb, circ: climb >= 0.4 && gs < 14,
+      dir: h & 1 ? 1 : -1, ph: (h % 628) / 100, col: LV3_COL[Math.abs(h) % LV3_COL.length], from, fromT: now, ...lv3Drift(p) };
+    st.m.set(p.k, q);
+  }
+  for (const k of [...st.m.keys()]) if (!seen.has(k)) st.m.delete(k);
+  const sig = [...st.m.keys()].sort().join(',') + '|' + [...st.m.values()].map(q => q.p.climb).join(',');
+  if (sig !== st.sig) { st.sig = sig; lv3Marks(sc); }
+  sc.invalidate();
+}
+/** Abdrift beim Kreisen (m/s Ost, Nord): der Weg der echten Spur über die letzten gut zwei Minuten durch die Zeit.
+    Wer im Wind kreist, wandert mit dem Wind; so bleibt der gerechnete Kreis nahe bei der nächsten Meldung. */
+function lv3Drift(p) {
+  const tp = Array.isArray(p.tr) ? p.tr : [], b = tp.at(-1), a = b && tp.find(x => x[3] - b[3] <= 150);
+  if (!a || a[3] - b[3] < 50) return { de: 0, dn: 0 };
+  const sec = a[3] - b[3], de = (b[1] - a[1]) * 111320 * Math.cos(b[0] * D2R) / sec, dn = (b[0] - a[0]) * 111320 / sec, v = Math.hypot(de, dn), k = v > 12 ? 12 / v : 1;
+  return { de: de * k, dn: dn * k };
+}
+/** Lage eines Piloten zur Zeit now (ms): kreisend um die gemeldete Stelle (die mit dem Wind wandert) oder geradeaus weiter, höchstens 40 s weit gerechnet. */
+function lv3Model(q, now) {
+  const dt = Math.min(40, Math.max(-30, (now - q.t) / 1000)), kLo = 111320 * Math.cos(q.lat * D2R), alt = q.alt + q.climb * dt;   // vor der Meldung: zurückgerechnet (Spur)
+  if (q.circ) {
+    const a = q.ph + q.dir * LV3_W * (now / 1000), e = Math.cos(a) * LV3_R + q.de * dt, n = Math.sin(a) * LV3_R + q.dn * dt;
+    return { lat: q.lat + n / 111320, lon: q.lon + e / kLo, alt, hd: (Math.atan2(-Math.sin(a) * q.dir, Math.cos(a) * q.dir) / D2R + 360) % 360, roll: 24 * q.dir };
+  }
+  return { lat: q.lat + q.vn * dt / 111320, lon: q.lon + q.ve * dt / kLo, alt, hd: (Math.atan2(q.ve, q.vn) / D2R + 360) % 360, roll: 0 };
+}
+function lv3Pos(q, now) {
+  const m = lv3Model(q, now), f = q.from ? Math.min(1, (now - q.fromT) / 2600) : 1;
+  if (f >= 1) { q.from = null; return m; }
+  const e = f * f * (3 - 2 * f), F = q.from;
+  return { lat: F.lat + (m.lat - F.lat) * e, lon: F.lon + (m.lon - F.lon) * e, alt: F.alt + (m.alt - F.alt) * e, hd: m.hd, roll: m.roll * e };
+}
+/** Beschriftung eines Piloten an die Lage setzen oder ausblenden (g null). */
+function lv3Mark(sc, k, g, lift) {
+  const m = sc.markers.find(x => x.id === 'lv:' + k);
+  if (!m) return;
+  if (!g) { if (!m.hide) { m.hide = true; sc.invalidate(); } return; }
+  m.hide = false;
+  sc.moveMarker(m.id, g.lat, g.lon, g.alt + lift);
+}
+/** Beschriftung je Pilot: das Steigen (antippen: mehr dazu). */
+function lv3Marks(sc) {
+  const st = sc._lv;
+  if (!st) return;
+  sc.setMarkers([...(sc._lvKeep || []), ...[...st.m.values()].map(q => ({ id: 'lv:' + q.k, lat: q.lat, lon: q.lon, alt: q.alt + 40, hide: true, cls: 'lv3', act: 'lv3', title: liveTip(q.p),
+    html: `<span class="lv3-c lv-${liveCls(q.p.climb)}">${q.p.climb != null ? liveNum(q.p.climb) : q.p.kind === 'hg' ? 'Delta' : 'Schirm'}</span>` }))]);
+}
+/** Text zu einem Piloten (Karte und 3D). */
+function liveTip(p) {
+  return `${p.kind === 'hg' ? 'Delta' : 'Gleitschirm'} auf ${p.alt} m${p.agl != null ? ` (${p.agl} m über Grund)` : ''}${p.climb != null ? `, ${p.climb >= 0.3 ? 'steigt' : p.climb <= -0.3 ? 'sinkt' : 'hält die Höhe'} ${liveNum(p.climb)} m/s` : ''}, gemeldet vor ${p.age} s.`;
+}
+/** Schirm als Dreiecke: Kappe als Bogen, Leinen zu den Flügelenden, darunter der Pilot. span in m, px: Meter je Bildpunkt. */
+function lv3Glider(out, sc, P, hd, roll, span, col, px) {
+  const ex = sc.ex, e = sc.sun?.elev ?? 30, day = Math.min(1, Math.max(0.12, (e + 6) / 16)), sd = sc._skyU?.d || [0, 1, 0];
+  const h = hd * D2R, f = [Math.sin(h), 0, -Math.cos(h)], r0 = [Math.cos(h), 0, Math.sin(h)], rl = roll * D2R;
+  const u = [-r0[0] * Math.sin(rl), Math.cos(rl), -r0[2] * Math.sin(rl)], r = [r0[0] * Math.cos(rl), Math.sin(rl), r0[2] * Math.cos(rl)];
+  const L = span * 0.58, R = span * 0.6, ch = span * 0.27, N = 9, A = 68 * D2R;
+  // Punkt im Schirm (x quer, y hoch, z vorwärts, in m) in die Szene: nur die Höhe wird überhöht
+  const w = (x, y, z) => [P[0] + r[0] * x + u[0] * y + f[0] * z, P[1] + (r[1] * x + u[1] * y) * ex, P[2] + r[2] * x + u[2] * y + f[2] * z];
+  const at = (a, k) => w(R * Math.sin(a), L - R * 0.62 * (1 - Math.cos(a)), ch * (1 - 0.35 * (a / A) ** 2) * k);
+  const lit = a => { const s0 = 0.62 * Math.sin(a), c0 = Math.cos(a), n = [r[0] * s0 + u[0] * c0, r[1] * s0 + u[1] * c0, r[2] * s0 + u[2] * c0], l = Math.max(0, (n[0] * sd[0] + n[1] * sd[1] + n[2] * sd[2]) / Math.hypot(...n)); return 0.34 + 0.12 * day + (e > 0 ? 0.62 * Math.min(1, e / 8) : 0) * l; };
+  const push = (p, k) => out.push(p[0], p[1], p[2], Math.min(1, col[0] * k), Math.min(1, col[1] * k), Math.min(1, col[2] * k), 1);
+  for (let i = 0; i < N; i++) {
+    const a0 = -A + 2 * A * i / N, a1 = -A + 2 * A * (i + 1) / N, k = lit((a0 + a1) / 2) * (i % 2 ? 0.93 : 1);
+    const p0 = at(a0, 0.65), p1 = at(a1, 0.65), p2 = at(a1, -0.35), p3 = at(a0, -0.35);
+    push(p0, k); push(p1, k); push(p2, k); push(p0, k); push(p2, k); push(p3, k);
+  }
+  // Leinen: von den Flügelenden und der Mitte zum Piloten, gut einen Bildpunkt breit (dünne Bänder quer zur Leine)
+  const d = [0.16, 0.17, 0.2], lw = Math.max(span * 0.006, px * 0.9);
+  for (const a of [-A * 0.97, -A * 0.4, A * 0.4, A * 0.97]) {
+    const x = R * Math.sin(a), y = L - R * 0.62 * (1 - Math.cos(a)), t = w(x, y, 0), b0 = w(-lw, 0, 0), b1 = w(lw, 0, 0), t1 = w(x + lw * 2, y, 0);
+    for (const p of [b0, b1, t1, b0, t1, t]) out.push(p[0], p[1], p[2], d[0], d[1], d[2], 0.75);
+  }
+  // Pilot: kleiner dunkler Körper unter der Kappe
+  const b = span * 0.075;
+  const a1 = w(-b, -b * 1.2, 0), a2 = w(b, -b * 1.2, 0), a3 = w(b, b * 1.4, 0), a4 = w(-b, b * 1.4, 0);
+  for (const p of [a1, a2, a3, a1, a3, a4]) out.push(p[0], p[1], p[2], d[0], d[1], d[2], 1);
+}
+/** Je Bild: Schirme weiterbewegen, Spur und Beschriftung nachführen. Gibt true zurück, solange sich etwas bewegt. */
+function lv3Frame(sc, ts, on) {
+  const st = sc._lv;
+  if (!st || !on || !st.m.size) { if (st?.drawn) { sc.setTris('lv', null); sc.setLines('lvtr', null); for (const q of st.m.values()) lv3Mark(sc, q.k, null); st.drawn = false; st.lines = false; } return false; }
+  const now = Date.now(), eye = sc._eye || sc.pov?.eye || [0, 0, 0], fov = (sc.pov?.fov || 50) * (sc.pov?.fz || 1), kpx = Math.tan(fov / 2 * D2R) / Math.max(100, sc.h / 2);
+  const out = [], lines = [], trail = !sc.still && ts - st.trT > 140;
+  if (trail) st.trT = ts;
+  for (const q of st.m.values()) {
+    const g = lv3Pos(q, now), P = sc.toLocal(g.lat, g.lon, g.alt), dist = Math.hypot(P[0] - eye[0], P[1] - eye[1], P[2] - eye[2]);
+    if (Math.hypot(P[0], P[2]) > sc.R * 1.6 || dist > 30000) { lv3Mark(sc, q.k, null); continue; }
+    const span = Math.max(11, 34 * dist * kpx);                    // mindestens 34 Bildpunkte breit
+    lv3Glider(out, sc, P, g.hd, g.roll, span, q.col, dist * kpx);
+    lv3Mark(sc, q.k, g, span * 1.25);
+    if (trail || !st.lines) {
+      const pts = [], cols = [];
+      for (let i = 0; i <= 20; i++) {
+        const tt = now - i * LV3_TRAIL * 50, m = i ? lv3Model(q, tt) : g;
+        pts.push([m.lat, m.lon, m.alt]); cols.push([1, 1, 1, 0.75 * (1 - i / 20) ** 1.3]);
+      }
+      lines.push({ pts, colors: cols, width: Math.max(2.2, Math.min(4, 2400 / dist)) });
+    }
+  }
+  sc.setTris('lv', out.length ? out : null);
+  if (trail || !st.lines) { sc.setLines('lvtr', lines.length ? lines : null); st.lines = true; }
+  st.drawn = true;
+  return !sc.still;
 }
 
 /* ---- Startplatz in 3D */

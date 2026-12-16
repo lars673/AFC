@@ -1559,7 +1559,7 @@
       const key = this._eye.join() + this.w, moved = key !== this._mk; this._mk = key;
       for (const m of this.markers) {
         const s = this.project(m.p);
-        if (!s || s.x < -40 || s.y < -40 || s.x > this.w + 40 || s.y > this.h + 40) { if (!m.off) { m.el.style.display = 'none'; m.off = true; } continue; }
+        if (m.hide || !s || s.x < -40 || s.y < -40 || s.x > this.w + 40 || s.y > this.h + 40) { if (!m.off) { m.el.style.display = 'none'; m.off = true; } continue; }   // m.hide: von aussen ausgeblendet
         if (m.off) { m.el.style.display = ''; m.off = false; }
         m.el.style.transform = `translate(${s.x.toFixed(1)}px,${s.y.toFixed(1)}px) translate(-50%,${m.center ? '-50%' : '-100%'})`;
         if (moved || m.dirty !== false) { const oc = m.air ? false : this._occluded(m.p); if (oc !== m.oc) { m.oc = oc; m.el.classList.toggle('behind', oc); } m.dirty = false; }
