@@ -240,11 +240,11 @@
       float m = a_s.w + .3*(X - 1.), b = clamp((u_st.x - m)/4.2, 0., 1.), f = smoothstep(0., .5, u_st.x - m);
       float tw = a_c.a < 0. ? 1. : 1. + u_st.w*(.07 + .45*pow(1. - h, 8.))*sin(u_st.z*(4. + 6.*a_c.a) + a_c.a*61.);   // a < 0: Planet, funkelt nicht
       vec3 c = a_c.rgb*mix(vec3(1.), vec3(1., .74, .5), clamp((X - 1.)/16., 0., 1.));
-      float I = f*mix(.26, 1., b*b)*tw*u_st.y;
-      v_c = vec4(c*I, 3.6 + 3.4*(1. - b));
+      float I = f*mix(.4, 1., b*b)*tw*u_st.y;                 // schwache Sterne etwas kräftiger: auf dem Handy sonst kaum zu sehen
+      v_c = vec4(c*I, 3.6 + 2.8*(1. - b));
       vec4 p = u_mvp*vec4(d, 0.);
       gl_Position = I > .004 && d.y > -.03 ? vec4(p.xy, 0., p.w) : vec4(2., 2., 2., 1.);
-      gl_PointSize = (2.4 + 5.6*b*b*b)*u_px*(1. + .2*max(0., -1. - m));
+      gl_PointSize = (2.8 + 5.6*b*b*b)*u_px*(1. + .2*max(0., -1. - m));
     }`;
   const FS_STAR = HI + `varying vec4 v_c; void main(){ vec2 q = gl_PointCoord*2. - 1.; float r2 = dot(q, q); if (r2 > 1.) discard;
     float k = v_c.a, a = (exp(-r2*k) - exp(-k))/(1. - exp(-k)); gl_FragColor = vec4(v_c.rgb*a, 1.); }`;
@@ -560,9 +560,10 @@
       c = mix(c, c*vec3(.5, .55, .8) + vec3(.03, .02, .06), u_glow);
       gl_FragColor = vec4(haze(c, v_pos), 1.);
     }`;
-  const VS_TR = `attribute vec3 a_v, a_vn, a_ip, a_is, a_ic; uniform mat4 u_mvp; uniform vec3 u_eye; uniform float u_far, u_time, u_ex; varying vec3 v_pos, v_n, v_col, v_lp; varying float v_y;
+  const VS_TR = `attribute vec3 a_v, a_vn, a_ip, a_is, a_ic; uniform mat4 u_mvp; uniform vec3 u_eye; uniform float u_far, u_time, u_ex; uniform vec4 u_clr; varying vec3 v_pos, v_n, v_col, v_lp; varying float v_y;
     void main(){
       float k = 1. - smoothstep(u_far*.72, u_far, length(a_ip.xz - u_eye.xz));
+      if (u_clr.w > .5) k *= smoothstep(u_clr.z*.75, u_clr.z, length(a_ip.xz - u_clr.xy));   // Lichtung am Startplatz (Blick vom Start)
       float rnd = fract(sin(dot(a_ip.xz, vec2(12.9898, 78.233)))*43758.55), ca = cos(rnd*6.28), sa = sin(rnd*6.28);
       float w = 2.*a_is.y*k*(a_is.z > .5 ? 1.3 : 1.45)*(.88 + .24*rnd), hgt = a_is.x*k;
       vec2 r2 = vec2(a_v.x*ca - a_v.z*sa, a_v.x*sa + a_v.z*ca);                 // jeder Baum etwas anders gedreht und geformt
@@ -918,7 +919,7 @@
       // Bäume (Instanzen: eine Grundform, tausendfach versetzt)
       const I = this._inst;
       if (want.t.size && I) {
-        const P = this.P.tr; uni(P); gl.uniform1f(P.u.u_far, tD); gl.uniform1f(P.u.u_time, this.time);
+        const P = this.P.tr; uni(P); gl.uniform1f(P.u.u_far, tD); gl.uniform1f(P.u.u_time, this.time); gl.uniform4fv(P.u.u_clr, this._clrU());
         if (!g.shape) { const S = AW.treeShapes(); g.shape = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, g.shape); gl.bufferData(gl.ARRAY_BUFFER, S.V, gl.STATIC_DRAW); g.nL = S.nL; g.nN = S.nN; }
         const A = P.a, ia = ['a_ip', 'a_is', 'a_ic'];
         gl.enableVertexAttribArray(A.a_v); gl.enableVertexAttribArray(A.a_vn);
@@ -1147,7 +1148,7 @@
       gl.disableVertexAttribArray(P.a.a_pos);
       const I = this._inst;
       if (X && I && g.shape) {
-        P = this.P.smt; gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.u_mvp, false, M); gl.uniform3fv(P.u.u_eye, eye); gl.uniform1f(P.u.u_far, this._treeD || 2800); gl.uniform1f(P.u.u_time, 0); gl.uniform1f(P.u.u_ex, this.ex);
+        P = this.P.smt; gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.u_mvp, false, M); gl.uniform3fv(P.u.u_eye, eye); gl.uniform1f(P.u.u_far, this._treeD || 2800); gl.uniform1f(P.u.u_time, 0); gl.uniform1f(P.u.u_ex, this.ex); gl.uniform4fv(P.u.u_clr, this._clrU());
         const A = P.a, ia = ['a_ip', 'a_is', 'a_ic'].filter(a => A[a] >= 0);
         gl.enableVertexAttribArray(A.a_v); gl.bindBuffer(gl.ARRAY_BUFFER, g.shape); gl.vertexAttribPointer(A.a_v, 3, gl.FLOAT, false, 24, 0);
         if (A.a_vn >= 0) { gl.enableVertexAttribArray(A.a_vn); gl.vertexAttribPointer(A.a_vn, 3, gl.FLOAT, false, 24, 12); }
@@ -1200,9 +1201,8 @@
       gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, sm.tex); gl.uniform1i(P.u.u_smap, 7);
       gl.uniformMatrix4fv(P.u.u_smvp, false, sm.M); gl.uniform4f(P.u.u_smi, sm.texel, sm.bias, this.debugShadow || 1, sm.nOff);
     }
-    /** Sterne über den Himmel legen (vor dem Gelände: Berge, Häuser und Wolken decken sie danach zu). Nur in der Pilotensicht
-        (o.look), nur mit bekannter Zeit (setSun mit t) und erst, wenn es dunkel genug ist. Gezeichnet werden nur die Sterne,
-        die bei dieser Dämmerung sichtbar sein können (der Katalog ist nach Helligkeit sortiert). */
+    /** Lichtung: { lat, lon, r (m) } – dort stehen keine Bäume (der Startplatz selbst ist offen; sonst verdecken sie den Windsack). */
+    _clrU() { const c = this.clearing; if (!c || !this.c) return [0, 0, 0, 0]; const p = this.toLocal(c.lat, c.lon, 0); return [p[0], p[2], c.r, 1]; }
     /** Mond, wie ihn die Szene zeigt: { alt, az (°), k beleuchteter Anteil, lum Helligkeit (Vollmond 1), … } oder null. */
     moon() { return this._moonNow(); }
     /** Woher das Licht aufs Gelände kommt: am Tag und in der frühen Dämmerung von der Sonne; in der Pilotensicht nachts vom Mond,
@@ -1261,6 +1261,9 @@
       this._skyMats();
       return k * (this.milky ?? 0.12);
     }
+    /** Sterne über den Himmel legen (vor dem Gelände: Berge, Häuser und Wolken decken sie danach zu). Nur in der Pilotensicht
+        (o.look), nur mit bekannter Zeit (setSun mit t) und erst, wenn es dunkel genug ist. Gezeichnet werden nur die Sterne,
+        die bei dieser Dämmerung sichtbar sein können (der Katalog ist nach Helligkeit sortiert). */
     _drawStars(mvp) {
       if (!this.o.look || this.o.bg || this.sun.t == null || !this.c) return;
       const lim = starLim(this.sun.elev) - 1.6 * (this._ml || 0);   // Mondlicht überstrahlt die schwachen Sterne

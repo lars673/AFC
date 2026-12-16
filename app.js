@@ -6263,12 +6263,15 @@ function skySite(h) {
   const most = [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
   return ok(store.get('skySite')) || [...S.fav].map(ok).find(Boolean) || ok(most) || ok(h?.site) || null;
 }
-/** Wann: heute genau jetzt, sonst die beste Stunde des gewählten Tags. */
+/** Zeigt das Himmelsbild den Himmel von jetzt? Heute ja; und auch, wenn der Entscheid von selbst auf morgen gesprungen ist
+    (abends ist heute vorbei): dann sieht man Abendrot, Sterne und Mond. Wer einen Tag selbst wählt, sieht dessen beste Stunde. */
+const skyLive = () => isToday() || (!S.dayPicked && !!S.plan?.dates?.includes(todayKey()));
+/** Wann: jetzt (di: Index von heute), sonst die beste Stunde des gewählten Tags. */
 function skyWhen(s) {
-  const date = S.plan?.dates?.[S.day];
-  if (isToday()) return { live: true, iso: 'now', h: nowHourToday(), t: Date.now(), date };
-  const h = s.days?.[S.day]?.best?.peak ?? 13, iso = filmIso(date, h);
-  return { live: false, iso, h, t: Date.parse(iso), date };
+  const ds = S.plan?.dates || [];
+  if (skyLive()) { const di = ds.indexOf(todayKey()); return { live: true, iso: 'now', h: zHour(Date.now()), t: Date.now(), date: ds[di], di }; }
+  const date = ds[S.day], h = s.days?.[S.day]?.best?.peak ?? 13, iso = filmIso(date, h);
+  return { live: false, iso, h, t: Date.parse(iso), date, di: S.day };
 }
 /** Nächste Messstation (Wind jetzt), wenn sie nah und frisch genug ist; Höhenunterschied zählt mit. */
 function skyStation(s) {
@@ -6282,12 +6285,13 @@ function skyStation(s) {
 }
 /** Die Zahlen über dem Bild: Score der Stunde, Wind (gemessen oder Prognose am Start), Wolkenbasis. */
 function skyHudHtml(s, w) {
-  const day = s.days?.[S.day], i = num(w.h) ? w.h - S.plan.h0 : -1, sc = day?.scores?.[i], score = num(sc) ? sc : null;
+  const di = w.di ?? S.day, day = s.days?.[di], i = num(w.h) ? w.h - S.plan.h0 : -1, sc = day?.scores?.[i];
+  const score = num(sc) && !(w.live && AFC3D.sunAt(Date.now(), s.lat, s.lon).elev < -3) ? sc : null;   // nach der Dämmerung keine Flugzahl
   const st = w.live ? skyStation(s) : null, d = SKY.id === s.id && SKY.d && SKY.key.endsWith(w.iso) ? SKY.d : null;
   let wind = '';
   if (st) wind = `<span class="sky-n" title="Gemessen ${esc(st.name)}, vor ${st.age ?? 0} min"><i class="sky-ar" style="--d:${(st.dir ?? 0) + 180}deg" aria-hidden="true"></i><b>${Math.round(st.wind)}</b> km/h ${dirLabel(st.dir)}${num(st.gust) && st.gust >= st.wind + 4 ? `<small>Böen ${Math.round(st.gust)}</small>` : ''}</span>`;
   else if (d) { const v = windAtAlt(d, s.lat, s.lon, s.alt); if (v) { const kmh = Math.hypot(v[0], v[1]), from = (Math.atan2(-v[0], -v[1]) / D2R + 360) % 360; wind = `<span class="sky-n" title="Wind am Start laut Prognose"><i class="sky-ar" style="--d:${from + 180}deg" aria-hidden="true"></i><b>${Math.round(kmh)}</b> km/h ${dirLabel(from)}</span>`; } }
-  const cb = (S.plan.region?.days?.[S.day]?.hours || []).find(x => x.h === w.h)?.cb;
+  const cb = (S.plan.region?.days?.[di]?.hours || []).find(x => x.h === w.h)?.cb;
   const base = num(cb) && (!day?.sky || day.sky.cloud > 5) ? `<span class="sky-n">Basis <b>${Math.round(cb / 50) * 50}</b> m</span>` : '';
   const when = w.live ? '<i class="sky-live-dot" aria-hidden="true"></i>jetzt' : `${esc(dayName(S.day))} ${w.h} Uhr`;
   return `<button type="button" class="sky-where" data-act="skypick" aria-label="Startplatz fürs Himmelsbild wählen (jetzt ${esc(nm(s))})"><b>${esc(nm(s))}</b><span>${when}</span><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -6377,20 +6381,43 @@ function skyEye(sc, s) {
     if (num(gh)) top = Math.max(top, Math.atan2(gh - alt, d) / D2R);
   }
   // Tag: die Berge füllen das Bild bis gut zur Hälfte. Nacht: der Blick hebt sich, gut die Hälfte Himmel (da sind die Sterne)
+  // pMax: so weit darf sich der Blick nachts für den Mond heben, dass die Bergkette noch über den Zahlen steht (bei 70 % der Höhe)
   const tf = Math.tan(fov / 2 * D2R), pDay = Math.min(6, Math.max(-14, top - Math.atan(0.28 * tf) / D2R)), pNight = Math.min(22, Math.max(-6, top + Math.atan(0.12 * tf) / D2R));
-  const E = { lat, lon, alt, yaw: face, face, pitch: pDay + (pNight - pDay) * lookNight(sc), pDay, pNight, fov, fog: 26000 };
-  E.yaw = skyNightYaw(sc, E);
+  const E = { lat, lon, alt, yaw: face, face, pitch: pDay, pDay, pNight, pMax: Math.min(26, Math.max(pNight, top + Math.atan(0.4 * tf) / D2R)), fov, fog: 26000 };
+  const A = skyNightAim(sc, E); E.yaw = A.yaw; E.pitch = A.pitch;
   return E;
 }
-/** Nachts dreht sich das Himmelsbild ein Stück zum Mond, wenn er tief über den Bergen steht und knapp neben dem Bild wäre
-    (höchstens 50° zur Seite); sonst bleibt der Blick in Startrichtung. */
-function skyNightYaw(sc, E) {
-  const m = sc.moon?.(), n = lookNight(sc);
-  if (!m || n <= 0 || m.alt < 1 || m.alt > 38) return E.face;
-  const hf = 2 * Math.atan(Math.tan(E.fov / 2 * D2R) * (sc.w || 1) / Math.max(1, sc.h || 1)) / D2R, lim = Math.max(0, hf / 2 - 10);
-  const d = ((m.az - E.face + 540) % 360) - 180;
-  if (Math.abs(d) <= lim || Math.abs(d) > lim + 50) return E.face;
-  return E.face + (d - Math.sign(d) * lim) * n;
+/** Nachts sucht das Himmelsbild den Mond: es dreht sich höchstens 70° zur Seite und hebt sich höchstens bis pMax (die
+    Bergkette bleibt über den Zahlen). Der Mond kommt ins obere Bild, nie hinter die Schlagzeile, gern etwas rechts der
+    Mitte; geht das nicht, bleibt der Blick in Startrichtung. Zurück kommen Richtung und Neigung, in der Dämmerung gleitend
+    zwischen Tag- und Nachtblick. */
+function skyNightAim(sc, E) {
+  const n = lookNight(sc), base = { yaw: E.face, pitch: E.pDay + (E.pNight - E.pDay) * n }, m = sc.moon?.();
+  if (!m || n <= 0 || m.alt < 0.5) return base;
+  const tv = Math.tan(E.fov / 2 * D2R), th = tv * (sc.w || 1) / Math.max(1, sc.h || 1), d = ((m.az - E.face + 540) % 360) - 180;
+  const rects = skyTextRects(), rm = 0.045, ca = Math.cos(m.alt * D2R), sa = Math.sin(m.alt * D2R), pMax = Math.max(E.pNight, E.pMax ?? E.pNight);
+  let best = null;
+  for (let p = E.pNight; p <= pMax + 0.01; p += 0.5) {
+    const cp = Math.cos(p * D2R), sp = Math.sin(p * D2R);
+    for (let t = -70; t <= 70; t += 1) {
+      // Lage des Monds im Bild (0 links/oben, 1 rechts/unten) bei Drehung t und Neigung p, wie die Kamera der Szene rechnet
+      const f = (d - t) * D2R, z = Math.cos(f) * ca * cp + sa * sp;
+      if (z < 0.2) continue;
+      const x = 0.5 + Math.sin(f) * ca / z / th / 2, y = 0.5 - (sa * cp - Math.cos(f) * ca * sp) / z / tv / 2;
+      if (x < 0.12 || x > 0.85 || y < 0.08 || y > 0.6) continue;
+      if (rects.some(q => x > q.x0 - rm && x < q.x1 + rm && y > q.y0 - rm && y < q.y1 + rm)) continue;
+      const k = Math.abs(t) + 1.5 * (p - E.pNight) + 10 * Math.abs(x - 0.62) + 4 * Math.max(0, y - 0.4);   // wenig drehen und heben
+      if (!best || k < best.k) best = { k, t, p };
+    }
+  }
+  return best ? { yaw: E.face + best.t * n, pitch: E.pDay + (best.p - E.pDay) * n } : base;
+}
+/** Zeilen der Schlagzeile über dem Himmelsbild als Anteile der Bildfläche (x0, x1, y0, y1; 0 links und oben). */
+function skyTextRects() {
+  const st = SKY.host?.getBoundingClientRect(), h2 = SKY.host?.closest('.hl-hero')?.querySelector('h2');
+  if (!st?.width || !st.height || !h2) return [];
+  const r = document.createRange(); r.selectNodeContents(h2);
+  return [...r.getClientRects()].filter(q => q.width > 2).map(q => ({ x0: (q.left - st.left) / st.width, x1: (q.right - st.left) / st.width, y0: (q.top - st.top) / st.height, y1: (q.bottom - st.top) / st.height }));
 }
 /** Wie sehr es Nacht ist: 0 bis 3° Sonne unter dem Horizont, 1 ab 9° darunter. */
 function lookNight(sc) { const e = sc?.sun?.elev ?? 30; return Math.min(1, Math.max(0, (-e - 3) / 6)); }
@@ -6406,7 +6433,7 @@ async function skyMount(h) {
   }
   skyEnd();
   const tok = SKY.tok;
-  SKY.id = s.id; SKY.act = Date.now();
+  SKY.id = s.id; SKY.act = Date.now(); SKY.gl = null; SKY.glT = null;
   const host = SKY.host = document.createElement('div');
   host.className = 'sky-stage'; slot.prepend(host);
   try {
@@ -6423,15 +6450,17 @@ async function skyMount(h) {
     const fa = skyFace(s) * D2R, ahead = 2500;
     sc.setArea({ lat: s.lat + Math.cos(fa) * ahead / 111320, lon: s.lon + Math.sin(fa) * ahead / (111320 * Math.cos(s.lat * D2R)), radius: SKY_R, n: 121 });
     sc.setSnow(SNOW.data, new Date(skyWhen(s).t).getMonth());
-    sc.canvas.setAttribute('aria-label', `Himmel über ${s.name} als 3D-Bild: Licht, Wolken und Wind ${isToday() ? 'jetzt' : 'zur besten Stunde'}. Seitlich ziehen schaut dich um, antippen zeigt den Blick vom Start.`);
+    sc.canvas.setAttribute('aria-label', `Himmel über ${s.name} als 3D-Bild: Licht, Wolken und Wind ${skyLive() ? 'jetzt' : 'zur besten Stunde'}. Seitlich ziehen schaut dich um, antippen zeigt den Blick vom Start.`);
     SKY.eye = skyEye(sc, s); sc.setPov(SKY.eye);
     sc.onTap = () => pvOpen(s.id);                         // antippen: am Start stehen und hinausschauen
     // ganz sachtes Atmen des Blicks (ein paar Grad hin und her), damit das Bild lebt, ohne zu unterhalten
     sc.onFrame = ts => {
       skyPerf(sc, ts);
-      const lv = lv3Frame(sc, ts, liveOn() && skyWhen(s).live), E = SKY.eye;   // Live-Piloten fliegen mit
+      const lv = lv3Frame(sc, ts, liveOn() && skyLive()), E = SKY.eye;   // Live-Piloten fliegen mit
       if (!E || sc.still || !sc.pov || sc.pov.held) return lv;
-      sc.pov.yaw = E.yaw + Math.sin(ts / 21000) * 3.2; sc.pov.pitch = E.pitch + Math.sin(ts / 33000) * 0.8; return true;
+      const k = Math.min(1, Math.max(0, ts - (SKY.glT ?? ts)) / 2500); SKY.glT = ts;   // neue Richtung (Mond, Nacht): weich hingleiten, nicht springen
+      SKY.gl = SKY.gl ? { y: SKY.gl.y + (((E.yaw - SKY.gl.y + 540) % 360) - 180) * k, p: SKY.gl.p + (E.pitch - SKY.gl.p) * k } : { y: E.yaw, p: E.pitch };
+      sc.pov.yaw = SKY.gl.y + Math.sin(ts / 21000) * 3.2; sc.pov.pitch = SKY.gl.p + Math.sin(ts / 33000) * 0.8; return true;
     };
     lv3Data(sc);
     const show = () => {
@@ -6466,7 +6495,7 @@ async function skyApply() {
   sc.setSun(AFC3D.sunAt(w.live ? Date.now() : w.t, s.lat, s.lon));
   const E = SKY.eye;
   if (E?.pNight != null) {                                  // in der Dämmerung hebt sich der Blick langsam zum Sternenhimmel (und dreht sich zum Mond)
-    const p = E.pDay + (E.pNight - E.pDay) * lookNight(sc), y = skyNightYaw(sc, E);
+    const A = skyNightAim(sc, E), p = A.pitch, y = A.yaw;
     if (Math.abs(p - E.pitch) > 0.05 || Math.abs(y - E.yaw) > 0.05) { E.pitch = p; E.yaw = y; if (sc.pov && !sc.pov.held && sc.still) sc.setPov({ ...E }); }
   }
   const key = s.id + '|' + (w.live ? nowKey() : '') + '|' + w.iso;
@@ -6559,18 +6588,41 @@ function pvHour(s, h) {
   const det = S.detailData?.site?.id === s.id ? S.detailData : S.detail.get(`${S.level}:${s.id}`)?.data;
   return det?.days?.[S.day]?.hours?.find(x => x.h === h) || null;
 }
-/** Kamera wie eine Webcam hinter dem Start; geneigt so, dass die Bergkette auf gut einem Drittel der Bildhöhe steht. */
+/** Wo unten die Zahlen beginnen, als Anteil der Bildhöhe (mit Luft). Solange die Quelle des Winds noch fehlt, etwas
+    mehr Luft: dann kommt noch eine Zeile dazu. */
+function pvFloor(sc) {
+  const c = sc?.canvas, u = $('#pvDlg .pv-ui');
+  if (!c || !u || !c.clientHeight) return 0.74;
+  const r = c.getBoundingClientRect(), top = u.getBoundingClientRect().top - r.top - (u.querySelector('.pv-src') ? 12 : 34);
+  return Math.min(0.86, Math.max(0.58, top / r.height));
+}
+/** Kamera wie eine Webcam hinter dem Start; geneigt so, dass die Bergkette auf gut einem Drittel der Bildhöhe steht.
+    Dazu der Platz für den Windsack: links im Bild, so nah wie möglich und ganz über den Zahlen. Auf steilen Starts neigt
+    sich die Kamera dafür etwas mehr nach unten (höchstens 9°), sonst stünde der Windsack hinter den Zahlen. */
 function pvEye(sc, s) {
   const face = skyFace(s), a = face * D2R, kLo = 111320 * Math.cos(s.lat * D2R), fov = pvFov(sc);
   const lat = s.lat - Math.cos(a) * PV_EYE.back / 111320, lon = s.lon - Math.sin(a) * PV_EYE.back / kLo;
-  const g0 = sc.ground(lat, lon), g1 = sc.ground(s.lat, s.lon), alt = Math.max(num(g0) ? g0 : -1e9, num(g1) ? g1 : -1e9, -1e8) + PV_EYE.up;
+  const g0 = sc.ground(lat, lon), g1 = sc.ground(s.lat, s.lon), gm = Math.max(num(g0) ? g0 : -1e9, num(g1) ? g1 : -1e9, -1e8) + PV_EYE.up;
+  const alt = gm > -1e7 ? gm : s.alt + PV_EYE.up;
   let top = -40;
   for (let d = 250; d <= 32000; d *= 1.15) for (const dy of [-18, 0, 18]) {
     const b = (face + dy) * D2R, gh = sc.ground(lat + Math.cos(b) * d / 111320, lon + Math.sin(b) * d / kLo);
     if (num(gh)) top = Math.max(top, Math.atan2(gh - alt, d) / D2R);
   }
-  const pitch = Math.min(4, Math.max(-24, top - Math.atan(0.3 * Math.tan(fov / 2 * D2R)) / D2R));
-  return { lat, lon, alt: alt > -1e7 ? alt : s.alt + PV_EYE.up, yaw: face, pitch, fov, fog: 26000 };
+  const tv = Math.tan(fov / 2 * D2R), p0 = Math.min(4, Math.max(-24, top - Math.atan(0.3 * tv) / D2R));
+  const c = sc.canvas, r = c?.clientHeight ? c.clientWidth / c.clientHeight : 0.6, hf = 2 * Math.atan(tv * r) / D2R, side = hf * 0.28;
+  const sa = (face - side) * D2R, th = Math.atan((pvFloor(sc) - 0.5) * 2 * tv) / D2R;
+  let sock = null;
+  for (let d = 14; d <= 46; d += 4) {
+    const la = lat + Math.cos(sa) * d / 111320, lo = lon + Math.sin(sa) * d / kLo, g = sc.ground(la, lo);
+    if (!num(g)) continue;
+    // Fuss des Windsacks genau auf der Kante über den Zahlen: so weit darf die Kamera höchstens nach oben schauen
+    const need = th - Math.atan2(alt - g, d * Math.cos(side * D2R)) / D2R, extra = Math.max(0, p0 - need);
+    const k = Math.min(extra, 9) + Math.max(0, extra - 9) * 4 + d * 0.12;   // lieber nah und gross, aber nicht um jeden Preis geneigt
+    if (!sock || k < sock.k) sock = { la, lo, g, k, extra };
+  }
+  const pitch = sock ? Math.max(-28, p0 - Math.min(9, sock.extra)) : p0;
+  return { lat, lon, alt, yaw: face, pitch, fov, fog: 26000, sock };
 }
 /** Station für den Wind am Start: frisch, nah und auf ähnlicher Höhe (eine Talstation misst den Talwind, nicht den am Start). */
 function pvStation(s) {
@@ -6664,24 +6716,15 @@ function pvSockTris(sc, base, W, t) {
   }
   return out;
 }
-/** Wo der Windsack steht: links im Bild (gut ein Viertel der Bildbreite neben der Mitte), 12 bis 40 m vor der Kamera, so weit
-    vorne, dass er knapp über den Zahlen im Bild steht (auf flachem wie auf steilem Start). Gilt für die aktuelle Kamera. */
+/** Wo der Windsack steht: den Platz sucht pvEye mit der Kamera aus. Der Fuss folgt dem Gelände, falls feinere Kacheln
+    nachladen. */
 function pvSockAt(sc, s) {
   const E = PV.eye;
   if (!E) return null;
-  if (PV.sockAt?.eye === E) return PV.sockAt;
-  const c = sc.canvas, r = c?.clientHeight ? c.clientWidth / c.clientHeight : 0.6, tv = Math.tan(E.fov / 2 * D2R), hf = 2 * Math.atan(tv * r) / D2R;
-  const a = (E.yaw - hf * 0.28) * D2R, kLo = 111320 * Math.cos(E.lat * D2R);
-  let best = null;
-  for (let d = 12; d <= 40; d += 2) {
-    const la = E.lat + Math.cos(a) * d / 111320, lo = E.lon + Math.sin(a) * d / kLo, g = sc.ground(la, lo);
-    if (!num(g)) continue;
-    // Bildhöhe des Sackfusses (0 oben, 1 unten); Ziel: 0.6, gut über dem Wind-Kärtchen
-    const dn = Math.atan2(E.alt - g, d * Math.cos(hf * 0.28 * D2R)) / D2R + E.pitch, y = 0.5 + 0.5 * Math.tan(Math.min(80, Math.max(-80, dn)) * D2R) / tv;
-    const k = Math.abs(y - 0.6) + (y > 0.68 ? 1 : 0);
-    if (!best || k < best.k) best = { la, lo, g, k };
-  }
-  return (PV.sockAt = best ? { ...best, eye: E } : { la: s.lat, lo: s.lon, g: s.alt, eye: E });
+  if (PV.sockAt?.eye !== E) PV.sockAt = E.sock ? { la: E.sock.la, lo: E.sock.lo, g: E.sock.g, eye: E } : { la: s.lat, lo: s.lon, g: s.alt, eye: E };
+  const g = sc.ground(PV.sockAt.la, PV.sockAt.lo);
+  if (num(g)) PV.sockAt.g = g;
+  return PV.sockAt;
 }
 function pvSock(ts) {
   const sc = PV.sc, s = siteById(PV.id), at = sc && s ? pvSockAt(sc, s) : null;
@@ -6716,6 +6759,7 @@ async function pvOpen(id) {
     sc.sky = { top: [0.19, 0.40, 0.74], bot: [0.70, 0.81, 0.92] };
     sc.setArea({ lat: s.lat + Math.cos(fa) * ahead / 111320, lon: s.lon + Math.sin(fa) * ahead / (111320 * Math.cos(s.lat * D2R)), radius: 10000, n: 161 });
     sc.setSnow(SNOW.data, new Date(pvWhen(s).t).getMonth());
+    sc.clearing = { lat: s.lat, lon: s.lon, r: 55 };          // am Start selbst stehen keine Bäume (offene Startwiese, Windsack frei)
     sc.canvas.setAttribute('aria-label', `Blick vom Startplatz ${s.name} wie eine Webcam: Gelände, Licht, Wolken und Wind. Ziehen schaut dich um, zwei Finger zoomen.`);
     PV.eye = pvEye(sc, s); sc.setPov(PV.eye);
     const l = nearestLanding(s)?.l;
