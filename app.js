@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '13.0';
+const APP_VER = '13.0.2';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -6245,7 +6245,7 @@ const SKY_IDLE = 3 * 60000;                                // so lange ohne Ber�
 /** Jede Berührung, jedes Scrollen: das Bild lebt weiter (nach einer Ruhepause wacht es sofort auf). */
 function skyTouch() { SKY.act = Date.now(); if (SKY.idle) { SKY.idle = false; skyWake(); } }
 for (const e of ['pointerdown', 'keydown', 'wheel', 'scroll']) addEventListener(e, skyTouch, { passive: true, capture: true });
-const SKY_DEFAULT = false;                                // zuerst nur, wer es im Profil einschaltet (nach Lars' iPhone-Test: true)
+const SKY_DEFAULT = true;                                 // für alle an (Lars 16.12.2026), im Profil abschaltbar
 const skyOk = () => S.theme !== 'sun' && store.get('skyLive', SKY_DEFAULT) !== false && miniOk();
 /** Welcher Startplatz: selbst gewählt, sonst der erste Favorit, sonst der meistgeflogene, sonst der beste heute. */
 function skySite(h) {
