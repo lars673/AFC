@@ -2247,3 +2247,41 @@ html.pilotv .c-only, html.pilotv .tabs [data-tab="map"], html.pilotv .bar-fold {
 .st-legend i:first-child { border-radius: 5px 0 0 5px; } .st-legend i:last-child { border-radius: 0 5px 5px 0; }
 .st-legend i.dk { color: #14202a; }
 @media (prefers-reduced-motion: reduce) { .mk-w { animation: none; } }
+
+/* ---- Himmel live (Dezember 2026): der Lieblingsstartplatz als ruhiges, echtes 3D-Bild oben auf der Startseite.
+   Zuerst das gemerkte letzte Bild, dann blendet das lebende Bild weich darüber. Zahlen schweben dezent unten im Bild. */
+.hl-hero.sky { height: clamp(270px, 46vh, 420px); isolation: isolate; }
+:root:not([data-theme="sun"]) .has-hero .hl-hero.sky { height: clamp(270px, 46vh, 420px); }
+.sky-slot { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
+.sky-snap, .sky-stage { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sky-snap { z-index: 0; object-fit: cover; display: block; animation: sky-in .5s var(--ease) both; }
+.sky-stage { z-index: 1; opacity: 0; transition: opacity .9s var(--ease); }   /* über dem gemerkten Bild: echtes Überblenden */
+.sky-slot.on .sky-stage { opacity: 1; }
+.sky-stage .v3d-c { cursor: grab; touch-action: pan-y; }
+.sky-stage .v3d-labels { display: none; }
+/* oben und unten ein Hauch Dunkel, damit Titel und Zahlen auf hellem Himmel und Schnee lesbar bleiben */
+.sky-slot::after { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(rgba(8,22,40,.16), transparent 24%, transparent 62%, rgba(8,22,40,.42)); }
+.hl-hero.sky h2 { z-index: 3; pointer-events: none; text-shadow: 0 1px 2px rgba(8,22,40,.38), 0 2px 18px rgba(8,22,40,.5); }
+.hl-hero.sky .hl-sky, .hl-hero.sky .pano, .hl-hero.sky .pano-old { z-index: 0; }
+.sky-hud { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; color: #fff; }
+.sky-hud button { pointer-events: auto; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.sky-where { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 2px 4px; text-shadow: 0 1px 8px rgba(5,20,40,.6); }
+.sky-where b { font: 700 17px/1.1 var(--f-num); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sky-where span { font-size: 13.5px; opacity: .95; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.sky-where svg { opacity: .8; }
+.sky-live-dot { width: 7px; height: 7px; border-radius: 50%; background: #5ff29a; box-shadow: 0 0 0 0 rgba(95,242,154,.6); animation: sky-pulse 2.4s ease-out infinite; }
+.sky-nums { display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 5px; border-radius: 999px; background: rgba(12,28,48,.30); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); border: 1px solid rgba(255,255,255,.22); box-shadow: 0 6px 20px rgba(5,20,40,.18); }
+.sky-nums:empty { display: none; }
+.sky-n { display: inline-flex; align-items: baseline; gap: 4px; padding: 0 7px; font-size: 13px; white-space: nowrap; }
+.sky-n b { font: 700 16px/1 var(--f-num); font-variant-numeric: tabular-nums; }
+.sky-n small { font-size: 12px; opacity: .85; }
+.sky-n + .sky-n { border-left: 1px solid rgba(255,255,255,.22); }
+.sky-sc { min-width: 34px; padding: 5px 8px; border-radius: 999px; font: 700 17px/1 var(--f-num); text-align: center; font-variant-numeric: tabular-nums; }
+.sky-ar { width: 11px; height: 11px; align-self: center; display: inline-block; transform: rotate(var(--d)); background: currentColor; clip-path: polygon(50% 0, 100% 100%, 50% 74%, 0 100%); }
+.sky-opts { display: grid; gap: 8px; }
+.sky-opt { display: grid; gap: 2px; text-align: left; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); font: inherit; cursor: pointer; }
+.sky-opt[aria-pressed="true"] { border-color: var(--accent, #2747c9); box-shadow: inset 0 0 0 1px var(--accent, #2747c9); }
+.sky-opt b { font-size: 16px; } .sky-opt span { font-size: 13.5px; color: var(--muted); }
+@keyframes sky-in { from { opacity: 0; } }
+@keyframes sky-pulse { 70% { box-shadow: 0 0 0 7px rgba(95,242,154,0); } 100% { box-shadow: 0 0 0 0 rgba(95,242,154,0); } }
+@media (prefers-reduced-motion: reduce) { .sky-live-dot { animation: none; } .sky-stage { transition: none; } }
