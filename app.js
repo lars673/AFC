@@ -1529,7 +1529,7 @@ function renderProfile() {
       <p class="fine">«Sonne»: grössere Schrift und starker Kontrast, gut lesbar draussen am Startplatz. Schnell ein- und ausschalten mit dem Sonnen-Knopf oben.</p>
       <div class="seg" role="group" aria-label="Bewegung" style="margin-top:10px">${[['full', 'Volle Bewegung'], ['calm', 'Ruhig']].map(([k, n]) => `<button type="button" data-act="motion" data-v="${k}" aria-pressed="${(k === 'calm') === MO.calm}">${n}</button>`).join('')}</div>
       <p class="fine">«Ruhig»: weniger leuchtende Teilchen in 3D, kein Schein, langsamer und ohne Anflug ins Tal beim Öffnen. Die Daten bleiben gleich.</p>
-      <div class="seg" role="group" aria-label="Himmel live" style="margin-top:10px">${[['on', 'Himmel live'], ['off', 'Einfaches Bild']].map(([k, n]) => `<button type="button" data-act="skyset3d" data-v="${k}" aria-pressed="${(k === 'on') === (store.get('skyLive', true) !== false)}">${n}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Himmel live" style="margin-top:10px">${[['on', 'Himmel live'], ['off', 'Einfaches Bild']].map(([k, n]) => `<button type="button" data-act="skyset3d" data-v="${k}" aria-pressed="${(k === 'on') === (store.get('skyLive', SKY_DEFAULT) !== false)}">${n}</button>`).join('')}</div>
       <p class="fine">«Himmel live»: oben in der Listenansicht dein Lieblingsstartplatz in echtem 3D, mit Licht, Wolken und Wind von jetzt. «Einfaches Bild» zeigt nur die gezeichnete Bergkette (spart Akku). Ist ein Gerät zu langsam, bleibt das Bild von selbst stehen.</p>
       <div class="seg" role="group" aria-label="Haptik" style="margin-top:10px">${[['on', 'Haptik an'], ['off', 'Haptik aus']].map(([k, n]) => `<button type="button" data-act="hapticset" data-v="${k}" aria-pressed="${(k === 'on') === (store.get('haptic', RUHIG()) !== false)}">${n}</button>`).join('')}</div>
       <p class="fine">Ein feines Tippen beim Antippen, beim Ziehen der Liste und am Zeitregler. Auf dem iPhone ab iOS 18, auf Android überall.</p>
@@ -6245,7 +6245,8 @@ const SKY_IDLE = 3 * 60000;                                // so lange ohne Ber�
 /** Jede Berührung, jedes Scrollen: das Bild lebt weiter (nach einer Ruhepause wacht es sofort auf). */
 function skyTouch() { SKY.act = Date.now(); if (SKY.idle) { SKY.idle = false; skyWake(); } }
 for (const e of ['pointerdown', 'keydown', 'wheel', 'scroll']) addEventListener(e, skyTouch, { passive: true, capture: true });
-const skyOk = () => S.theme !== 'sun' && store.get('skyLive', true) !== false && miniOk();
+const SKY_DEFAULT = false;                                // zuerst nur, wer es im Profil einschaltet (nach Lars' iPhone-Test: true)
+const skyOk = () => S.theme !== 'sun' && store.get('skyLive', SKY_DEFAULT) !== false && miniOk();
 /** Welcher Startplatz: selbst gewählt, sonst der erste Favorit, sonst der meistgeflogene, sonst der beste heute. */
 function skySite(h) {
   const ok = id => { const s = id && siteById(id); return s && num(s.lat) && num(s.lon) ? s : null; };
