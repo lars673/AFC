@@ -190,9 +190,10 @@
       return c;
     }`;
   const VS_SKY = 'attribute vec2 a_p; uniform mat4 u_ivp; varying vec3 v_d; varying float v_y; void main(){ vec4 a = u_ivp*vec4(a_p, -1., 1.), b = u_ivp*vec4(a_p, 1., 1.); v_d = b.xyz/b.w - a.xyz/a.w; v_y = a_p.y*.5+.5; gl_Position = vec4(a_p, 0.999, 1.); }';
-  const FS_SKY = HI + SKYF + `varying vec3 v_d; varying float v_y; uniform float u_flat; uniform vec3 u_bot;
-    void main(){ vec3 d = normalize(v_d);
-      vec3 c = u_flat > .5 ? mix(u_bot, u_top, smoothstep(.25, 1., v_y)) : skyCol(d) + vec3(1., .95, .85)*smoothstep(.99985, .99993, dot(d, u_sunD))*u_sg;
+  // u_bloom (Pilotensicht): die Sonne blendet weich in den Himmel hinein, statt als flache Scheibe dazustehen
+  const FS_SKY = HI + SKYF + `varying vec3 v_d; varying float v_y; uniform float u_flat, u_bloom; uniform vec3 u_bot;
+    void main(){ vec3 d = normalize(v_d); float mu = max(dot(d, u_sunD), 0.);
+      vec3 c = u_flat > .5 ? mix(u_bot, u_top, smoothstep(.25, 1., v_y)) : skyCol(d) + vec3(1., .95, .85)*(smoothstep(.99985, .99993, mu) + u_bloom*(pow(mu, 900.)*.5 + pow(mu, 6000.)*.9))*u_sg;
       gl_FragColor = vec4(c, 1.); }`;
   const VS_TER = `attribute vec3 a_pos, a_n; attribute vec2 a_uv, a_duv; attribute float a_w, a_sh, a_cv;
     uniform mat4 u_mvp; varying vec3 v_pos, v_n; varying vec2 v_uv, v_duv; varying float v_w, v_sh, v_cv;
@@ -246,10 +247,11 @@
       gl_FragColor = vec4(lit, edge);
     }`;
   const VS_LINE = `attribute vec3 a_p, a_q, a_m; attribute vec4 a_col; attribute float a_sp;
-    uniform mat4 u_mvp; uniform vec2 u_vp; uniform float u_bias;
-    varying vec4 v_col; varying float v_d, v_s, v_sp;
+    uniform mat4 u_mvp; uniform vec2 u_vp; uniform float u_bias; uniform vec2 u_fade;
+    varying vec4 v_col; varying float v_d, v_s, v_sp, v_f;
     void main(){
       vec4 cp = u_mvp*vec4(a_p, 1.), cq = u_mvp*vec4(a_q, 1.);
+      v_f = u_fade.y > 0. ? 1. - smoothstep(u_fade.x, u_fade.y, cp.w) : 1.;   // feine Seile verschwinden in der Ferne
       // reicht ein Ende hinter die Kamera, wird der Abschnitt kurz vor ihr gekappt: so bleibt die Breite überall gleich
       if (cp.w < 2. && cq.w > 2.) cp = mix(cq, cp, (cq.w - 2.)/(cq.w - cp.w));
       else if (cq.w < 2. && cp.w > 2.) cq = mix(cp, cq, (cp.w - 2.)/(cp.w - cq.w));
@@ -260,9 +262,9 @@
       cp.z -= u_bias*cp.w;
       v_col = a_col; v_d = a_m.y; v_s = side; v_sp = a_sp; gl_Position = cp;
     }`;
-  const FS_LINE = HI + `varying vec4 v_col; varying float v_d, v_s, v_sp; uniform float u_time, u_alpha, u_flow, u_dash;
+  const FS_LINE = HI + `varying vec4 v_col; varying float v_d, v_s, v_sp, v_f; uniform float u_time, u_alpha, u_flow, u_dash;
     void main(){
-      float a = v_col.a*u_alpha*(1. - smoothstep(.5, 1., abs(v_s)));
+      float a = v_col.a*u_alpha*v_f*(1. - smoothstep(.5, 1., abs(v_s)));
       if (u_flow > 0.) { float f = fract(v_d/u_flow - u_time*v_sp); a *= .1 + .9*f*f*f; }
       if (u_dash > 0.) a *= step(.45, fract(v_d/u_dash));
       gl_FragColor = vec4(v_col.rgb, a);
@@ -302,7 +304,8 @@
   const FS_FL = HI + 'varying vec4 v_c; uniform float u_a; void main(){ float a = v_c.a*u_a; gl_FragColor = vec4(v_c.rgb*a, a); }';
   /* Wind als einzelne Körner: jeder Punkt rund und weich, hellere Körner etwas grösser (Grösse in Pixeln, u_ps je Gerät) */
   const VS_DOT = 'attribute vec3 a_p; attribute vec4 a_c; uniform mat4 u_mvp; uniform float u_ps; varying vec4 v_c; void main(){ v_c = a_c; vec4 p = u_mvp*vec4(a_p, 1.); p.z -= .0008*p.w; gl_Position = p; gl_PointSize = u_ps*(.7 + 1.5*sqrt(clamp(a_c.a, 0., 1.)))*clamp(2400./p.w, .55, 1.6); }';
-  const FS_DOT = HI + 'varying vec4 v_c; uniform float u_a; void main(){ vec2 q = gl_PointCoord*2. - 1.; float r = dot(q, q); if (r > 1.) discard; float a = v_c.a*u_a*(1. - r)*(1. - r)*1.6; vec3 c = mix(v_c.rgb, vec3(1.), .35*(1. - r)*clamp(v_c.a*1.4, 0., 1.)); gl_FragColor = vec4(c*a, a); }';
+  // u_core: heller Kern (Pilotensicht 0: über Nebelmeer und Schnee sähen helle Kerne wie Ringe aus)
+  const FS_DOT = HI + 'varying vec4 v_c; uniform float u_a, u_core; void main(){ vec2 q = gl_PointCoord*2. - 1.; float r = dot(q, q); if (r > 1.) discard; float a = v_c.a*u_a*(1. - r)*(1. - r)*1.6; vec3 c = mix(v_c.rgb, vec3(1.), u_core*(1. - r)*clamp(v_c.a*1.4, 0., 1.)); gl_FragColor = vec4(c*a, a); }';
   /* Bloom (Schein um die Wind- und Thermik-Teilchen, wie im Prototyp): Teilchen in halber Auflösung, mit der Tiefe des Geländes
      (hinter Bergen leuchtet nichts durch), weichgezeichnet und aufaddiert */
   const VS_Q = 'attribute vec2 a_p; varying vec2 v_uv; void main(){ v_uv = a_p*.5 + .5; gl_Position = vec4(a_p, 0., 1.); }';
@@ -312,8 +315,8 @@
       c += (texture2D(u_t, v_uv + u_d*3.2308) + texture2D(u_t, v_uv - u_d*3.2308))*.070270;
       gl_FragColor = c*u_k; }`;
   const VS_CLD = 'attribute vec4 a_pos; uniform mat4 u_mvp; uniform float u_lift, u_kv; varying vec3 v_pos; void main(){ v_pos = vec3(a_pos.x, a_pos.y + u_lift + u_kv*a_pos.w, a_pos.z); gl_Position = u_mvp*vec4(v_pos, 1.); }';
-  const FS_CLD = HI + `varying vec3 v_pos; uniform sampler2D u_noise, u_cov; uniform vec4 u_cv; uniform vec2 u_off; uniform vec3 u_lit, u_dim;
-    uniform float u_k, u_R, u_sc, u_fog, u_a;
+  const FS_CLD = HI + `varying vec3 v_pos; uniform sampler2D u_noise, u_cov; uniform vec4 u_cv; uniform vec2 u_off; uniform vec3 u_lit, u_dim, u_eye, u_fogc, u_sunD;
+    uniform float u_k, u_R, u_sc, u_fog, u_a, u_hzk;
     void main(){
       float edge = 1. - smoothstep(u_R*.86, u_R*.985, length(v_pos.xz));
       if (edge < .01) discard;
@@ -323,6 +326,14 @@
         // Nebelmeer: geschlossene Decke mit sanften Wellen, nur wo die Prognose tiefe Wolken zeigt
         a = (.5 + .3*n)*smoothstep(.5, .8, cv.g);
         c = mix(u_dim, u_lit, .5 + .5*u_k)*(.9 + .1*d);
+        if (u_hzk > 0.) {
+          // Pilotensicht: dichte Decke mit grossen, sanften Wogen; in der Ferne geht sie im Dunst auf
+          vec2 qf = v_pos.xz/1500. + u_off*2.;
+          float f0 = texture2D(u_noise, qf).r, f1 = texture2D(u_noise, qf + u_sunD.xz*.018).r, big = texture2D(u_noise, v_pos.xz/7000. + .43).b;
+          a = (.86 + .14*f0)*smoothstep(.45, .75, cv.g);
+          c = mix(u_dim, u_lit, clamp(.5 + .4*u_k + (f1 - f0)*3. + (big - .5)*.25, 0., 1.))*(.92 + .1*f0);
+          c = mix(c, u_fogc, (1. - exp(-length(v_pos - u_eye)/u_hzk))*.7);
+        }
       } else {
         // Quellwolken: die Schwelle steigt nach oben, so wölben sich die Wolken; bei voller Bedeckung eine Decke
         float th = 1.02 - cv.r*1.04 + u_k*(.07 + .2*(1. - cv.r)) + (d - .5)*.1*u_k;
@@ -330,6 +341,39 @@
         c = mix(u_dim, u_lit, clamp(u_k*.8 + .25*smoothstep(th, th + .35, n), 0., 1.));
       }
       gl_FragColor = vec4(c, a*edge*u_a);
+    }`;
+  /* Quellwolken als weiche Ballen (Pilotensicht, o.look): jede Wolke aus einem Dutzend kamerazugewandter Ballen, unten flach
+     auf der Basis, oben zur Kuppel gehäuft. Licht je Ballen aus seiner Lage in der Wolke (Sonnenseite hell, Unterseite und
+     Schattenseite grau), der Rand vom Rauschen ausgefranst. Über Kopf blenden sie aus: von unten wären flache Ballen keine Wolken. */
+  const VS_PUFF = `attribute vec4 a_c; attribute vec4 a_s; attribute vec3 a_o; attribute vec2 a_q;
+    uniform mat4 u_mvp; uniform vec3 u_rt, u_up, u_eye, u_sv; uniform vec2 u_dr; uniform float u_RR, u_t;
+    varying vec2 v_q; varying vec3 v_p; varying float v_base, v_seed, v_a, v_l;
+    void main(){
+      vec3 c = a_c.xyz; c.xz = mod(c.xz + u_dr + u_RR, 2.*u_RR) - u_RR;      // ziehen mit dem Wind, am Rand kommen sie wieder
+      float sz = a_c.w*(1. + .04*sin(u_t*.21 + a_s.x*40.));                   // ganz leise wachsen und schrumpfen
+      vec3 p = c + (u_rt*a_q.x + u_up*a_q.y)*sz;
+      v_q = a_q; v_p = p; v_base = a_s.y; v_seed = a_s.x;
+      float k = clamp((c.y - a_s.y)/max(1., a_s.w - a_s.y), 0., 1.), ol = length(a_o);
+      float sd = ol > .01 ? dot(a_o/ol, u_sv)*min(1., ol) : 0.;
+      v_l = clamp(.2 + .48*k + .3*sd + .12*u_sv.y, 0., 1.);
+      vec3 d = c - u_eye; float el = d.y/max(1., length(d));
+      v_a = a_s.z*(1. - smoothstep(u_RR*.8, u_RR*.97, max(abs(c.x), abs(c.z))))*(1. - smoothstep(.3, .52, el));
+      gl_Position = u_mvp*vec4(p, 1.);
+    }`;
+  const FS_PUFF = HI + SKYF + `varying vec2 v_q; varying vec3 v_p; varying float v_base, v_seed, v_a, v_l;
+    uniform sampler2D u_noise; uniform vec3 u_lit, u_dim, u_eye; uniform float u_vis, u_ex, u_a;
+    void main(){
+      float r2 = dot(v_q, v_q); if (r2 > 1.) discard;
+      vec2 nq = v_q*.42 + vec2(v_seed*7.31, v_seed*3.17);
+      float n = texture2D(u_noise, nq).r*.6 + texture2D(u_noise, nq*2.7 + .37).g*.4;
+      // ausgefranst: das Rauschen frisst sich von aussen in den Ballen, die Mitte bleibt dicht
+      float d = 1. - sqrt(r2), dens = clamp(d*1.9 - (1. - n)*.95, 0., 1.);
+      float a = dens*dens*(3. - 2.*dens)*smoothstep(v_base - 10.*u_ex, v_base + 90.*u_ex, v_p.y)*v_a*u_a;   // flache Unterseite
+      if (a < .01) discard;
+      vec3 c = mix(u_dim, u_lit, clamp(v_l + (n - .5)*.22 + (d - .5)*.08, 0., 1.));
+      vec3 vd = normalize(v_p - u_eye); float hz = 1. - exp(-length(v_p - u_eye)/u_vis);
+      c = mix(c, skyCol(normalize(vec3(vd.x, max(vd.y, 0.)*.25 + .02, vd.z))), clamp(hz*.85, 0., .9));
+      gl_FragColor = vec4(c, a*(1. - hz*.3));
     }`;
   /* Echtes Gelände (AFC-Welt): Kacheln mit Luftbild, sanft eingeblendet (Höhe wächst aus der Elternkachel) */
   const VS_WT = `attribute vec3 a_pos; attribute float a_hp; attribute vec2 a_n, a_uv, a_img; attribute float a_cv;
@@ -492,6 +536,9 @@
      * host: Element, in das die Zeichenfläche und die Beschriftungen kommen. grid: Geländeraster der App.
      * o.interactive (Standard true): Bedienung mit Finger und Maus. o.size [b, h]: feste Grösse in Pixeln (für Clips).
      * o.spin: nur seitlich drehen, die Seite scrollt weiter (kleines Modell). o.bg [r, g, b]: einfarbiger Grund statt Himmel.
+     * o.look: Pilotensicht zum Umschauen (seitlich ziehen), die Seite scrollt weiter; Häuser, Bäume und Schatten bleiben.
+     * o.fps: höchstens so viele Bilder je Sekunde (schont den Akku, wenn sich nur Wolken und Wind langsam bewegen).
+     * sleep = true hält das Zeichnen an (z. B. wenn die Szene nicht zu sehen ist); invalidate() nach sleep = false weckt sie.
      */
     constructor(host, grid, o = {}) {
       this.host = host; this.g = grid; this.o = o;
@@ -545,7 +592,7 @@
     _initGL() {
       const gl = this.gl, deriv = !!gl.getExtension('OES_standard_derivatives');
       this._u32 = !!gl.getExtension('OES_element_index_uint');      // erlaubt ein Relief mit mehr als 65 000 Punkten
-      this.P = { sky: this._prog(VS_SKY, FS_SKY), ter: this._prog(VS_TER, FS_TER(deriv)), line: this._prog(VS_LINE, FS_LINE), flat: this._prog(VS_FLAT, FS_FLAT), cld: this._prog(VS_CLD, FS_CLD), str: this._prog(VS_STR, FS_STR), blur: this._prog(VS_Q, FS_BLUR), fl: this._prog(VS_FL, FS_FL), dot: this._prog(VS_DOT, FS_DOT), pil: this._prog(VS_PIL, FS_PIL), wt: this._prog(VS_WT, FS_WT(deriv)), bd: this._prog(VS_BD, FS_BD(deriv)), tr: this._prog(VS_TR, FS_TR), sm: this._prog(VS_SM, FS_SM), smt: this._prog(VS_TR, FS_SM) };
+      this.P = { sky: this._prog(VS_SKY, FS_SKY), ter: this._prog(VS_TER, FS_TER(deriv)), line: this._prog(VS_LINE, FS_LINE), flat: this._prog(VS_FLAT, FS_FLAT), cld: this._prog(VS_CLD, FS_CLD), str: this._prog(VS_STR, FS_STR), blur: this._prog(VS_Q, FS_BLUR), fl: this._prog(VS_FL, FS_FL), dot: this._prog(VS_DOT, FS_DOT), pil: this._prog(VS_PIL, FS_PIL), wt: this._prog(VS_WT, FS_WT(deriv)), bd: this._prog(VS_BD, FS_BD(deriv)), tr: this._prog(VS_TR, FS_TR), sm: this._prog(VS_SM, FS_SM), smt: this._prog(VS_TR, FS_SM), puff: this._prog(VS_PUFF, FS_PUFF) };
       this._inst = gl.getExtension('ANGLE_instanced_arrays');
       this._wt = null; this._aniso = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
       this.B = { sky: gl.createBuffer(), ter: gl.createBuffer(), sh: gl.createBuffer(), idx: gl.createBuffer(), cld: gl.createBuffer(), cldF: gl.createBuffer(), cldI: gl.createBuffer() };
@@ -555,7 +602,7 @@
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 128, 128, 0, gl.RGBA, gl.UNSIGNED_BYTE, Scene._noise ||= noiseData());
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D);
-      if (this._cl) this._cl.dirty = true;
+      if (this._cl) { this._cl.dirty = true; this._cl.pfBuf = null; this._cl.pfIdx = null; this._cl.pfIdxN = 0; this._cl.pfKey = ''; }
       for (const m of [this.lines, this.tris]) for (const v of m.values()) v.buf = null;
       for (const v of this.streaks.values()) v.buf = null;
       this._strIdx = null;
@@ -701,7 +748,7 @@
         if (g.wait) for (const [k, ent] of g.tiles) { if (!ent.src) continue; if (g.up >= 10) break; const nd = this._wtNode(k); if (!nd) { g.tiles.delete(k); this._wtFree(ent); g.wait--; continue; } this._wtUpload(ent, nd); g.wait--; g.up++; }
         // Detail nach Bildpunkten, aber auf Retina-Handys nicht für jedes Gerätepixel (spart rund die Hälfte der Kacheln, kaum sichtbar)
         const k = this.canvas.height * Math.min(1, 1.5 / Math.max(1, this.canvas.height / Math.max(1, this.h))) / (2 * Math.tan(fov * D2R / 2)), reach = W.reach;
-        this._wtList = AW.select(W.w, W, { eye, mvp, k }, { tau: W.tau, ready: nd => this._wtReady(nd), clip: b => Math.hypot(Math.max(b[0], 0, -b[3]), Math.max(b[2], 0, -b[5])) < reach });
+        this._wtList = AW.select(W.w, W, { eye, mvp: this._selMvp || mvp, k }, { tau: W.tau, ready: nd => this._wtReady(nd), clip: b => Math.hypot(Math.max(b[0], 0, -b[3]), Math.max(b[2], 0, -b[5])) < reach });
         // zu viele Kacheln: etwas gröber; wieder Luft: feiner (nie feiner als der Grundwert)
         const n = this._wtList.length, base = this.o.spin ? 1.6 : 1.25;
         if (!(g.tauF > 0)) { if (n > g.cap * 0.8) { W.tau = Math.min(6, W.tau * 1.12); g.tauF = 20; } else if (n < g.cap * 0.45 && W.tau > base) { W.tau = Math.max(base, W.tau / 1.06); g.tauF = 20; } } else g.tauF--;   // ruhig nachregeln, nie hin und her
@@ -886,8 +933,10 @@
           if (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < (bend > 0.05 && bend < 6.23 ? 40 : 110)) continue;
           last = q; const [la, lo] = geo(q); masts.push({ pts: [[la, lo, st.p[i][2] - 1], [la, lo, st.p[i][2] + st.h + 1]], color: '#6a6f75', width: st.h > 30 ? 2.2 : 1.4 }); }
       }
-      this.setLines('welt-seile', lines, { alpha: 0.85, bias: 0.0002 });
-      this.setLines('welt-masten', masts, { alpha: 0.9, bias: 0.0002 });
+      // Pilotensicht zum Umschauen (Himmelsbild): Seile und Masten fein in der Ferne ausblenden, sonst stehen dunkle Striche im Panorama
+      const fade = this.o.look ? [1600, 4200] : null;
+      this.setLines('welt-seile', lines, { alpha: 0.85, bias: 0.0002, fade });
+      this.setLines('welt-masten', masts, { alpha: 0.9, bias: 0.0002, fade });
       this._lifts = lifts;
     }
     /** Kabinen: Luftseilbahn zwei Kabinen im Pendel, Gondeln und Sessel im Umlauf (hinauf links, hinunter rechts). */
@@ -1252,9 +1301,95 @@
       for (let j = 0, q = 0; j < M - 1; j++) for (let i = 0; i < M - 1; i++) { const a = j * M + i, b = a + 1, c2 = a + M, d = c2 + 1; I[q++] = a; I[q++] = c2; I[q++] = b; I[q++] = b; I[q++] = c2; I[q++] = d; }
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.B.cldI); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW);
       cl.nI = I.length;
+      if (this.o.look) this._puffBuild();
       // Rasterpunkt aus der Lage in der Szene: u = x·a + b, v = z·c + d
       cl.cv = g ? [1 / (this.mLon * g.dlo * g.nx), -1 / (M_LAT * g.dla * g.ny), ((this.c.lon - g.lo0) / g.dlo + 0.5) / g.nx, ((this.c.lat - g.la0) / g.dla + 0.5) / g.ny] : [0, 0, 0.5, 0.5];
       cl.dirty = false;
+    }
+    /** Ballen für die Quellwolken (Pilotensicht): auf einem Gitter von gut anderthalb Kilometern je nach Bedeckung eine oder zwei
+        Wolken, Basis und Dicke vom Ort. Fest gestreut (gleiche Lage bei jedem Aufbau), damit beim Nachladen nichts springt.
+        Höchstens PUFF_MAX Ballen: bei voller Decke werden die fernsten Wolken weggelassen. */
+    _puffBuild() {
+      const cl = this._cl, c = cl.cur, g = c?.g, PUFF_MAX = 12000;
+      cl.pf = null;
+      if (!c || !g || !(c.deckA > 0.01)) return;
+      const RR = cl.pfRR = Math.max(this.R * 2.2, 26000), step = 1700, M = Math.ceil(2 * RR / step), clouds = [];
+      const at = (arr, la, lo) => {
+        const fx = (lo - g.lo0) / g.dlo, fy = (la - g.la0) / g.dla;
+        if (fx < 0 || fy < 0 || fx > g.nx - 1 || fy > g.ny - 1) return null;
+        const x = Math.min(g.nx - 2, fx | 0), y = Math.min(g.ny - 2, fy | 0), tx = fx - x, ty = fy - y, k = y * g.nx + x;
+        return (arr[k] * (1 - tx) + arr[k + 1] * tx) * (1 - ty) + (arr[k + g.nx] * (1 - tx) + arr[k + g.nx + 1] * tx) * ty;
+      };
+      const hash = (i, j, u) => { let h = (i * 374761393 + j * 668265263 + u * 1442695041) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+      for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) for (let w = 0; w < 2; w++) {
+        const cx = -RR + (i + 0.2 + 0.6 * hash(i, j, w * 9 + 1)) * step, cz = -RR + (j + 0.2 + 0.6 * hash(i, j, w * 9 + 2)) * step, [la, lo] = this.toGeo(cx, cz);
+        const cov = at(c.cov, la, lo);
+        if (cov == null || hash(i, j, w * 9) > (w ? cov * 1.4 - 0.8 : cov * 1.2)) continue;
+        const base = at(c.base, la, lo); if (!Number.isFinite(base)) continue;
+        clouds.push({ i, j, w, cx, cz, cov, base, d: Math.hypot(cx, cz), th: c.real ? Math.max(180, at(c.thick, la, lo) || 0) : 280 + 800 * cov });
+      }
+      clouds.sort((a, b) => a.d - b.d);
+      const out = []; let n = 0;
+      for (const C of clouds) {
+        const { i, j, w, cx, cz, cov, base, th } = C, h = u => hash(i, j, w * 97 + u);
+        const W = (600 + 800 * h(3)) * (0.75 + 0.45 * Math.min(1, th / 1100)) * (cov > 0.8 ? 1.5 : 1), H = Math.min(th, W * 1.05), R0 = W / 2;
+        const top = base + H, mid = base + H * 0.45, m = (cov > 0.8 ? 7 : 9) + Math.floor(h(4) * 6);
+        if (n + m > PUFF_MAX) break;
+        for (let q = 0; q < m; q++) {
+          const t = h(10 + q * 4) ** 1.4, rr = Math.sqrt(h(11 + q * 4)) * (1 - 0.55 * t), ang = h(12 + q * 4) * 6.283;
+          const x = cx + Math.cos(ang) * rr * R0 * 0.85, z = cz + Math.sin(ang) * rr * R0 * 0.85;
+          const sz = R0 * (0.42 + 0.25 * h(13 + q * 4)) * (1 - 0.35 * t), y = base + sz * 0.5 + t * Math.max(0, H - sz);
+          if (Math.abs(x) < this.R && Math.abs(z) < this.R && y - sz * 0.3 < this._meshH(x, z) + 30) continue;      // nicht im Berg
+          out.push(x, y * this.ex, z, sz * this.ex, h(200 + q), base * this.ex, clamp(0.5 + cov * 0.8, 0.35, 1), top * this.ex,
+            (x - cx) / R0, (y - mid) / Math.max(60, H * 0.55), (z - cz) / R0);
+          n++;
+        }
+      }
+      cl.pf = n ? new Float32Array(out) : null;
+      cl.pfKey = '';
+    }
+    /** Ballen zeichnen: von hinten nach vorn sortiert (neu, wenn die Wolken ein Stück gezogen sind), Zug mit dem Wind im Shader. */
+    _drawPuffs(mvp, eye, at, U) {
+      const gl = this.gl, cl = this._cl, pf = cl.pf, F = 11, V4 = 13;
+      if (!pf) return;
+      const n = pf.length / F, RR = cl.pfRR, dr = cl.pd || (cl.pd = [0, 0]);
+      const wrap = v => ((v + RR) % (2 * RR) + 2 * RR) % (2 * RR) - RR;
+      const key = n + '|' + Math.round(eye[0] / 80) + ',' + Math.round(eye[2] / 80) + '|' + Math.round(dr[0] / 250) + ',' + Math.round(dr[1] / 250);
+      if (key !== cl.pfKey || !cl.pfBuf) {
+        cl.pfKey = key;
+        const ord = new Array(n);
+        for (let i = 0; i < n; i++) { const x = wrap(pf[i * F] + dr[0]) - eye[0], y = pf[i * F + 1] - eye[1], z = wrap(pf[i * F + 2] + dr[1]) - eye[2]; ord[i] = [x * x + y * y + z * z, i]; }
+        ord.sort((a, b) => b[0] - a[0]);
+        const V = cl.pfV && cl.pfV.length === n * 4 * V4 ? cl.pfV : (cl.pfV = new Float32Array(n * 4 * V4)), Q = [-1, -1, 1, -1, 1, 1, -1, 1];
+        for (let r = 0; r < n; r++) {
+          const o = ord[r][1] * F;
+          for (let k = 0; k < 4; k++) { const v = (r * 4 + k) * V4; for (let e = 0; e < F; e++) V[v + e] = pf[o + e]; V[v + F] = Q[k * 2]; V[v + F + 1] = Q[k * 2 + 1]; }
+        }
+        if (!cl.pfBuf) cl.pfBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, cl.pfBuf); gl.bufferData(gl.ARRAY_BUFFER, V, gl.DYNAMIC_DRAW);
+        if (!cl.pfIdx || cl.pfIdxN < n) {
+          const I = new Uint16Array(n * 6); for (let i = 0; i < n; i++) { const v = i * 4, q = i * 6; I[q] = v; I[q + 1] = v + 1; I[q + 2] = v + 2; I[q + 3] = v; I[q + 4] = v + 2; I[q + 5] = v + 3; }
+          if (cl.pfIdx) gl.deleteBuffer(cl.pfIdx);
+          cl.pfIdx = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cl.pfIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW); cl.pfIdxN = n;
+        }
+      }
+      // Kamera-Achsen für die Ausrichtung der Ballen
+      let fw = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]]; const fl = Math.hypot(...fw); fw = fw.map(v => v / fl);
+      let rt = [-fw[2], 0, fw[0]]; const rl = Math.hypot(rt[0], rt[2]) || 1; rt = [rt[0] / rl, 0, rt[2] / rl];
+      const up = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
+      const P = this.P.puff; gl.useProgram(P.p);
+      gl.uniformMatrix4fv(P.u.u_mvp, false, mvp); gl.uniform3fv(P.u.u_rt, rt); gl.uniform3fv(P.u.u_up, up); gl.uniform3fv(P.u.u_eye, eye);
+      gl.uniform3fv(P.u.u_sv, this._skyU?.d || [0, 1, 0]);
+      gl.uniform2f(P.u.u_dr, dr[0], dr[1]); gl.uniform1f(P.u.u_RR, RR); gl.uniform1f(P.u.u_t, this.time); gl.uniform1f(P.u.u_ex, this.ex);
+      gl.uniform1f(P.u.u_vis, (this.vis || 42000) * 0.75); gl.uniform1f(P.u.u_a, U.a);
+      gl.uniform3fv(P.u.u_lit, U.lit); gl.uniform3fv(P.u.u_dim, U.dim); this._skyUni(P, null, U.bot);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.X.noise); gl.uniform1i(P.u.u_noise, 3);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cl.pfBuf); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cl.pfIdx);
+      const A = P.a, S4 = V4 * 4; for (const k of ['a_c', 'a_s', 'a_o', 'a_q']) if (A[k] >= 0) gl.enableVertexAttribArray(A[k]);
+      gl.vertexAttribPointer(A.a_c, 4, gl.FLOAT, false, S4, 0); gl.vertexAttribPointer(A.a_s, 4, gl.FLOAT, false, S4, 16); gl.vertexAttribPointer(A.a_o, 3, gl.FLOAT, false, S4, 32); gl.vertexAttribPointer(A.a_q, 2, gl.FLOAT, false, S4, 44);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawElements(gl.TRIANGLES, n * 6, gl.UNSIGNED_SHORT, 0);
+      for (const k of ['a_c', 'a_s', 'a_o', 'a_q']) if (A[k] >= 0) gl.disableVertexAttribArray(A[k]);
     }
     /** Was gerade zu sehen ist: { base, cover, fog } oder null (für Anzeigen der App). */
     get clouds() { const c = this._cl?.to; return c && c.an > 0.5 && (c.deckA > 0.5 || c.fogA > 0.5) ? { base: c.base.reduce((a, v) => a + v, 0) / c.n, deck: c.deckA > 0.5, fog: c.fogA > 0.5 ? c.fogTop : null } : null; }
@@ -1279,7 +1414,7 @@
         }
       }
       const old = this.lines.get(key); if (old?.buf) this.gl.deleteBuffer(old.buf);
-      this.lines.set(key, { data: A, n: segs * 6, buf: null, xray: !!o.xray, flow: o.flow || 0, dash: o.dash || 0, alpha: o.alpha ?? 1, bias: o.bias ?? 0.0006 });
+      this.lines.set(key, { data: A, n: segs * 6, buf: null, xray: !!o.xray, flow: o.flow || 0, dash: o.dash || 0, alpha: o.alpha ?? 1, bias: o.bias ?? 0.0006, fade: o.fade || null });
       this.invalidate();
     }
     /** Flächen aus Dreiecken: verts = [x, y, z, r, g, b, a, …] in Szenen-Koordinaten (toLocal). */
@@ -1462,7 +1597,7 @@
       if (!o) { if (this.pov) { this.pov = null; this._mk = null; this.invalidate(); } return; }
       const p = this.pov || (this.pov = { look: [0, 0], held: 0, rel: 0 }), e = this.toLocal(o.lat, o.lon, o.alt);
       if (Math.abs(e[0]) < this.R && Math.abs(e[2]) < this.R) e[1] = Math.max(e[1], (this._meshH(e[0], e[2]) + 8) * this.ex);   // nie im Gelände
-      p.eye = e; p.yaw = o.yaw || 0; p.pitch = o.pitch ?? -10; p.roll = o.roll || 0;
+      p.eye = e; p.yaw = o.yaw || 0; p.pitch = o.pitch ?? -10; p.roll = o.roll || 0; p.fov = o.fov || 0; p.fog = o.fog || 0;
       this.invalidate();
     }
     /** Blickrichtung als Kompasskurs. */
@@ -1479,7 +1614,7 @@
       const c = this.canvas, pts = new Map();
       let last = null, moved = 0;
       const stop = () => { this._fly = null; this.orbit = 0; this.onUser?.(); };
-      const spin = !!this.o.spin, held = () => { if (this.pov) { this.pov.held = pts.size; this.pov.rel = performance.now(); } };
+      const spin = !!this.o.spin || !!this.o.look, held = () => { if (this.pov) { this.pov.held = pts.size; this.pov.rel = performance.now(); } };
       c.style.touchAction = spin ? 'pan-y' : 'none';
       const down = e => { c.setPointerCapture?.(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); last = null; moved = 0; this._vel = [0, 0]; this._pvel = [0, 0]; this._glide = false; this._pt = performance.now(); stop(); held(); };
       const move = e => {
@@ -1488,7 +1623,7 @@
         const cam = this.cam, pv = this.pov;
         if (pv) {
           // Pilotensicht: ziehen heisst umschauen
-          if (pts.size === 1) { const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy); pv.look[0] = clamp(pv.look[0] - dx * 0.25, -160, 160); pv.look[1] = clamp(pv.look[1] + dy * 0.2, -55, 40); }
+          if (pts.size === 1) { const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy); pv.look[0] = clamp(pv.look[0] - dx * 0.25, -160, 160); if (!this.o.look) pv.look[1] = clamp(pv.look[1] + dy * 0.2, -55, 40); }
         } else if (spin) {
           const dx = e.clientX - prev[0]; moved += Math.abs(dx) + Math.abs(e.clientY - prev[1]);
           if (pts.size === 1) { cam.az -= dx * 0.45; this._vel = [-dx * 0.45, 0]; }
@@ -1530,10 +1665,12 @@
     zoom(f) { this._fly = null; this.flyTo({ dist: clamp(this.cam.dist * f, this.R * 0.1, this.R * 3.4) }, 260); }
 
     /* ---- Zeichnen */
-    invalidate() { if (!this._raf && !this._dead && !this._gone && !this.o.manual) this._raf = requestAnimationFrame(t => this._loop(t)); }
+    invalidate() { if (!this._raf && !this._dead && !this._gone && !this.o.manual && !this.sleep) this._raf = requestAnimationFrame(t => this._loop(t)); }
     _loop(ts) {
       this._raf = 0;
-      if (this._dead || this._gone) return;
+      if (this._dead || this._gone || this.sleep) { this._last = 0; return; }
+      // Bildrate begrenzen: zu früh für das nächste Bild -> nur wieder anmelden
+      if (this.o.fps && this._last && ts - this._last < 1000 / this.o.fps - 3) { this.invalidate(); return; }
       const dt = Math.min(80, ts - (this._last || ts)); this._last = ts;
       let busy = false; const c = this.cam;
       if (this._fly) {
@@ -1585,14 +1722,17 @@
       if (pv) {
         const yw = (pv.yaw + pv.look[0]) * D2R, pt = clamp(pv.pitch + pv.look[1], -80, 60) * D2R;
         eye = pv.eye; at = [eye[0] + Math.sin(yw) * Math.cos(pt), eye[1] + Math.sin(pt), eye[2] - Math.cos(yw) * Math.cos(pt)];
-        near = 6; far = this.R * 6; fov = 62; fogA = this.R * 0.8;
+        near = 6; far = this.R * 6; fov = pv.fov || 62; fogA = pv.fog || this.R * 0.8;
       } else { eye = this._eyePos(); near = Math.max(this.welt ? 8 : 20, c.dist * 0.04); far = c.dist + this.R * 5; }
       if (this.welt) far = Math.max(far, this.W.reach * 1.05);
       this._eye = eye;
       const mvp = this._mvp = mul(persp(fov * D2R, cv.width / cv.height, near, far), look(eye, at, pv ? pv.roll * D2R : 0));
+      // Pilotensicht: Kacheln für einen etwas weiteren Blick wählen, damit beim sachten Schwenken am Rand nichts nachlädt
+      this._selMvp = this.o.look ? mul(persp((fov + 16) * D2R, cv.width / cv.height, near, far), look(eye, at, pv ? pv.roll * D2R : 0)) : mvp;
       gl.viewport(0, 0, cv.width, cv.height);
       gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
-      const e = this.sun.elev, day = clamp(e / 12, 0, 1), low = clamp(e / 30, 0, 1);
+      // o.twilight (Himmelsbild): die Dämmerung bleibt länger hell, wie in echt (bis etwa 7° unter dem Horizont)
+      const e = this.sun.elev, tw = !!this.o.twilight, day = tw ? clamp((e + 7) / 17, 0, 1) ** 1.3 : clamp(e / 12, 0, 1), low = clamp(e / 30, 0, 1);
       const night = [0.07, 0.10, 0.17], bg = this.o.bg;
       const top = bg ? bg.slice() : this.sky.top.map((v, i) => night[i] + (v - night[i]) * day), bot = bg ? bg.slice() : this.sky.bot.map((v, i) => night[i] * 1.6 + (v - night[i] * 1.6) * day);
       if (!bg && e > -4 && e < 12) { const w = 1 - Math.abs(e - 3) / 9; bot[0] += 0.12 * Math.max(0, w); bot[1] += 0.035 * Math.max(0, w); }
@@ -1603,7 +1743,7 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, this.B.sky); gl.enableVertexAttribArray(P.a.a_p); gl.vertexAttribPointer(P.a.a_p, 2, gl.FLOAT, false, 0, 0);
       { const es = e * D2R, as = this.sun.az * D2R, warm = clamp((14 - e) / 12, 0, 1) * clamp((e + 6) / 6, 0, 1);
         this._skyU = { d: [Math.sin(as) * Math.cos(es), Math.sin(es), -Math.cos(as) * Math.cos(es)], warm: warm * (1 - tk), sg: clamp((e + 2) / 4, 0, 1) * (1 - tk) * (bg ? 0 : 1) };
-        gl.uniformMatrix4fv(P.u.u_ivp, false, inv4(mvp)); gl.uniform1f(P.u.u_flat, bg ? 1 : 0); this._skyUni(P, top, bot); }
+        gl.uniformMatrix4fv(P.u.u_ivp, false, inv4(mvp)); gl.uniform1f(P.u.u_flat, bg ? 1 : 0); gl.uniform1f(P.u.u_bloom, this.o.look ? 1 : 0); this._skyUni(P, top, bot); }
       gl.uniform3fv(P.u.u_top, top); gl.uniform3fv(P.u.u_bot, bot); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); this._skyTop = top; gl.disableVertexAttribArray(P.a.a_p);
       // Gelände
       const WT = this.welt;
@@ -1621,7 +1761,7 @@
       gl.uniformMatrix4fv(P.u.u_mvp, false, mvp);
       gl.uniform3fv(P.u.u_sun, sv);
       // echte Welt: tiefe Sonne kräftiger und wärmer (Abendlicht), Umgebungslicht kühler und schwächer
-      const wk = clamp(1 - e / 22, 0, 1) ** 1.6, sk = clamp((e + 1.5) / 4, 0, 1), dA = clamp(e / 14, 0, 1);   // Alpenglühen: auch knapp über dem Horizont noch kräftiges, rosiges Licht auf den Gipfeln
+      const wk = clamp(1 - e / 22, 0, 1) ** 1.6, sk = clamp((e + 1.5) / 4, 0, 1), dA = tw ? clamp((e + 7) / 21, 0, 1) : clamp(e / 14, 0, 1);   // Alpenglühen: auch knapp über dem Horizont noch kräftiges, rosiges Licht auf den Gipfeln
       const SC = WT ? [(1.0 + 0.14 * wk) * sk, (0.93 - 0.40 * wk) * sk, (0.84 - 0.50 * wk) * sk] : [(0.78 + 0.16 * warm) * day, (0.74 - 0.06 * warm) * day, (0.66 - 0.2 * warm) * day];
       const AM = WT ? [0.17 + 0.35 * dA, 0.2 + 0.35 * dA, 0.29 + 0.31 * dA] : [0.24 + 0.30 * day, 0.27 + 0.30 * day, 0.34 + 0.28 * day];
       gl.uniform3fv(P.u.u_sunCol, SC); gl.uniform3fv(P.u.u_amb, AM);
@@ -1635,6 +1775,7 @@
         cl.sc = clamp(this.R * 1.3, 6000, 36000);
         const dtc = this.time - (cl.time ?? this.time); cl.time = this.time;
         cl.off[0] -= cl.wind[0] / 3.6 * dtc * 14 / cl.sc; cl.off[1] += cl.wind[1] / 3.6 * dtc * 14 / cl.sc;
+        if (this.o.look) { const pd = cl.pd || (cl.pd = [0, 0]); pd[0] += cl.wind[0] / 3.6 * dtc * 7 * this.ex; pd[1] -= cl.wind[1] / 3.6 * dtc * 7; }   // Ballen ziehen etwas schneller als echt (wie im Zeitraffer)
         if (!this.still && Math.hypot(cl.wind[0], cl.wind[1]) > 0.5) flow = true;
         const sh = e > 2 ? 1 / Math.max(Math.tan(e * D2R), 0.35) : 0;
         gl.uniform4f(P.u.u_cl, e > 2 ? cc.an * cc.deckA : 0, cl.mean * this.ex, cl.sc, cc.fogA * cc.an > 0.5 ? cc.fogTop * this.ex : 0);
@@ -1666,6 +1807,7 @@
         gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.X.noise); gl.uniform1i(P.u.u_noise, 3);
         gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.X.cov); gl.uniform1i(P.u.u_cov, 4);
         gl.uniform4fv(P.u.u_cv, cl.cv); gl.uniform2fv(P.u.u_off, cl.off); gl.uniform1f(P.u.u_R, this.R); gl.uniform1f(P.u.u_sc, cl.sc);
+        gl.uniform3fv(P.u.u_eye, eye); gl.uniform3fv(P.u.u_fogc, bot); gl.uniform1f(P.u.u_hzk, this.o.look ? (this.vis || 42000) * 0.45 : 0); gl.uniform3fv(P.u.u_sunD, this._skyU?.d || [0, 1, 0]);
         const amb = [0.24 + 0.30 * day, 0.27 + 0.30 * day, 0.34 + 0.28 * day], sun = [(0.78 + 0.16 * warm) * day, (0.74 - 0.06 * warm) * day, (0.66 - 0.2 * warm) * day];
         gl.uniform3f(P.u.u_lit, Math.min(1, amb[0] * 0.78 + sun[0] * 0.75), Math.min(1, amb[1] * 0.78 + sun[1] * 0.75), Math.min(1, amb[2] * 0.78 + sun[2] * 0.75));
         gl.uniform3f(P.u.u_dim, amb[0] * 1.02 + 0.06 * day, amb[1] * 1.02 + 0.07 * day, amb[2] * 1.02 + 0.09 * day);
@@ -1674,7 +1816,7 @@
         const thick = clamp(this.R * 0.045, 220, 900) * this.ex, fogT = 90 * this.ex;
         const layers = [];
         // echte Wolken (ICON-CH1): jede Schale folgt der Dicke der Wolke am Ort (a_pos.w), dicke Wolken bekommen mehr Schalen
-        if (cc.deckA > 0.01) layers.push(cc.real ? { y: cl.mean * this.ex, n: clamp(Math.round((cl.tmax || 0) / 160), 6, 12), buf: this.B.cld, fog: 0, a: cc.an * cc.deckA, lift: k => k * 40 * this.ex, real: 1 }
+        if (cc.deckA > 0.01 && !this.o.look) layers.push(cc.real ? { y: cl.mean * this.ex, n: clamp(Math.round((cl.tmax || 0) / 160), 6, 12), buf: this.B.cld, fog: 0, a: cc.an * cc.deckA, lift: k => k * 40 * this.ex, real: 1 }
           : { y: cl.mean * this.ex, n: 6, buf: this.B.cld, fog: 0, a: cc.an * cc.deckA, lift: k => k * thick, real: 0 });
         if (cc.fogA > 0.01) layers.push({ y: cc.fogTop * this.ex, n: 4, buf: this.B.cldF, fog: 1, a: cc.an * cc.fogA, lift: k => cc.fogTop * this.ex - (1 - k) * fogT });
         layers.sort((p, q2) => Math.abs(q2.y - eye[1]) - Math.abs(p.y - eye[1]));
@@ -1685,6 +1827,11 @@
           for (let i = 0; i < L.n; i++) { const k = (up ? i : L.n - 1 - i) / (L.n - 1); gl.uniform1f(P.u.u_k, k); gl.uniform1f(P.u.u_kv, k); gl.uniform1f(P.u.u_lift, L.lift(k)); gl.drawElements(gl.TRIANGLES, cl.nI, gl.UNSIGNED_SHORT, 0); }
         }
         gl.disableVertexAttribArray(P.a.a_pos);
+        if (this.o.look && cc.deckA > 0.01) {
+          // Licht der Ballen: Sonnenfarbe wie auf dem Gelände (Abendrot auf den Wolken), Schattenseite kühl
+          const lit = [0, 1, 2].map(i => Math.min(1.05, AM[i] * 0.72 + SC[i] * 0.78)), dim = [0, 1, 2].map(i => AM[i] * 0.95 + [0.05, 0.06, 0.09][i] * day);
+          this._drawPuffs(mvp, eye, at, { lit, dim, bot, a: cc.an * cc.deckA });
+        }
       }
       if (this.tris.size) {
         P = this.P.flat; gl.useProgram(P.p); gl.uniformMatrix4fv(P.u.u_mvp, false, mvp);
@@ -1706,7 +1853,7 @@
           gl.vertexAttribPointer(A.a_p, 3, gl.FLOAT, false, 56, 0); gl.vertexAttribPointer(A.a_q, 3, gl.FLOAT, false, 56, 12); gl.vertexAttribPointer(A.a_m, 3, gl.FLOAT, false, 56, 24); gl.vertexAttribPointer(A.a_col, 4, gl.FLOAT, false, 56, 36);
           if (A.a_sp >= 0) gl.vertexAttribPointer(A.a_sp, 1, gl.FLOAT, false, 56, 52);
           const fl = l.flow && !this.still ? l.flow : 0;
-          gl.uniform1f(P.u.u_flow, fl); gl.uniform1f(P.u.u_dash, l.dash); gl.uniform1f(P.u.u_bias, l.bias);
+          gl.uniform1f(P.u.u_flow, fl); gl.uniform1f(P.u.u_dash, l.dash); gl.uniform1f(P.u.u_bias, l.bias); gl.uniform2f(P.u.u_fade, l.fade ? l.fade[0] : 0, l.fade ? l.fade[1] : 0);
           if (fl) flow = true;
           if (l.xray) { gl.disable(gl.DEPTH_TEST); gl.uniform1f(P.u.u_alpha, l.alpha * 0.22); gl.drawArrays(gl.TRIANGLES, 0, l.n); gl.enable(gl.DEPTH_TEST); }
           gl.uniform1f(P.u.u_alpha, l.alpha); gl.drawArrays(gl.TRIANGLES, 0, l.n);
@@ -1779,7 +1926,7 @@
         if (!st.buf) { st.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, st.buf); gl.bufferData(gl.ARRAY_BUFFER, st.data, gl.DYNAMIC_DRAW); st.dirty = false; }
         else { gl.bindBuffer(gl.ARRAY_BUFFER, st.buf); if (st.dirty) { gl.bufferSubData(gl.ARRAY_BUFFER, 0, st.data.subarray(0, st.n * 14)); st.dirty = false; } }
         const dots = !!st.sim?.dots, Q = dots ? this.P.dot : P, mode = dots ? gl.POINTS : gl.LINES;
-        if (dots) { gl.useProgram(Q.p); gl.uniformMatrix4fv(Q.u.u_mvp, false, mvp); gl.uniform1f(Q.u.u_ps, 1.9 * this.canvas.width / Math.max(1, this.w)); gl.enableVertexAttribArray(Q.a.a_p); gl.enableVertexAttribArray(Q.a.a_c); }
+        if (dots) { gl.useProgram(Q.p); gl.uniformMatrix4fv(Q.u.u_mvp, false, mvp); gl.uniform1f(Q.u.u_ps, 1.9 * this.canvas.width / Math.max(1, this.w)); gl.uniform1f(Q.u.u_core, this.o.look ? 0 : 0.35); gl.enableVertexAttribArray(Q.a.a_p); gl.enableVertexAttribArray(Q.a.a_c); }
         gl.vertexAttribPointer(Q.a.a_p, 3, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(Q.a.a_c, 4, gl.FLOAT, false, 28, 12);
         gl.blendFunc(gl.ONE, gk > 0.75 ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(Q.u.u_a, 1);   // heller Look: deckend statt additiv, sonst verschwinden die Fäden auf Schnee
         gl.drawArrays(mode, 0, st.n * 2);

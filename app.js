@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '13.0.1';
+const APP_VER = '13.0.3';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -560,9 +560,10 @@ function headlineHtml(h, conf, sky) {
   const keep = (h.notes || []).filter(n => /^(Regional|Der Flugtag)/.test(n));   // nur das Nötigste: Gründe stehen im Startplatz
   const notes = s ? (keep.length ? `<ul class="hl-notes">${keep.map(n => `<li>${esc(n.charAt(0).toUpperCase() + n.slice(1).replace(/\.$/, ''))}</li>`).join('')}</ul>` : '') : `<p>${esc(h.text)}</p>`;
   const k = typeof sky === 'string' ? sky : sky?.k;
-  const top = h.site ? `<div class="hl-hero k-${esc(k || 'few')}">${hlSkyHtml(sky)}${panoHtml(h.site)}<h2>${esc(h.title)}</h2></div>` : `<h2>${esc(h.title)}</h2>`;
+  const live = skyHeroHtml(h);
+  const top = h.site || live ? `<div class="hl-hero k-${esc(k || 'few')}${live ? ' sky' : ''}">${hlSkyHtml(sky)}${h.site ? panoHtml(h.site) : ''}${live}<h2>${esc(h.title)}</h2></div>` : `<h2>${esc(h.title)}</h2>`;
   setTimeout(gwKick, 0);
-  return `<div class="headline ${h.tone}${h.site ? ' has-hero' : ''}">${top}${gwHtml(h.gw)}${best}${notes}${confHtml(conf)}${isToday() ? liveAllHtml() : ''}${h.next > 0 ? `<button type="button" class="btn sec hl-next" data-act="day" data-i="${h.next}">${h.nextScore ? `${h.nextScore >= 80 ? 'Nächster guter Tag' : 'Besser'}: ${esc(dayName(h.next))} <span class="mini-pill s-${cls(h.nextScore)}">${h.nextScore}</span>` : `${esc(dayName(h.next))} ansehen`}</button>` : ''}</div>`;
+  return `<div class="headline ${h.tone}${h.site || live ? ' has-hero' : ''}">${top}${gwHtml(h.gw)}${best}${notes}${confHtml(conf)}${isToday() ? liveAllHtml() : ''}${h.next > 0 ? `<button type="button" class="btn sec hl-next" data-act="day" data-i="${h.next}">${h.nextScore ? `${h.nextScore >= 80 ? 'Nächster guter Tag' : 'Besser'}: ${esc(dayName(h.next))} <span class="mini-pill s-${cls(h.nextScore)}">${h.nextScore}</span>` : `${esc(dayName(h.next))} ansehen`}</button>` : ''}</div>`;
 }
 
 /** Score-Ring für die besten Gebiete: füllt sich beim Öffnen und Tageswechsel (nur dann, siehe lively). */
@@ -700,6 +701,7 @@ function renderDecide() {
     <div class="folds lage-in">${fold('lage', 'Lage der Region', 'Stunde für Stunde: Föhn, Bise, Front, Wind, Basis', '<div id="lageBox"></div>')}</div>
     <p class="fine">Der Score ist eine Entscheidungshilfe, keine Freigabe. K.-o.-Kriterien (Kaltfront, Gewitter, Föhn, zu starker Wind, Regen, Wolke am Start, Rückenwind) deckeln den Score. Die Entscheidung trifft immer die Pilotin oder der Pilot vor Ort.</p>`;
   renderLage();
+  skyMount(h);
 }
 /* ---- «Ruhig» (Dezember 2026): die Karte ist die Startseite. Oben schwebt ein Glas-Panel mit Score und Wetter,
    unten liegt die Liste als Blatt mit drei Stufen (klein, halb, ganz). Auf breiten Bildschirmen steht beides links als Spalte. */
@@ -1527,6 +1529,8 @@ function renderProfile() {
       <p class="fine">«Sonne»: grössere Schrift und starker Kontrast, gut lesbar draussen am Startplatz. Schnell ein- und ausschalten mit dem Sonnen-Knopf oben.</p>
       <div class="seg" role="group" aria-label="Bewegung" style="margin-top:10px">${[['full', 'Volle Bewegung'], ['calm', 'Ruhig']].map(([k, n]) => `<button type="button" data-act="motion" data-v="${k}" aria-pressed="${(k === 'calm') === MO.calm}">${n}</button>`).join('')}</div>
       <p class="fine">«Ruhig»: weniger leuchtende Teilchen in 3D, kein Schein, langsamer und ohne Anflug ins Tal beim Öffnen. Die Daten bleiben gleich.</p>
+      <div class="seg" role="group" aria-label="Himmel live" style="margin-top:10px">${[['on', 'Himmel live'], ['off', 'Einfaches Bild']].map(([k, n]) => `<button type="button" data-act="skyset3d" data-v="${k}" aria-pressed="${(k === 'on') === (store.get('skyLive', SKY_DEFAULT) !== false)}">${n}</button>`).join('')}</div>
+      <p class="fine">«Himmel live»: oben in der Listenansicht dein Lieblingsstartplatz in echtem 3D, mit Licht, Wolken und Wind von jetzt. «Einfaches Bild» zeigt nur die gezeichnete Bergkette (spart Akku). Ist ein Gerät zu langsam, bleibt das Bild von selbst stehen.</p>
       <div class="seg" role="group" aria-label="Haptik" style="margin-top:10px">${[['on', 'Haptik an'], ['off', 'Haptik aus']].map(([k, n]) => `<button type="button" data-act="hapticset" data-v="${k}" aria-pressed="${(k === 'on') === (store.get('haptic', RUHIG()) !== false)}">${n}</button>`).join('')}</div>
       <p class="fine">Ein feines Tippen beim Antippen, beim Ziehen der Liste und am Zeitregler. Auf dem iPhone ab iOS 18, auf Android überall.</p>
       <div class="seg" role="group" aria-label="3D-Look" style="margin-top:10px">${[['glow', 'Hell mit Leuchten'], ['dark', 'Nacht-Look'], ['day', 'Ohne Leuchten']].map(([k, n]) => `<button type="button" data-act="glowset" data-v="${k}" aria-pressed="${k === (!MO.glow ? 'day' : MO.dark ? 'dark' : 'glow')}">${n}</button>`).join('')}</div>
@@ -2389,6 +2393,7 @@ function dlg(id, html) {
   // Auf dem Handy: «Schliessen» unten in Daumenreichweite (oben rechts ist mit einer Hand schwer erreichbar)
   if (id === '#siteDlg') d.querySelector('.dlg-in')?.insertAdjacentHTML('beforeend', '<div class="dlg-foot"><button class="btn sec" type="button" data-act="closesite">Schliessen</button></div>');
   if (!d.open) d.showModal();
+  skyWake();
   return d;
 }
 /** Dialog schliessen, mit kurzem Ausblenden. Solange er ausblendet, gilt er für isOpen() schon als zu. */
@@ -5039,6 +5044,7 @@ function setTab(t) {
   S.tab = t; store.set('tab', t); useTab(t);
   render();
   if (was !== t) lively();
+  skyWake();
   if (t === (RUHIG() ? 'decide' : 'map')) setTimeout(() => M.map?.invalidateSize(), 120);
   liveLoad();
   if (t === 'profile') loadStatus();
@@ -5199,6 +5205,9 @@ document.addEventListener('click', async e => {
     case 'recap': recapOpen(); break;
     case 'recapyear': if (!BR.rec && BR.data?.recap && b.dataset.v !== BR.data.st.year) recapLoad(b.dataset.v); break;
     case 'site3d': open3dSite(id); break;
+    case 'skypick': skyPick(); break;
+    case 'skyset': skySet(id); break;
+    case 'skyset3d': store.set('skyLive', b.dataset.v === 'on'); if (b.dataset.v !== 'on') skyEnd(); renderProfile(); break;
     case 'replay': lbLoad().then(() => open3dFlight(id)).catch(err => toast(errTxt(err))); break;
     case 'ffopen': lbLoad().then(() => ffOpen(id)).catch(err => toast(errTxt(err))); break;
     case 'ffplay': if (FFM.film && !FFM.busy) { FFM.film.seek(0); FFM.film.play(); } break;
@@ -5450,7 +5459,9 @@ $('#wcDlg')?.addEventListener('close', () => { wcEnd(); $('#wcDlg').innerHTML = 
 $('#splDlg')?.addEventListener('close', () => { splEnd(); $('#splDlg').innerHTML = ''; });
 $('#ffDlg')?.addEventListener('close', () => { const then = FFM.then; FFM.then = null; ffEnd(); $('#ffDlg').innerHTML = ''; then?.(); });
 $('#ffDlg')?.addEventListener('change', e => { if (e.target.id === 'ffAuto') { store.set('ffAuto', e.target.checked); toast(e.target.checked ? 'Flugfilm kommt nach jedem IGC-Import' : 'Flugfilm nur noch auf Wunsch (im Flug: «Flugfilm»)'); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) miniWake(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { miniWake(); SKY.act = Date.now(); } skyWake(); });
+// ein Fenster ist zu: das Himmelsbild wacht wieder auf (oder kommt zurück, wenn es der grossen 3D-Ansicht Platz gemacht hat)
+document.addEventListener('close', () => setTimeout(() => { if (!SKY.sc && $('#skySlot') && skyOk() && S.tab === 'decide' && ![...document.querySelectorAll('dialog')].some(d => d.open)) skyMount(); else skyWake(); }, 0), true);
 $('#siteDlg')?.addEventListener('close', () => { miniEnd(); flowEnd(); $('#siteDlg').classList.remove('flow'); if (FLOW.back) { FLOW.back.cancel(); FLOW.back = null; } });
 window.addEventListener('resize', tabMark);
 document.addEventListener('keydown', e => {
@@ -6144,6 +6155,7 @@ function cloudsSat(sat, c3, d, lat, lon) {
   return { cover: { grid: G, v: cov }, base, thick, fog: null, wind: lv[1] || lv[0] || [0, 0] };
 }
 function v3dScene(g, area) {
+  skyPark();                                               // nur eine grosse 3D-Welt im Grafikspeicher
   const avoid = () => [$('#v3dHud'), $('#v3dStage .v3d-tools')];
   const sc = V3.scene = v3dUseNew(area) ? new W3.mod.Scene3($('#v3dStage'), g, { avoid, webgl: w3Gl() })
     : new AFC3D.Scene($('#v3dStage'), g, { mesh: innerWidth >= 700 ? 513 : 301, avoid });   // Handy: bewährte Netzgrösse, bis es auf dem iPhone geprüft ist
@@ -6243,6 +6255,265 @@ async function miniMount(hr = null) {
     miniLight(hr || S.detailData?.days?.[S.day]?.hours?.find(h => h.h === S.hour) || null);
     requestAnimationFrame(() => host.classList.add('on'));
   } catch { if (tok === MINI.tok) { miniEnd(); $('#siteMini')?.classList.add('off'); } }
+}
+
+/* ---- Himmel live (Dezember 2026, Idee 10 von Lars): oben auf der Startseite ein ruhiges, echtes 3D-Panorama vom
+   Lieblingsstartplatz. Der Blick geht vom Start hinaus in die Startrichtung; das Licht folgt dem Sonnenstand genau jetzt,
+   die Wolken kommen aus dem Satellitenbild (Höhe und Dicke aus ICON-CH1), der Wind aus Messstationen und Modell.
+   Score und Wind schweben dezent darüber. Für einen anderen Tag zeigt das Bild die beste Stunde dieses Tages (Prognose).
+   Bewährte 3D (view3d.js, WebGL1), höchstens 30 Bilder je Sekunde, schläft, wenn niemand hinschaut. Damit es sofort da
+   ist, zeigt die Seite zuerst das letzte Bild (gespeichert) und blendet weich ins lebende Bild über. Reine Anzeige. */
+const SKY = { sc: null, host: null, id: null, tok: 0, io: null, seen: true, ready: false, key: '', t: 0, sunT: 0, d: null, wsim: null, snapT: 0, eye: null, applying: false, act: Date.now(), idle: false, idleT: 0, lvl: 0, perf: null };
+const SKY_R = 12000;                                       // Ausschnitt (m): so weit liegen Wolken und Wind um den Start
+const SKY_IDLE = 3 * 60000;                                // so lange ohne Berührung, dann steht das Bild still (Akku)
+/** Jede Berührung, jedes Scrollen: das Bild lebt weiter (nach einer Ruhepause wacht es sofort auf). */
+function skyTouch() { SKY.act = Date.now(); if (SKY.idle) { SKY.idle = false; skyWake(); } }
+for (const e of ['pointerdown', 'keydown', 'wheel', 'scroll']) addEventListener(e, skyTouch, { passive: true, capture: true });
+const SKY_DEFAULT = true;                                 // für alle an (Lars 16.12.2026), im Profil abschaltbar
+const skyOk = () => S.theme !== 'sun' && store.get('skyLive', SKY_DEFAULT) !== false && miniOk();
+/** Welcher Startplatz: selbst gewählt, sonst der erste Favorit, sonst der meistgeflogene, sonst der beste heute. */
+function skySite(h) {
+  const ok = id => { const s = id && siteById(id); return s && num(s.lat) && num(s.lon) ? s : null; };
+  const n = new Map(); for (const f of LB.data?.flights || []) if (f.siteId) n.set(f.siteId, (n.get(f.siteId) || 0) + 1);
+  const most = [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return ok(store.get('skySite')) || [...S.fav].map(ok).find(Boolean) || ok(most) || ok(h?.site) || null;
+}
+/** Wann: heute genau jetzt, sonst die beste Stunde des gewählten Tags. */
+function skyWhen(s) {
+  const date = S.plan?.dates?.[S.day];
+  if (isToday()) return { live: true, iso: 'now', h: nowHourToday(), t: Date.now(), date };
+  const h = s.days?.[S.day]?.best?.peak ?? 13, iso = filmIso(date, h);
+  return { live: false, iso, h, t: Date.parse(iso), date };
+}
+/** Nächste Messstation (Wind jetzt), wenn sie nah und frisch genug ist; Höhenunterschied zählt mit. */
+function skyStation(s) {
+  let best = null, bk = 1e9;
+  for (const st of S.plan?.stations || []) {
+    if (!num(st.wind) || !num(st.lat) || (st.age ?? 0) > 70) continue;
+    const km = haversineKm(s.lat, s.lon, st.lat, st.lon), k = km + Math.abs((st.alt ?? s.alt) - s.alt) / 180;
+    if (km < 14 && k < bk) { bk = k; best = st; }
+  }
+  return best;
+}
+/** Die Zahlen über dem Bild: Score der Stunde, Wind (gemessen oder Prognose am Start), Wolkenbasis. */
+function skyHudHtml(s, w) {
+  const day = s.days?.[S.day], i = num(w.h) ? w.h - S.plan.h0 : -1, sc = day?.scores?.[i], score = num(sc) ? sc : null;
+  const st = w.live ? skyStation(s) : null, d = SKY.id === s.id && SKY.d && SKY.key.endsWith(w.iso) ? SKY.d : null;
+  let wind = '';
+  if (st) wind = `<span class="sky-n" title="Gemessen ${esc(st.name)}, vor ${st.age ?? 0} min"><i class="sky-ar" style="--d:${(st.dir ?? 0) + 180}deg" aria-hidden="true"></i><b>${Math.round(st.wind)}</b> km/h ${dirLabel(st.dir)}${num(st.gust) && st.gust >= st.wind + 4 ? `<small>Böen ${Math.round(st.gust)}</small>` : ''}</span>`;
+  else if (d) { const v = windAtAlt(d, s.lat, s.lon, s.alt); if (v) { const kmh = Math.hypot(v[0], v[1]), from = (Math.atan2(-v[0], -v[1]) / D2R + 360) % 360; wind = `<span class="sky-n" title="Wind am Start laut Prognose"><i class="sky-ar" style="--d:${from + 180}deg" aria-hidden="true"></i><b>${Math.round(kmh)}</b> km/h ${dirLabel(from)}</span>`; } }
+  const cb = (S.plan.region?.days?.[S.day]?.hours || []).find(x => x.h === w.h)?.cb;
+  const base = num(cb) && (!day?.sky || day.sky.cloud > 5) ? `<span class="sky-n">Basis <b>${Math.round(cb / 50) * 50}</b> m</span>` : '';
+  const when = w.live ? '<i class="sky-live-dot" aria-hidden="true"></i>jetzt' : `${esc(dayName(S.day))} ${w.h} Uhr`;
+  return `<button type="button" class="sky-where" data-act="skypick" aria-label="Startplatz fürs Himmelsbild wählen (jetzt ${esc(nm(s))})"><b>${esc(nm(s))}</b><span>${when}</span><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="sky-nums" data-act="site" data-id="${esc(s.id)}" aria-label="${esc(nm(s))} öffnen">${score != null ? `<span class="sky-sc s-${cls(score)}">${score}</span>` : ''}${wind}${base}</button>`;
+}
+/** Bühne für das lebende Bild im Kopf der Tagesaussage (die Zeichenfläche selbst hängt skyMount ein). */
+function skyHeroHtml(h) {
+  if (!skyOk() || !S.plan) return '';
+  const s = skySite(h);
+  if (!s) return '';
+  const w = skyWhen(s), snap = store.get('skySnap'), useSnap = snap?.id === s.id && snap.url && !(SKY.ready && SKY.id === s.id);
+  return `<div class="sky-slot" id="skySlot" data-id="${esc(s.id)}">${useSnap ? `<img class="sky-snap" src="${snap.url}" alt="" aria-hidden="true">` : ''}</div><div class="sky-hud">${skyHudHtml(s, w)}</div>`;
+}
+/** Tempo prüfen (die ersten Sekunden): schafft das Gerät das lebende Bild nicht flüssig, wird es zuerst ruhiger (weniger
+    Windkörner, 20 Bilder je Sekunde), sonst ein stehendes Bild (echtes Licht und echte Wolken, nur ohne Bewegung).
+    Das Ergebnis gilt zwei Wochen für dieses Gerät. store 'skyPerf' = { v: 'ok' | 'calm' | 'still' | 'off', at }. */
+function skyPerfLvl() {
+  const p = store.get('skyPerf');
+  if (p?.v === 'off') return -1;
+  return p && Date.now() - (p.at || 0) < 14 * 864e5 ? ({ calm: 1, still: 2 })[p.v] || 0 : 0;
+}
+function skyPerf(sc, ts) {
+  const P = SKY.perf;
+  if (!P || P.done || !SKY.ready || SKY.sc !== sc) return;
+  const dt = P.last ? ts - P.last : 0; P.last = ts;
+  if (dt <= 0 || dt > 400) return;                         // Pause (Schlaf, Hintergrund) zählt nicht
+  P.n++; P.t += dt;
+  if (P.t < 4000) return;
+  const fps = P.n * 1000 / P.t; P.n = 0; P.t = 0;
+  if (fps >= 20) { P.done = true; if (!SKY.lvl) store.set('skyPerf', { v: 'ok', at: Date.now() }); return; }
+  SKY.lvl++;
+  store.set('skyPerf', { v: SKY.lvl >= 2 ? 'still' : 'calm', at: Date.now() });
+  skyLevel(sc);
+  if (SKY.lvl >= 2) P.done = true;
+}
+/** Stufe anwenden: 1 = ruhiger, 2 = stehendes Bild. */
+function skyLevel(sc) {
+  if (SKY.lvl >= 1) { sc.o.fps = Math.min(sc.o.fps || 30, 20); if (SKY.wsim) SKY.wsim.calm = true; }
+  if (SKY.lvl >= 2) sc.still = true;
+  sc.invalidate();
+}
+/** Platz machen für die grosse 3D-Ansicht (Grafikspeicher auf dem iPhone): das Bild bleibt als Foto stehen, die Szene geht.
+    Ist das Fenster wieder zu, baut skyMount sie neu auf (die Kacheln liegen dann schon im Speicher des Browsers). */
+function skyPark() {
+  if (!SKY.sc) return;
+  const slot = $('#skySlot'), snap = store.get('skySnap');
+  skyEnd();
+  if (!slot) return;
+  slot.classList.remove('on');
+  if (snap?.id === slot.dataset.id && snap.url && !slot.querySelector('.sky-snap')) slot.insertAdjacentHTML('beforeend', `<img class="sky-snap" src="${snap.url}" alt="" aria-hidden="true">`);
+}
+function skyEnd() {
+  SKY.tok++; clearTimeout(SKY.t); clearTimeout(SKY.idleT); clearTimeout(SKY.snapT); SKY.io?.disconnect();
+  SKY.sc?.destroy(); SKY.host?.remove();
+  Object.assign(SKY, { sc: null, host: null, id: null, io: null, ready: false, key: '', d: null, wsim: null, eye: null, applying: false, perf: null });
+}
+/** Schlafen, solange niemand hinschaut: anderer Reiter, weggescrollt, App im Hintergrund, ein Fenster darüber,
+    oder drei Minuten lang keine Berührung (dann bleibt das letzte Bild stehen, bis der Finger wieder kommt). */
+function skyWake() {
+  const sc = SKY.sc;
+  clearTimeout(SKY.idleT);
+  if (!sc) return;
+  const rest = SKY_IDLE - (Date.now() - SKY.act);
+  SKY.idle = rest <= 0 && !sc.pov?.held;
+  const quiet = SKY.idle || !SKY.seen || document.hidden || S.tab !== 'decide' || RUHIG() || !SKY.host?.isConnected || [...document.querySelectorAll('dialog')].some(d => d.open);
+  if (quiet) { sc.sleep = true; return; }
+  if (sc.sleep) { sc.sleep = false; sc.invalidate(); }
+  SKY.idleT = setTimeout(skyWake, Math.max(1000, rest + 50));
+  if (Date.now() - SKY.sunT > 60000) skyApply();       // das Licht wandert mit: jede Minute nachführen
+}
+/** Startrichtung: Mitte aller Richtungen, in die der Startplatz schaut (Kreismittel), sonst Süden. */
+function skyFace(s) {
+  const as = (s.aspects || []).filter(num);
+  if (!as.length) return 180;
+  const x = as.reduce((a, d) => a + Math.sin(d * D2R), 0), y = as.reduce((a, d) => a + Math.cos(d * D2R), 0);
+  return Math.hypot(x, y) < 0.3 ? as[0] : (Math.atan2(x, y) / D2R + 360) % 360;
+}
+/** Blick vom Start hinaus: etwas hinter und über dem Startplatz, in Startrichtung. Die Neigung richtet sich nach dem Gelände:
+    die Bergkette am Horizont steht auf gut einem Drittel der Bildhöhe, darunter liegt das Tal. */
+function skyEye(sc, s) {
+  const face = skyFace(s), a = face * D2R, back = 70, kLo = 111320 * Math.cos(s.lat * D2R);
+  const lat = s.lat - Math.cos(a) * back / 111320, lon = s.lon - Math.sin(a) * back / kLo;
+  const alt = Math.max(sc.ground(lat, lon) ?? 0, sc.ground(s.lat, s.lon) ?? 0) + 90, fov = 50;
+  let top = -30;
+  for (let d = 500; d <= 32000; d *= 1.15) for (const dy of [-14, 0, 14]) {
+    const b = (face + dy) * D2R, gh = sc.ground(lat + Math.cos(b) * d / 111320, lon + Math.sin(b) * d / kLo);
+    if (num(gh)) top = Math.max(top, Math.atan2(gh - alt, d) / D2R);
+  }
+  const pitch = Math.min(6, Math.max(-14, top - Math.atan(0.28 * Math.tan(fov / 2 * D2R)) / D2R));
+  return { lat, lon, alt, yaw: face, pitch, fov, fog: 26000 };
+}
+async function skyMount(h) {
+  const slot = $('#skySlot');
+  if (!slot) { if (!skyOk() || RUHIG()) skyEnd(); else skyWake(); return; }   // Pilotenansicht: die Karte ist die Startseite
+  const s = siteById(slot.dataset.id);
+  if (!s) return;
+  if (SKY.host && SKY.id === s.id) {
+    slot.prepend(SKY.host);
+    if (SKY.ready) { slot.classList.add('on'); slot.querySelector('.sky-snap')?.remove(); }
+    skyObserve(); skyWake(); skyApply(); return;
+  }
+  skyEnd();
+  const tok = SKY.tok;
+  SKY.id = s.id; SKY.act = Date.now();
+  const host = SKY.host = document.createElement('div');
+  host.className = 'sky-stage'; slot.prepend(host);
+  try {
+    const g = await thermalGrid();
+    if (tok !== SKY.tok) return;
+    const phone = innerWidth < 700;
+    const sc = SKY.sc = new AFC3D.Scene(host, g, { look: true, twilight: true, fps: phone ? 30 : 40, weltWait: 4500, weltCap: phone ? 220 : 420 });
+    const lvl = skyPerfLvl(); SKY.lvl = Math.max(0, lvl); SKY.perf = lvl < 0 || noMotion() || SKY.lvl >= 2 ? null : { n: 0, t: 0, last: 0, done: false };
+    sc.still = noMotion(); sc.calm = calmOn(); sc.cloudsOn = true; sc.glow = sc._glow = 0;
+    if (SKY.lvl) skyLevel(sc);
+    sc.namesOn = false;                                    // ruhig: keine Ortsnamen im Panorama
+    sc.sky = { top: [0.19, 0.40, 0.74], bot: [0.70, 0.81, 0.92] };   // etwas tieferes Blau als in der Karte: ein Himmel zum Anschauen
+    // Mitte der Szene etwas vor dem Start (in Startrichtung): Wind und Wolken liegen dort, wohin der Blick geht
+    const fa = skyFace(s) * D2R, ahead = 2500;
+    sc.setArea({ lat: s.lat + Math.cos(fa) * ahead / 111320, lon: s.lon + Math.sin(fa) * ahead / (111320 * Math.cos(s.lat * D2R)), radius: SKY_R, n: 121 });
+    sc.setSnow(SNOW.data, new Date(skyWhen(s).t).getMonth());
+    sc.canvas.setAttribute('aria-label', `Himmel über ${s.name} als 3D-Bild: Licht, Wolken und Wind ${isToday() ? 'jetzt' : 'zur besten Stunde'}. Seitlich ziehen schaut dich um, antippen öffnet die grosse 3D-Ansicht.`);
+    SKY.eye = skyEye(sc, s); sc.setPov(SKY.eye);
+    sc.onTap = () => open3dSite(s.id);
+    // ganz sachtes Atmen des Blicks (ein paar Grad hin und her), damit das Bild lebt, ohne zu unterhalten
+    sc.onFrame = ts => { skyPerf(sc, ts); const E = SKY.eye; if (!E || sc.still || !sc.pov || sc.pov.held) return false; sc.pov.yaw = E.yaw + Math.sin(ts / 21000) * 3.2; sc.pov.pitch = E.pitch + Math.sin(ts / 33000) * 0.8; return true; };
+    const show = () => {
+      if (SKY.sc !== sc || SKY.ready) return;
+      SKY.eye = skyEye(sc, s); sc.setPov({ ...SKY.eye, yaw: sc.pov?.yaw ?? SKY.eye.yaw });   // jetzt mit den genauen Höhen der echten Welt
+      SKY.ready = true;
+      const sl = SKY.host?.parentElement;
+      sl?.classList.add('on');
+      setTimeout(() => sl?.querySelector('.sky-snap')?.remove(), 900);
+      setTimeout(() => skySnap(sc, s.id), 2500);
+    };
+    sc.onWelt = ok => { if (ok) setTimeout(show, 250); };
+    if (!sc.W) setTimeout(show, 400);                      // ausserhalb der echten Welt: gleich das Relief zeigen
+    setTimeout(show, 6000);                                // nie ewig auf Kacheln warten
+    skyObserve();
+    await skyApply();
+    skyWake();
+  } catch { if (tok === SKY.tok) { skyEnd(); $('#skySlot')?.classList.add('off'); } }
+}
+function skyObserve() {
+  if (typeof IntersectionObserver === 'undefined' || !SKY.host) return;
+  SKY.io?.disconnect();
+  SKY.io = new IntersectionObserver(es => { SKY.seen = es[es.length - 1].isIntersecting; skyWake(); });
+  SKY.io.observe(SKY.host);
+}
+/** Licht, Wolken und Wind für den Moment setzen (heute jetzt, sonst beste Stunde). Wolken und Wind nur bei neuer Stunde neu. */
+async function skyApply() {
+  const sc = SKY.sc, s = siteById(SKY.id);
+  if (!sc || !s || SKY.applying) return;
+  const w = skyWhen(s), tok = SKY.tok;
+  SKY.sunT = Date.now();
+  sc.setSun(AFC3D.sunAt(w.live ? Date.now() : w.t, s.lat, s.lon));
+  const key = s.id + '|' + (w.live ? nowKey() : '') + '|' + w.iso;
+  if (key === SKY.key && Date.now() - SKY.at < 10 * 60000) return;
+  SKY.applying = true;
+  try {
+    let d = null; try { d = await thermalData(w.iso); } catch { d = null; }
+    if (tok !== SKY.tok || SKY.sc !== sc) return;
+    SKY.d = d; SKY.key = key; SKY.at = Date.now();
+    // Wolken: jetzt aus dem Satelliten (Höhe aus ICON-CH1), sonst die Prognose
+    let c = null;
+    if (w.live) { try { const st = await satClouds(false), c3 = await ichClouds(st.info?.vis || 'now'); c = cloudsSat(st, c3, d, s.lat, s.lon); } catch { c = null; } }
+    if (!c) { const c3 = await ichClouds(w.iso); c = c3 ? cloudsIch(c3, d, s.lat, s.lon) : cloudsFor(d, s.lat, s.lon, null); }
+    if (tok !== SKY.tok || SKY.sc !== sc) return;
+    sc.setClouds(c, noMotion() || !SKY.ready ? 1 : 1500);
+    SKY.fog = c?.fog ?? 0;
+    // Wind: feine Fäden am Gelände, wie in der 3D-Ansicht, nur weniger und ruhiger
+    if (d && window.AFCMotion) {
+      if (SKY.wsim && sc.streaks.get('wind')?.sim === SKY.wsim) SKY.wsim.setField(windSampler(d));
+      else { SKY.wsim = AFCMotion.wind(sc, windSampler(d), { n: innerWidth < 700 ? 3500 : 5000, calm: calmOn() || SKY.lvl >= 1, glow: false, R: 4500, plain: true }); sc.setStreaks('wind', SKY.wsim); }
+      SKY.wsim.under = SKY.fog || 0;
+      if (!wnCovers(sc.c.lat, sc.c.lon, sc.R * 0.5)) wnEnsure(sc.c.lat, sc.c.lon, sc.R * 0.5).then(ok => { if (ok && SKY.sc === sc && SKY.wsim && SKY.d) SKY.wsim.setField(windSampler(SKY.d)); });
+    } else { sc.setStreaks('wind', null); SKY.wsim = null; }
+    // Zahlen nachführen (Wind aus der Prognose braucht die Daten)
+    const hud = $('.sky-hud'); if (hud && $('#skySlot')?.dataset.id === s.id) hud.innerHTML = skyHudHtml(s, w);
+    sc.invalidate();
+  } finally { SKY.applying = false; }
+}
+/** Letztes Bild klein merken: beim nächsten Öffnen ist der Himmel sofort da, bis das lebende Bild übernimmt. */
+function skySnap(sc, id) {
+  if (SKY.sc !== sc || !sc.welt && sc.W) return;
+  const prev = sc.onDraw;
+  sc.onDraw = () => {
+    sc.onDraw = prev; prev?.();
+    try {
+      const cv = sc.canvas, k = Math.min(1, 520 / cv.width), c2 = document.createElement('canvas');
+      c2.width = Math.round(cv.width * k); c2.height = Math.round(cv.height * k);
+      c2.getContext('2d').drawImage(cv, 0, 0, c2.width, c2.height);
+      store.set('skySnap', { id, at: Date.now(), url: c2.toDataURL('image/jpeg', 0.72) });
+    } catch { /* voll oder nicht lesbar: egal */ }
+  };
+  sc.invalidate();
+  clearTimeout(SKY.snapT); SKY.snapT = setTimeout(() => skySnap(sc, id), 10 * 60000);
+}
+/** Startplatz fürs Himmelsbild wählen: Favoriten, der beste heute, oder automatisch. */
+function skyPick() {
+  const cur = store.get('skySite') || '', h = headlineFor(S.day), seen = new Set();
+  const opts = [...S.fav, h.site].map(siteById).filter(s => s && num(s.lat) && !seen.has(s.id) && seen.add(s.id));
+  const row = (id, t, sub) => `<button type="button" class="sky-opt" data-act="skyset" data-id="${esc(id)}" aria-pressed="${cur === id}"><b>${esc(t)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button>`;
+  dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">Himmel über …</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
+    <p class="fine" style="margin-top:0">Welcher Startplatz oben auf der Startseite zu sehen ist.</p>
+    <div class="sky-opts">${row('', 'Automatisch', S.fav.size ? 'dein erster Favorit' : 'dein meistgeflogener oder der beste Start')}${opts.map(s => row(s.id, nm(s), `${s.alt} m${S.fav.has(s.id) ? ' · Favorit' : ' · bester Start ' + dayName(S.day).toLowerCase()}`)).join('')}</div>
+    <p class="fine">Weitere Startplätze mit dem Stern als Favorit merken. Das Bild lässt sich unter Profil › Darstellung ausschalten.</p></div>`);
+}
+function skySet(id) {
+  if (id) store.set('skySite', id); else store.del('skySite');
+  closeDlg($('#msgDlg'));
+  if (S.tab === 'decide') renderDecide();
 }
 
 /* ---- Startplatz in 3D */

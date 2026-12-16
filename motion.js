@@ -43,9 +43,11 @@
    * Windteilchen über der Szene.
    * sample(lat, lon) -> { g: [u, v] Bodenwind dem Gelände entlang, a: [u, v] Wind auf ca. 2000 m } in km/h (wohin die Luft strömt).
    * o.n: Anzahl, o.calm: Ruhig-Modus, o.glow: Farben für den Glow-Look. Rückgabe für Scene.setStreaks, dazu setField(sample).
+   * o.R: kleineres Gebiet um die Mitte als die Szene (Himmelsbild: Wind nur rund um den Start). o.plain: ohne Lee- und
+   * Soaring-Färbung, nur die Farbe des Tempos (ruhiger).
    */
   function wind(sc, sample, o = {}) {
-    const R = sc.R, M = 44, cell = 2 * R / (M - 1), NN = M * M;
+    const R = Math.min(sc.R, o.R || sc.R), M = 44, cell = 2 * R / (M - 1), NN = M * M;
     const F = { u0: new Float32Array(NN), v0: new Float32Array(NN), u8: new Float32Array(NN), v8: new Float32Array(NN), lee: new Float32Array(NN), soar: new Float32Array(NN), expo: new Float32Array(NN), ok: new Uint8Array(NN) };
     const H = new Float32Array(NN);
     for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) H[j * M + i] = sc._meshH(-R + i * cell, -R + j * cell);
@@ -202,13 +204,14 @@
         }
         if (s0 < 0.05) continue;
         const y = (hF(X[i], Z[i]) + AGL[i]) * ex3;
+        if (sim.under && y < sim.under * ex3) continue;   // unter dem Nebelmeer: unsichtbar
         const edge = 1 - sstep(0.8, 0.95, Math.hypot(X[i], Z[i]) / R);
         const life = Math.min(1, AGE[i] / 0.9, (LIFE[i] - AGE[i]) / 1.2) * (0.45 + 0.55 * sstep(0.3, 2.5, s0));   // weich ein- und ausblenden; auch bei Flaute bleibt ein leiser Hauch sichtbar
         if (life <= 0) continue;
         const eff = Math.abs(along) + swirl * 10;
         ramp(glow ? GLOW : DAY, eff, col);
-        if (soar > 0.05) { const mm = Math.min(0.9, soar * 1.1); col[0] = mix(col[0], glow ? 0.5 : 0.12, mm); col[1] = mix(col[1], glow ? 1.0 : 0.7, mm); col[2] = mix(col[2], glow ? 0.45 : 0.2, mm); }
-        if (lee > 0.04) { const mm = Math.min(1, (lee - 0.04) * 3.5), lw = sim.leeLight ? 1 : 0;   // mit Lee-Ebene darunter: helle Körner, sonst gingen sie im Magenta unter
+        if (soar > 0.05 && !o.plain) { const mm = Math.min(0.9, soar * 1.1); col[0] = mix(col[0], glow ? 0.5 : 0.12, mm); col[1] = mix(col[1], glow ? 1.0 : 0.7, mm); col[2] = mix(col[2], glow ? 0.45 : 0.2, mm); }
+        if (lee > 0.04 && !o.plain) { const mm = Math.min(1, (lee - 0.04) * 3.5), lw = sim.leeLight ? 1 : 0;   // mit Lee-Ebene darunter: helle Körner, sonst gingen sie im Magenta unter
           col[0] = mix(col[0], glow ? 1 : 0.85, mm); col[1] = mix(col[1], lw ? 0.86 : glow ? 0.24 : 0.15, mm); col[2] = mix(col[2], lw ? 0.97 : glow ? 0.75 : 0.65, mm); }
         const dust = sstep(0.15, 0.75, tq);   // 0 = Faden, 1 = Staubkorn: fliessender Übergang
         const a = aK * (0.3 + 0.7 * sstep(2, 32, eff)) * (0.8 + 0.35 * (gust - 1) / 0.32) * edge * life * (1 + 0.5 * soar + 0.4 * swirl) * (1 + 1.3 * dust) * (1 + 0.9 * sstep(0.05, 0.5, lee));
@@ -294,8 +297,8 @@
           const edge = box ? 1 : 1 - sstep(0.78, 0.95, Math.hypot(X[i], Z[i]) / R);
           const life = Math.max(0, Math.min(1, AGE[i] / 0.6, (LIFE[i] - AGE[i]) / 0.8));
           ramp(glow ? GLOW : sim.map ? MAP : DAY, eff, col);
-          if (lee > 0.06) { const mm = Math.min(0.92, (lee - 0.06) * 2.6); col[0] = mix(col[0], glow ? 1 : 0.85, mm); col[1] = mix(col[1], glow ? 0.22 : 0.15, mm); col[2] = mix(col[2], glow ? 0.72 : 0.65, mm); }
-          if (soar > 0.05) { const mm = Math.min(0.85, soar); col[0] = mix(col[0], glow ? 0.55 : 0.15, mm); col[1] = mix(col[1], glow ? 1.0 : 0.72, mm); col[2] = mix(col[2], glow ? 0.42 : 0.2, mm); }   // Hangaufwind: grün
+          if (lee > 0.06 && !o.plain) { const mm = Math.min(0.92, (lee - 0.06) * 2.6); col[0] = mix(col[0], glow ? 1 : 0.85, mm); col[1] = mix(col[1], glow ? 0.22 : 0.15, mm); col[2] = mix(col[2], glow ? 0.72 : 0.65, mm); }
+          if (soar > 0.05 && !o.plain) { const mm = Math.min(0.85, soar); col[0] = mix(col[0], glow ? 0.55 : 0.15, mm); col[1] = mix(col[1], glow ? 1.0 : 0.72, mm); col[2] = mix(col[2], glow ? 0.42 : 0.2, mm); }   // Hangaufwind: grün
           const a = (glow ? (calm ? 0.3 : 0.46) : (calm ? 0.6 : 0.85)) * (0.55 + 0.5 * Math.min(1, eff / 30)) * edge * life * (1 + 0.6 * clamp(lee * 2, 0, 1));
           if (a < 0.01) continue;
           head[0] = X[i]; head[1] = y; head[2] = Z[i];
