@@ -5017,11 +5017,12 @@ function useSpeed(view, ms) {
   if (!view || !(ms >= 0) || ms > 120000) return;
   useAdd('speed', `${view}:${ms < 1000 ? 'u1' : ms < 3000 ? 'u3' : 'o3'}`, 1);
 }
+const SPEED_NAMES = { flugfilm: 'Flugfilm', '3d-flight': '3D-Flug', '3d-site': '3D-Startplatz', '3d-region': '3D-Region und Tagesfilm', '3d-brief': 'Briefing-Clip' };
 /** 3D-Ansicht: Zeit vom Öffnen bis die Ladeanzeige verschwindet (echte Welt geladen). */
 function speedWatch3d(d) {
   const t0 = performance.now(), el = d.querySelector('#v3dLoad');
   if (!el) return;
-  const done = () => { mo.disconnect(); if (d.contains(el)) useSpeed('3d-' + (V3.mode || 'site'), performance.now() - t0); };
+  const done = () => { mo.disconnect(); if (d.contains(el)) useSpeed('3d-' + (V3.mode || (V3.reg ? 'region' : 'site')), performance.now() - t0); };
   const mo = new MutationObserver(() => { if (el.hidden) done(); });
   mo.observe(el, { attributes: true, attributeFilter: ['hidden'] });
 }
@@ -9163,6 +9164,7 @@ function admUseHtml() {
     ${u.feats.length ? bars(u.feats, x => x.pilots, x => `${pil(x.pilots)} · ${x.n}×`) : '<p>Noch keine Funktion benutzt.</p>'}
     ${never.length ? `<p class="fine" style="margin:6px 0 0">Von niemandem benutzt:</p><div class="chips use-never">${never.map(k => `<span class="chip">${esc(FEATS[k])}</span>`).join('')}</div>` : ''}
     ${funnel}
+    ${(u.speed || []).length ? `<h3 class="adm-h">Ladezeit auf den Geräten</h3><div class="adm-fb">${u.speed.map(x => { const n = x.u1 + x.u3 + x.o3; return `<div class="adm-f"><div class="adm-f-h"><b>${esc(SPEED_NAMES[x.view] || x.view)}</b><small>${n}× geöffnet</small></div><small>${Math.round(x.u1 / n * 100)} % unter 1 s · ${Math.round(x.u3 / n * 100)} % 1–3 s · ${Math.round(x.o3 / n * 100)} % über 3 s</small></div>`; }).join('')}</div><p class="fine" style="margin:4px 0 0">Ziel: alles, was man öffnet, unter 1 Sekunde.</p>` : ''}
     ${exits ? `<h3 class="adm-h">Hier schliessen sie die App</h3>${bars(u.exits.slice(0, 6), x => x.n, x => `${Math.round(x.n / exits * 100)} %`)}<p class="fine" style="margin:4px 0 0">Gezählt, wenn jemand mehr als 5 Minuten weg war. Viel «Entscheid» heisst meist: Antwort gefunden. Ein Fenster weit oben kann heissen, dass dort etwas nicht klar ist.</p>` : ''}
     <h3 class="adm-h">Pro Pilot</h3>
     <div class="adm-fb">${u.perPilot.map(p => `<div class="adm-f"><div class="adm-f-h"><b>${esc(p.name)}</b><small>${p.days} ${p.days === 1 ? 'Tag' : 'Tage'} · ${p.sessions} Besuche · ${minTxt(p.mins)}</small></div>
