@@ -35,3 +35,12 @@ test('Nutzung: Überblick pro Reiter, Funktion, Pilot, Absprung', () => {
   const all = usageSummary(rows, { users, activeDays, today: '2026-11-24', from: '2026-11-18', withAdmin: true });
   assert.equal(all.pilots, 2); assert.equal(all.sessions, 8);
 });
+
+test('Ladezeit je Ansicht: Stufen unter 1 s, 1-3 s, über 3 s', () => {
+  assert.deepEqual(cleanUsage({ ev: [{ k: 'speed', key: '3d-flight:u1', n: 1 }, { k: 'speed', key: '3d-flight:o3', n: 1 }] }).map(x => x.key), ['3d-flight:u1', '3d-flight:o3']);
+  const users = [{ id: 'a', name: 'A', role: 'user' }];
+  const rows = [{ uid: 'a', day: '2026-12-18', kind: 'speed', key: '3d-flight:u1', n: 3, secs: 0 }, { uid: 'a', day: '2026-12-18', kind: 'speed', key: '3d-flight:o3', n: 1, secs: 0 }, { uid: 'a', day: '2026-12-18', kind: 'speed', key: 'flugfilm:u1', n: 2, secs: 0 }];
+  const s = usageSummary(rows, { users, activeDays: new Map(), today: '2026-12-18', from: '2026-12-01' });
+  assert.deepEqual(s.speed[0], { view: '3d-flight', u1: 3, u3: 0, o3: 1 });
+  assert.equal(s.speed[1].view, 'flugfilm');
+});
