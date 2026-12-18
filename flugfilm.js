@@ -5,10 +5,23 @@ import * as THREE from './vendor/three/three.webgpu.js';
 import { attribute, uniform, vec3, vec4, float, mix, smoothstep, positionLocal, positionWorld, cameraPosition, normalWorld, dot, abs, pow, clamp, normalize, sin, time, Discard, If } from './vendor/three/three.tsl.js';
 import { Welt3 } from './welt3.js';
 import { planFilm, varioRGB, FILM } from './flugfilm-regie.js';
-import { makeSchirm } from './schirm-modell.js';
 
 const D2R = Math.PI / 180;
-const { buildGlider } = makeSchirm(THREE);
+/** Bildschirmgrösse des Punkts (Anteil der Bildhöhe). */
+const DOT_SIZE = 0.034;
+/** Punkt mit weissem Rand und weichem Schein, immer gleich gross auf dem Bildschirm, nie vom Gelände verdeckt. */
+function dotSprite(color) {
+  const S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const c = cv.getContext('2d'), m = S / 2;
+  const glow = c.createRadialGradient(m, m, S * 0.18, m, m, m); glow.addColorStop(0, color + 'aa'); glow.addColorStop(1, color + '00');
+  c.fillStyle = glow; c.beginPath(); c.arc(m, m, m, 0, 7); c.fill();
+  c.fillStyle = '#ffffff'; c.beginPath(); c.arc(m, m, S * 0.22, 0, 7); c.fill();
+  c.fillStyle = color; c.beginPath(); c.arc(m, m, S * 0.16, 0, 7); c.fill();
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, sizeAttenuation: false, depthTest: false, transparent: true }));
+  sp.renderOrder = 10; sp.frustumCulled = false; sp.scale.setScalar(DOT_SIZE);
+  return sp;
+}
 
 /* ---- Spur als Vorhang bis zum Boden mit leuchtender Oberkante, Farbe nach Steigen. Sichtbar bis uUpto (Index der Spur). */
 function trackMeshes(plan, ground) {
@@ -176,7 +189,9 @@ export class FlugFilm {
     this.stage = document.createElement('div'); this.stage.className = 'ff-stage'; host.appendChild(this.stage);
     this.ov = document.createElement('canvas'); this.ov.className = 'ff-ov'; host.appendChild(this.ov);
     const lat0 = line[0][0], lon0 = line[0][1];
-    this.w = new Welt3(this.stage, { lat: lat0, lon: lon0, base: o.base || '/welt', webgl: !!o.webgl, fov: 46, tau: o.tau || 1.1, maxTiles: o.maxTiles });
+    // Handy: etwas gröbere Kacheln (halber Grafikspeicher, gleich ruhiges Bild), Rechner fein
+    const phone = typeof innerWidth !== 'undefined' && innerWidth < 700;
+    this.w = new Welt3(this.stage, { lat: lat0, lon: lon0, base: o.base || '/welt', webgl: !!o.webgl, fov: 46, tau: o.tau || (phone ? 1.5 : 1.1), maxTiles: o.maxTiles });
     const t0 = Date.parse(`${flight.date}T${flight.start || '13:00'}:00`);
     this.t0 = Number.isFinite(t0) ? t0 : Date.now();
     this.w.setSun(this.t0);
@@ -195,12 +210,19 @@ export class FlugFilm {
     // Gelände entlang der Spur: grob für die Übersicht, fein dort, wo die Kamera nah ist
     const AW = w.AW, pts = line.filter((_, i) => i % Math.max(1, Math.floor(line.length / 24)) === 0).concat([line[line.length - 1]]);
     let k = 0;
-    for (const p of pts) { await w.w.prefetch(p[0], p[1], 1800, 8, 4000); prog('Welt laden', 0.05 + 0.5 * (++k / pts.length)); }
+    for (const p of pts) { await w.w.prefetch(p[0], p[1], 1800, 7, 4000); prog('Welt laden', 0.05 + 0.3 * (++k / pts.length)); }
     const ground = (x, z) => { const la = this.w.lat - z / 111320, lo = this.w.lon + x / this.w.mLon; return w.w.height(la, lo); };
     this.ground = ground;
     const host = this.host, aspect = Math.max(0.3, host.clientWidth / Math.max(1, host.clientHeight)) || 9 / 16;
     this.plan = planFilm({ line, durMin: f.durMin, thermals: tr.thermals, km: f.km, maxAlt: f.maxAlt, climbMax: tr.climbMax, fc: f.afcFc }, { ground, fovV: 46, aspect: this.o.aspect || aspect });
     this._scene();
+    // Jedes Bild des Films schon vorher scharf: die Kamerafahrt ist bekannt, also genau die Kacheln laden, die sie braucht
+    // Zuerst die ersten 3 Sekunden ganz scharf (dann startet der Film), den Rest lädt der Vorlauf im Hintergrund weiter,
+    // immer ein gutes Stück vor der laufenden Stelle.
+    const cams = this.plan.frames.map(fr => ({ eye: fr.eye, target: fr.target })).filter((_, i) => i % 3 === 0);
+    const head = Math.ceil(3 * this.plan.FPS / 3);
+    await w.warmPath(cams.slice(0, head), { timeout: this.o.warmTimeout ?? 15000, onProgress: k => prog('Welt laden', 0.35 + 0.63 * k) });
+    this.warming = (async () => { for (let i = head; i < cams.length && !this._dead; i += head) await w.warmPath(cams.slice(i, i + head), { timeout: 15000 }); })();
     prog('Bereit', 1);
     this.seek(0);
     return true;
@@ -210,9 +232,9 @@ export class FlugFilm {
     this.trk = trackMeshes(plan, this.ground); S.add(this.trk.group);
     this.cols = columnMeshes(plan); S.add(this.cols.group);
     this.clouds = cloudMeshes(plan); S.add(this.clouds);
-    const g = this.glider = buildGlider({ top: '#1d3f7a', accent: '#f07a2a' });
-    g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
-    g.rotation.order = 'YZX'; S.add(g);
+    // Der eigene Schirm als klarer Punkt (gleich gross auf dem Bildschirm, wie in anderen Flug-Apps)
+    const g = this.glider = dotSprite('#ff5a36');
+    S.add(g);
   }
   /** Bild zur Filmzeit t (s) einstellen (noch nicht zeichnen). */
   seek(t) {
@@ -225,10 +247,8 @@ export class FlugFilm {
     this.w.setCamera(fr.eye, fr.target);
     // Schirm
     const g = this.glider, gs = fr.g;
-    g.position.set(gs.p[0], gs.p[1], gs.p[2]); g.scale.setScalar(gs.scale);
-    let hd = A.g.head, hb = B.g.head; let dh = hb - hd; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI; hd += dh * a;
-    g.rotation.y = Math.PI - hd; g.rotation.z = -gs.bank; g.visible = gs.vis > 0.02;
-    g.userData.update?.({ time: this.t, flutter: 0.15 });
+    g.position.set(gs.p[0], gs.p[1], gs.p[2]); g.visible = gs.vis > 0.02;
+    { const pulse = 0.5 + 0.5 * Math.sin(this.t * 5); g.scale.setScalar(DOT_SIZE * (1 + 0.08 * pulse)); }
     // Spur, Bärte
     this.trk.uUpto.value = fr.upto + 0.0001;
     const d = Math.hypot(fr.eye[0] - gs.p[0], fr.eye[1] - gs.p[1], fr.eye[2] - gs.p[2]);
@@ -275,6 +295,7 @@ export class FlugFilm {
    */
   async exportVideo({ width = 1080, height = 1920, onProgress = () => {}, maxWait = 2500 } = {}) {
     this.pause();
+    await this.warming;
     const P = this.plan, r = this.w.renderer, cv = r.domElement;
     const keep = { pr: r.getPixelRatio(), w: this.host.clientWidth, h: this.host.clientHeight };
     const out = document.createElement('canvas'); out.width = width; out.height = height;
@@ -348,7 +369,7 @@ export class FlugFilm {
     drawOverlay(o, W, H, this.fr, this.info, this.plan);
     ctx.drawImage(ovc, 0, 0);
   }
-  destroy() { this.pause(); this.w.destroy(); this.stage.remove(); this.ov.remove(); this.host.classList.remove('ff-host'); }
+  destroy() { this._dead = true; this.pause(); this.w.destroy(); this.stage.remove(); this.ov.remove(); this.host.classList.remove('ff-host'); }
 }
 
 export { FILM };

@@ -337,6 +337,57 @@ export class Welt3 {
     c.near = Math.max(4, v.dist * 0.02); c.far = 120000; c.updateProjectionMatrix(); c.updateMatrixWorld();
     return eye;
   }
+  /**
+   * Vorlauf für eine bekannte Kamerafahrt (Flugfilm): alle Kacheln laden und als Netze bauen, die die Bilder cams
+   * ([{ eye, target }]) in voller Schärfe brauchen, damit beim Abspielen nichts unscharf nachlädt. Die Auswahl steigt
+   * je Durchgang eine Stufe tiefer, bis nichts mehr fehlt oder timeout (ms) abgelaufen ist. Danach bleiben die Kacheln
+   * im Speicher (cap wird angehoben). onProgress(k 0..1). Ergebnis: Anzahl Kacheln.
+   */
+  async warmPath(cams, { timeout = 25000, onProgress = () => {} } = {}) {
+    if (!this._inited) await this.ready;
+    const keep = this.freeCam, t0 = performance.now(), AW = this.AW, capKeep = this.cap;
+    this.cap = 1e9;                             // während des Vorlaufs nichts wegräumen
+    let pass = 0;
+    for (;;) {
+      let miss = 0;
+      for (const cm of cams) {
+        this.freeCam = cm;
+        const eye = this._camera(), c = this.cam;
+        const mvp = Float32Array.from(new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).elements);
+        const k = this.renderer.domElement.height / (2 * Math.tan(c.fov * D2R / 2));
+        AW.select(this.w, this.sc, { eye, mvp, k }, { tau: this.tau, ready: nd => { const r = this._ready(nd); if (!r) miss++; return r; } });
+      }
+      for (const [key, e] of this.tiles) { if (!e.bm || e.mesh) continue; const nd = this._node(key); if (nd) this._build(e, nd); else { e.bm.close?.(); this.tiles.delete(key); } }
+      for (const e of this.tiles.values()) e.used = this.frame;
+      const busy = this.w.loading || this.w.queue.size, waitBm = [...this.tiles.values()].some(e => !e.mesh);
+      pass++;
+      const open = miss + this.w.queue.size + this.w.loading, done = [...this.tiles.values()].filter(e => e.mesh).length;
+      onProgress(Math.max(0, Math.min(0.9, done / Math.max(1, done + open))));
+      if (!busy && !waitBm && !miss) break;
+      if (this._dead || performance.now() - t0 > timeout) break;
+      await new Promise(r => setTimeout(r, busy || waitBm ? 40 : 0));
+    }
+    // Häuser und Bäume für dieselben Bilder (je Aufruf baut _extras nur wenige, darum mehrere Durchgänge)
+    for (;;) {
+      let busy = false;
+      for (const cm of cams) {
+        this.freeCam = cm;
+        const eye = this._camera(), c = this.cam;
+        const mvp = Float32Array.from(new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).elements);
+        const k = this.renderer.domElement.height / (2 * Math.tan(c.fov * D2R / 2));
+        const list = AW.select(this.w, this.sc, { eye, mvp, k }, { tau: this.tau, ready: nd => this._ready(nd) });
+        this._extras(list, eye);
+        if (this.extrasBusy) busy = true;
+      }
+      if (!busy || this._dead || performance.now() - t0 > timeout) break;
+      await new Promise(r => setTimeout(r, 30));
+    }
+    this.keepExtras = true;                     // bis zum Ende der Fahrt nichts davon wegräumen
+    this.freeCam = keep;
+    this.cap = Math.max(capKeep, this.tiles.size + 80);
+    this.dirty = true;
+    return this.tiles.size;
+  }
   /** Ein Bild: Kacheln wählen, fertige hochladen, zeichnen. Gibt true zurück, wenn noch etwas lädt. */
   async render() {
     if (!this._inited || this._dead) return !this._dead;   // Grafik noch nicht bereit: später nochmals
@@ -448,7 +499,7 @@ export class Welt3 {
     }
     for (const [k, e] of X) {
       if (!want.has(k) && e.obj.parent) G.remove(e.obj);
-      if (this.frame - e.used > 120) { e.obj.traverse(o => { if (o.geometry && o.geometry !== this._treeGeo?.L && o.geometry !== this._treeGeo?.N) o.geometry.dispose(); }); X.delete(k); }
+      if (!this.keepExtras && this.frame - e.used > 120) { e.obj.traverse(o => { if (o.geometry && o.geometry !== this._treeGeo?.L && o.geometry !== this._treeGeo?.N) o.geometry.dispose(); }); X.delete(k); }
     }
     this.extrasBusy = built > 0 || w.xload > 0;
   }

@@ -1088,6 +1088,11 @@ button.v3d-m { pointer-events: auto; cursor: pointer; min-width: 44px; min-heigh
 .v3d-m.tag small { display: block; font: 500 11px/1.2 var(--f-body); opacity: .85; }
 .v3d-m.tag.th { border-left: 3px solid #ff8a1f; } .v3d-m.tag.fc { border-left: 3px solid #6cc3e2; font-size: 13px; }
 .v3d-m.glider { z-index: 3; filter: drop-shadow(0 2px 3px rgba(0,0,0,.55)); }
+.v3d-dot { position: relative; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--c, #ff5a36); border: 2.5px solid #fff; box-sizing: border-box; }
+.v3d-dot::after { content: ''; position: absolute; inset: -7px; border-radius: 50%; background: var(--c, #ff5a36); opacity: .28; animation: v3dDot 1.8s ease-out infinite; }
+.v3d-m.glider.sub .v3d-dot { width: 13px; height: 13px; border-width: 2px; }
+@keyframes v3dDot { 0% { transform: scale(.55); opacity: .45; } 100% { transform: scale(1.5); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .v3d-dot::after { animation: none; opacity: .22; } }
 .v3d-m.glider.sub { z-index: 2; }
 .v3d-gn { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); background: rgba(10,20,14,.82); padding: 2px 6px; border-radius: 6px; font: 600 11.5px/1.2 var(--f-body); }
 .v3d-pil { flex-wrap: wrap; gap: 4px 12px; font-size: 13px; max-width: 100%; }
