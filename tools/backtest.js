@@ -24,7 +24,7 @@ import { biseLevel } from '../lib/scoring.js';
 import { PRESSURE_LEVELS } from '../lib/openmeteo.js';
 import { stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS } from '../lib/learn.js';
 import { existsSync } from 'node:fs';
-import { omTimeToMs, zurichParts, haversineKm, isNum } from '../lib/util.js';
+import { omTimeToMs, zurichParts, haversineKm, isNum, repairGusts } from '../lib/util.js';
 
 import * as WN from '../lib/wn.js';
 import { personalLevel, learnPersonal } from '../lib/personal.js';
@@ -158,6 +158,9 @@ else {
   await fs.mkdir(OUT, { recursive: true });
   await fs.writeFile(cacheFile, JSON.stringify({ sfcSites, sfcAreas, plAreas }));
 }
+
+// Böen 0 bei Wind (Open-Meteo, seit 2.12.2026) ergänzen wie live; auch bei älteren Zwischenspeichern
+if (!process.argv.includes('--rohe-boeen')) for (const x of [...Object.values(sfcSites), ...Object.values(sfcAreas)]) repairGusts(x);
 
 const obs = {};
 // Zusätzlich zu den Kernstationen: Brienz und Plaffeien (Bise im Bödeli und im Vorland), Druck in Lugano, Kloten, Genf
