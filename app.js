@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '13.0.3';
+const APP_VER = '13.0.4';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -2974,6 +2974,7 @@ async function liveLoad() {
   if (!liveWanted()) { liveDraw(); return; }
   try { const r = await fetch('/api/live', { headers: { 'X-AFC-Client': clientId } }); const j = r.ok ? await r.json() : null; LIVE.data = j?.ok ? j : null; } catch { LIVE.data = null; }
   liveDraw(); liveText();
+  for (const sc of [SKY.sc, PV.sc]) if (sc) lv3Data(sc);          // Live-Piloten im Himmelsbild und im Blick vom Start
   LIVE.timer = setTimeout(liveLoad, 30000);
 }
 const liveNum = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1).replace('.', ',');
@@ -3014,7 +3015,7 @@ function liveDraw() {
   for (const q of d.spots) put('s' + q.lat + q.lon, [q.lat, q.lon], L.divIcon({ className: '', iconSize: [46, 46], iconAnchor: [23, 23], html: `<div class="lv-spot${q.min > 15 ? ' old' : ''}" style="--o:${Math.max(.3, 1 - q.min / 45).toFixed(2)}"><b>${liveNum(q.climb).replace('+', '')}</b></div>` }), 300,
     `Hier stieg es ${q.min <= 1 ? 'gerade' : 'vor ' + q.min + ' min'} mit ${liveNum(q.climb)} m/s bis ${q.top} m${q.n > 1 ? ` (${q.n} Piloten)` : ''}.`);
   for (const p of d.pilots) put('p' + p.k, [p.lat, p.lon], L.divIcon({ className: '', iconSize: [54, 30], iconAnchor: [15, 15], html: `<div class="lv lv-${liveCls(p.climb)}"><svg viewBox="0 0 24 24" style="transform:rotate(${Math.round(p.track ?? 0)}deg)" aria-hidden="true"><path d="M12 3l7 17-7-4-7 4z"/></svg>${p.climb != null ? `<b>${liveNum(p.climb)}</b>` : ''}</div>` }), 900,
-    `${p.kind === 'hg' ? 'Delta' : 'Gleitschirm'} auf ${p.alt} m${p.agl != null ? ` (${p.agl} m über Grund)` : ''}${p.climb != null ? `, ${p.climb >= 0.3 ? 'steigt' : p.climb <= -0.3 ? 'sinkt' : 'hält die Höhe'} ${liveNum(p.climb)} m/s` : ''}, gemeldet vor ${p.age} s.`);
+    liveTip(p));
   for (const [k, m] of LIVE.mk) if (!seen.has(k)) { LIVE.layer.removeLayer(m); LIVE.mk.delete(k); }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) liveLoad(); });
@@ -3126,7 +3127,8 @@ function renderSite(fresh = false) {
   const actionsHtml = `<div class="site-acts">
       <div class="act-tiles">
         ${miniOk() ? '' : tile('site3d', '3D', '<path d="M2 19l6.5-11 4 6.5 2.5-3.5L22 19z" fill="currentColor"/>', 'Startplatz in 3D ansehen')}
-        ${SPL.ids.has(s.id) && ffCan() ? tile('splat', 'Am Start', '<circle cx="12" cy="6" r="2.6" fill="currentColor"/><path d="M12 9.5v6M8 21l4-5.5 4 5.5M7.5 12.5h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>', 'Fotoecht am Startplatz stehen') : ''}
+        ${miniOk() ? tile('pview', 'Am Start', '<path d="M4 8.5h3l1.6-2.2h6.8L17 8.5h3v10H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.3" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/>', 'Blick vom Startplatz wie eine Webcam, jetzt oder zur gewählten Stunde') : ''}
+        ${SPL.ids.has(s.id) && ffCan() ? tile('splat', 'Fotoecht', '<circle cx="12" cy="6" r="2.6" fill="currentColor"/><path d="M12 9.5v6M8 21l4-5.5 4 5.5M7.5 12.5h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>', 'Fotoecht am Startplatz stehen') : ''}
         ${tile('brief', 'Briefing', '<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z" fill="currentColor"/>', 'Briefing als kurzer Film')}
         ${tile('showmap', 'Karte', '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/>', 'Auf der Karte zeigen')}
         ${tile('report', 'Flug melden', '<path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>', 'Flug an diesem Startplatz melden')}
@@ -5217,6 +5219,11 @@ document.addEventListener('click', async e => {
     case 'cam3d': wcOpen(id); break;
     case 'wcclose': closeDlg($('#wcDlg')); break;
     case 'splat': splOpen(id); break;
+    case 'pview': pvOpen(id); break;
+    case 'pvclose': closeDlg($('#pvDlg')); break;
+    case 'pvnow': PV.h = null; pvApply(); break;
+    case 'pvtop': pvEnd(); closeDlg($('#pvDlg')); open3dSite(id); break;
+    case 'lv3': { const p = LIVE.data?.pilots?.find(x => 'lv:' + x.k === id); if (p) toast(liveTip(p)); break; }
     case 'splclose': closeDlg($('#splDlg')); break;
     case 'v3dclose': tiltClose(); break;
     case 'v3dzoom': V3.scene?.zoom(Number(b.dataset.v)); break;
@@ -5430,6 +5437,7 @@ document.addEventListener('input', e => {
     if (V3.playing) { V3.t = v; v3dPlay(false); } else v3dScrub(v);
   }
   if (e.target.id === 'duelScrub') { duelPlay(false); duelShow(Number(e.target.value)); }
+  if (e.target.id === 'pvHour') pvScrub(Number(e.target.value));
   if (e.target.id === 'v3dScrub' && V3.fl) { const F = V3.fl; F.drag = true; F.now = F.tA + Number(e.target.value) / 1000 * (F.tB - F.tA); v3dFlightPose(); V3.scene?.invalidate(); }
   if (e.target.id === 'windHour') {
     const v = Number(e.target.value);
@@ -5457,6 +5465,7 @@ document.addEventListener('wheel', e => {
 $('#v3dDlg')?.addEventListener('close', () => { v3dEnd(); mapTilt(false); miniWake(); });
 $('#wcDlg')?.addEventListener('close', () => { wcEnd(); $('#wcDlg').innerHTML = ''; });
 $('#splDlg')?.addEventListener('close', () => { splEnd(); $('#splDlg').innerHTML = ''; });
+$('#pvDlg')?.addEventListener('close', () => { pvEnd(); $('#pvDlg').innerHTML = ''; miniWake(); });
 $('#ffDlg')?.addEventListener('close', () => { const then = FFM.then; FFM.then = null; ffEnd(); $('#ffDlg').innerHTML = ''; then?.(); });
 $('#ffDlg')?.addEventListener('change', e => { if (e.target.id === 'ffAuto') { store.set('ffAuto', e.target.checked); toast(e.target.checked ? 'Flugfilm kommt nach jedem IGC-Import' : 'Flugfilm nur noch auf Wunsch (im Flug: «Flugfilm»)'); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { miniWake(); SKY.act = Date.now(); } skyWake(); });
@@ -6210,7 +6219,7 @@ function miniEnd() {
 function miniWake() {
   const sc = MINI.sc;
   if (!sc) return;
-  const quiet = !MINI.seen || document.hidden || $('#v3dDlg')?.open || noMotion();
+  const quiet = !MINI.seen || document.hidden || $('#v3dDlg')?.open || $('#pvDlg')?.open || noMotion();
   if (quiet) { if (sc.orbit) { sc.orbit = 0; MINI.sleep = true; } return; }
   if (MINI.sleep) { MINI.sleep = false; sc.orbit = MINI_SPIN; sc.invalidate(); }
 }
@@ -6278,12 +6287,15 @@ function skySite(h) {
   const most = [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
   return ok(store.get('skySite')) || [...S.fav].map(ok).find(Boolean) || ok(most) || ok(h?.site) || null;
 }
-/** Wann: heute genau jetzt, sonst die beste Stunde des gewählten Tags. */
+/** Zeigt das Himmelsbild den Himmel von jetzt? Heute ja; und auch, wenn der Entscheid von selbst auf morgen gesprungen ist
+    (abends ist heute vorbei): dann sieht man Abendrot, Sterne und Mond. Wer einen Tag selbst wählt, sieht dessen beste Stunde. */
+const skyLive = () => isToday() || (!S.dayPicked && !!S.plan?.dates?.includes(todayKey()));
+/** Wann: jetzt (di: Index von heute), sonst die beste Stunde des gewählten Tags. */
 function skyWhen(s) {
-  const date = S.plan?.dates?.[S.day];
-  if (isToday()) return { live: true, iso: 'now', h: nowHourToday(), t: Date.now(), date };
-  const h = s.days?.[S.day]?.best?.peak ?? 13, iso = filmIso(date, h);
-  return { live: false, iso, h, t: Date.parse(iso), date };
+  const ds = S.plan?.dates || [];
+  if (skyLive()) { const di = ds.indexOf(todayKey()); return { live: true, iso: 'now', h: zHour(Date.now()), t: Date.now(), date: ds[di], di }; }
+  const date = ds[S.day], h = s.days?.[S.day]?.best?.peak ?? 13, iso = filmIso(date, h);
+  return { live: false, iso, h, t: Date.parse(iso), date, di: S.day };
 }
 /** Nächste Messstation (Wind jetzt), wenn sie nah und frisch genug ist; Höhenunterschied zählt mit. */
 function skyStation(s) {
@@ -6297,12 +6309,13 @@ function skyStation(s) {
 }
 /** Die Zahlen über dem Bild: Score der Stunde, Wind (gemessen oder Prognose am Start), Wolkenbasis. */
 function skyHudHtml(s, w) {
-  const day = s.days?.[S.day], i = num(w.h) ? w.h - S.plan.h0 : -1, sc = day?.scores?.[i], score = num(sc) ? sc : null;
+  const di = w.di ?? S.day, day = s.days?.[di], i = num(w.h) ? w.h - S.plan.h0 : -1, sc = day?.scores?.[i];
+  const score = num(sc) && !(w.live && AFC3D.sunAt(Date.now(), s.lat, s.lon).elev < -3) ? sc : null;   // nach der Dämmerung keine Flugzahl
   const st = w.live ? skyStation(s) : null, d = SKY.id === s.id && SKY.d && SKY.key.endsWith(w.iso) ? SKY.d : null;
   let wind = '';
   if (st) wind = `<span class="sky-n" title="Gemessen ${esc(st.name)}, vor ${st.age ?? 0} min"><i class="sky-ar" style="--d:${(st.dir ?? 0) + 180}deg" aria-hidden="true"></i><b>${Math.round(st.wind)}</b> km/h ${dirLabel(st.dir)}${num(st.gust) && st.gust >= st.wind + 4 ? `<small>Böen ${Math.round(st.gust)}</small>` : ''}</span>`;
   else if (d) { const v = windAtAlt(d, s.lat, s.lon, s.alt); if (v) { const kmh = Math.hypot(v[0], v[1]), from = (Math.atan2(-v[0], -v[1]) / D2R + 360) % 360; wind = `<span class="sky-n" title="Wind am Start laut Prognose"><i class="sky-ar" style="--d:${from + 180}deg" aria-hidden="true"></i><b>${Math.round(kmh)}</b> km/h ${dirLabel(from)}</span>`; } }
-  const cb = (S.plan.region?.days?.[S.day]?.hours || []).find(x => x.h === w.h)?.cb;
+  const cb = (S.plan.region?.days?.[di]?.hours || []).find(x => x.h === w.h)?.cb;
   const base = num(cb) && (!day?.sky || day.sky.cloud > 5) ? `<span class="sky-n">Basis <b>${Math.round(cb / 50) * 50}</b> m</span>` : '';
   const when = w.live ? '<i class="sky-live-dot" aria-hidden="true"></i>jetzt' : `${esc(dayName(S.day))} ${w.h} Uhr`;
   return `<button type="button" class="sky-where" data-act="skypick" aria-label="Startplatz fürs Himmelsbild wählen (jetzt ${esc(nm(s))})"><b>${esc(nm(s))}</b><span>${when}</span><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -6391,9 +6404,47 @@ function skyEye(sc, s) {
     const b = (face + dy) * D2R, gh = sc.ground(lat + Math.cos(b) * d / 111320, lon + Math.sin(b) * d / kLo);
     if (num(gh)) top = Math.max(top, Math.atan2(gh - alt, d) / D2R);
   }
-  const pitch = Math.min(6, Math.max(-14, top - Math.atan(0.28 * Math.tan(fov / 2 * D2R)) / D2R));
-  return { lat, lon, alt, yaw: face, pitch, fov, fog: 26000 };
+  // Tag: die Berge füllen das Bild bis gut zur Hälfte. Nacht: der Blick hebt sich, gut die Hälfte Himmel (da sind die Sterne)
+  // pMax: so weit darf sich der Blick nachts für den Mond heben, dass die Bergkette noch über den Zahlen steht (bei 70 % der Höhe)
+  const tf = Math.tan(fov / 2 * D2R), pDay = Math.min(6, Math.max(-14, top - Math.atan(0.28 * tf) / D2R)), pNight = Math.min(22, Math.max(-6, top + Math.atan(0.12 * tf) / D2R));
+  const E = { lat, lon, alt, yaw: face, face, pitch: pDay, pDay, pNight, pMax: Math.min(26, Math.max(pNight, top + Math.atan(0.4 * tf) / D2R)), fov, fog: 26000 };
+  const A = skyNightAim(sc, E); E.yaw = A.yaw; E.pitch = A.pitch;
+  return E;
 }
+/** Nachts sucht das Himmelsbild den Mond: es dreht sich höchstens 70° zur Seite und hebt sich höchstens bis pMax (die
+    Bergkette bleibt über den Zahlen). Der Mond kommt ins obere Bild, nie hinter die Schlagzeile, gern etwas rechts der
+    Mitte; geht das nicht, bleibt der Blick in Startrichtung. Zurück kommen Richtung und Neigung, in der Dämmerung gleitend
+    zwischen Tag- und Nachtblick. */
+function skyNightAim(sc, E) {
+  const n = lookNight(sc), base = { yaw: E.face, pitch: E.pDay + (E.pNight - E.pDay) * n }, m = sc.moon?.();
+  if (!m || n <= 0 || m.alt < 0.5) return base;
+  const tv = Math.tan(E.fov / 2 * D2R), th = tv * (sc.w || 1) / Math.max(1, sc.h || 1), d = ((m.az - E.face + 540) % 360) - 180;
+  const rects = skyTextRects(), rm = 0.045, ca = Math.cos(m.alt * D2R), sa = Math.sin(m.alt * D2R), pMax = Math.max(E.pNight, E.pMax ?? E.pNight);
+  let best = null;
+  for (let p = E.pNight; p <= pMax + 0.01; p += 0.5) {
+    const cp = Math.cos(p * D2R), sp = Math.sin(p * D2R);
+    for (let t = -70; t <= 70; t += 1) {
+      // Lage des Monds im Bild (0 links/oben, 1 rechts/unten) bei Drehung t und Neigung p, wie die Kamera der Szene rechnet
+      const f = (d - t) * D2R, z = Math.cos(f) * ca * cp + sa * sp;
+      if (z < 0.2) continue;
+      const x = 0.5 + Math.sin(f) * ca / z / th / 2, y = 0.5 - (sa * cp - Math.cos(f) * ca * sp) / z / tv / 2;
+      if (x < 0.12 || x > 0.85 || y < 0.08 || y > 0.6) continue;
+      if (rects.some(q => x > q.x0 - rm && x < q.x1 + rm && y > q.y0 - rm && y < q.y1 + rm)) continue;
+      const k = Math.abs(t) + 1.5 * (p - E.pNight) + 10 * Math.abs(x - 0.62) + 4 * Math.max(0, y - 0.4);   // wenig drehen und heben
+      if (!best || k < best.k) best = { k, t, p };
+    }
+  }
+  return best ? { yaw: E.face + best.t * n, pitch: E.pDay + (best.p - E.pDay) * n } : base;
+}
+/** Zeilen der Schlagzeile über dem Himmelsbild als Anteile der Bildfläche (x0, x1, y0, y1; 0 links und oben). */
+function skyTextRects() {
+  const st = SKY.host?.getBoundingClientRect(), h2 = SKY.host?.closest('.hl-hero')?.querySelector('h2');
+  if (!st?.width || !st.height || !h2) return [];
+  const r = document.createRange(); r.selectNodeContents(h2);
+  return [...r.getClientRects()].filter(q => q.width > 2).map(q => ({ x0: (q.left - st.left) / st.width, x1: (q.right - st.left) / st.width, y0: (q.top - st.top) / st.height, y1: (q.bottom - st.top) / st.height }));
+}
+/** Wie sehr es Nacht ist: 0 bis 3° Sonne unter dem Horizont, 1 ab 9° darunter. */
+function lookNight(sc) { const e = sc?.sun?.elev ?? 30; return Math.min(1, Math.max(0, (-e - 3) / 6)); }
 async function skyMount(h) {
   const slot = $('#skySlot');
   if (!slot) { if (!skyOk() || RUHIG()) skyEnd(); else skyWake(); return; }   // Pilotenansicht: die Karte ist die Startseite
@@ -6406,7 +6457,7 @@ async function skyMount(h) {
   }
   skyEnd();
   const tok = SKY.tok;
-  SKY.id = s.id; SKY.act = Date.now();
+  SKY.id = s.id; SKY.act = Date.now(); SKY.gl = null; SKY.glT = null;
   const host = SKY.host = document.createElement('div');
   host.className = 'sky-stage'; slot.prepend(host);
   try {
@@ -6423,11 +6474,19 @@ async function skyMount(h) {
     const fa = skyFace(s) * D2R, ahead = 2500;
     sc.setArea({ lat: s.lat + Math.cos(fa) * ahead / 111320, lon: s.lon + Math.sin(fa) * ahead / (111320 * Math.cos(s.lat * D2R)), radius: SKY_R, n: 121 });
     sc.setSnow(SNOW.data, new Date(skyWhen(s).t).getMonth());
-    sc.canvas.setAttribute('aria-label', `Himmel über ${s.name} als 3D-Bild: Licht, Wolken und Wind ${isToday() ? 'jetzt' : 'zur besten Stunde'}. Seitlich ziehen schaut dich um, antippen öffnet die grosse 3D-Ansicht.`);
+    sc.canvas.setAttribute('aria-label', `Himmel über ${s.name} als 3D-Bild: Licht, Wolken und Wind ${skyLive() ? 'jetzt' : 'zur besten Stunde'}. Seitlich ziehen schaut dich um, antippen zeigt den Blick vom Start.`);
     SKY.eye = skyEye(sc, s); sc.setPov(SKY.eye);
-    sc.onTap = () => open3dSite(s.id);
+    sc.onTap = () => pvOpen(s.id);                         // antippen: am Start stehen und hinausschauen
     // ganz sachtes Atmen des Blicks (ein paar Grad hin und her), damit das Bild lebt, ohne zu unterhalten
-    sc.onFrame = ts => { skyPerf(sc, ts); const E = SKY.eye; if (!E || sc.still || !sc.pov || sc.pov.held) return false; sc.pov.yaw = E.yaw + Math.sin(ts / 21000) * 3.2; sc.pov.pitch = E.pitch + Math.sin(ts / 33000) * 0.8; return true; };
+    sc.onFrame = ts => {
+      skyPerf(sc, ts);
+      const lv = lv3Frame(sc, ts, liveOn() && skyLive()), E = SKY.eye;   // Live-Piloten fliegen mit
+      if (!E || sc.still || !sc.pov || sc.pov.held) return lv;
+      const k = Math.min(1, Math.max(0, ts - (SKY.glT ?? ts)) / 2500); SKY.glT = ts;   // neue Richtung (Mond, Nacht): weich hingleiten, nicht springen
+      SKY.gl = SKY.gl ? { y: SKY.gl.y + (((E.yaw - SKY.gl.y + 540) % 360) - 180) * k, p: SKY.gl.p + (E.pitch - SKY.gl.p) * k } : { y: E.yaw, p: E.pitch };
+      sc.pov.yaw = SKY.gl.y + Math.sin(ts / 21000) * 3.2; sc.pov.pitch = SKY.gl.p + Math.sin(ts / 33000) * 0.8; return true;
+    };
+    lv3Data(sc);
     const show = () => {
       if (SKY.sc !== sc || SKY.ready) return;
       SKY.eye = skyEye(sc, s); sc.setPov({ ...SKY.eye, yaw: sc.pov?.yaw ?? SKY.eye.yaw });   // jetzt mit den genauen Höhen der echten Welt
@@ -6458,6 +6517,11 @@ async function skyApply() {
   const w = skyWhen(s), tok = SKY.tok;
   SKY.sunT = Date.now();
   sc.setSun(AFC3D.sunAt(w.live ? Date.now() : w.t, s.lat, s.lon));
+  const E = SKY.eye;
+  if (E?.pNight != null) {                                  // in der Dämmerung hebt sich der Blick langsam zum Sternenhimmel (und dreht sich zum Mond)
+    const A = skyNightAim(sc, E), p = A.pitch, y = A.yaw;
+    if (Math.abs(p - E.pitch) > 0.05 || Math.abs(y - E.yaw) > 0.05) { E.pitch = p; E.yaw = y; if (sc.pov && !sc.pov.held && sc.still) sc.setPov({ ...E }); }
+  }
   const key = s.id + '|' + (w.live ? nowKey() : '') + '|' + w.iso;
   if (key === SKY.key && Date.now() - SKY.at < 10 * 60000) return;
   SKY.applying = true;
@@ -6465,15 +6529,12 @@ async function skyApply() {
     let d = null; try { d = await thermalData(w.iso); } catch { d = null; }
     if (tok !== SKY.tok || SKY.sc !== sc) return;
     SKY.d = d; SKY.key = key; SKY.at = Date.now();
-    // Wolken: jetzt aus dem Satelliten (Höhe aus ICON-CH1), sonst die Prognose
-    let c = null;
-    if (w.live) { try { const st = await satClouds(false), c3 = await ichClouds(st.info?.vis || 'now'); c = cloudsSat(st, c3, d, s.lat, s.lon); } catch { c = null; } }
-    if (!c) { const c3 = await ichClouds(w.iso); c = c3 ? cloudsIch(c3, d, s.lat, s.lon) : cloudsFor(d, s.lat, s.lon, null); }
+    const c = await lookClouds(w, d, s);                    // jetzt aus dem Satelliten, sonst die Prognose
     if (tok !== SKY.tok || SKY.sc !== sc) return;
     sc.setClouds(c, noMotion() || !SKY.ready ? 1 : 1500);
     SKY.fog = c?.fog ?? 0;
-    // Wind: feine Fäden am Gelände, wie in der 3D-Ansicht, nur weniger und ruhiger
-    if (d && window.AFCMotion) {
+    // Wind: feine Fäden am Gelände, wie in der 3D-Ansicht, nur weniger und ruhiger (nachts nicht: im Dunkeln sähen sie aus wie Lichter)
+    if (d && window.AFCMotion && sc.sun.elev > -5) {
       if (SKY.wsim && sc.streaks.get('wind')?.sim === SKY.wsim) SKY.wsim.setField(windSampler(d));
       else { SKY.wsim = AFCMotion.wind(sc, windSampler(d), { n: innerWidth < 700 ? 3500 : 5000, calm: calmOn() || SKY.lvl >= 1, glow: false, R: 4500, plain: true }); sc.setStreaks('wind', SKY.wsim); }
       SKY.wsim.under = SKY.fog || 0;
@@ -6514,6 +6575,409 @@ function skySet(id) {
   if (id) store.set('skySite', id); else store.del('skySite');
   closeDlg($('#msgDlg'));
   if (S.tab === 'decide') renderDecide();
+}
+
+/** Wolken für einen Moment: jetzt aus dem Satelliten (Höhe und Dicke aus ICON-CH1), sonst die Prognose. */
+async function lookClouds(w, d, s) {
+  let c = null;
+  if (w.live) { try { const st = await satClouds(false), c3 = await ichClouds(st.info?.vis || 'now'); c = cloudsSat(st, c3, d, s.lat, s.lon); } catch { c = null; } }
+  if (!c) { const c3 = await ichClouds(w.iso).catch(() => null); c = c3 ? cloudsIch(c3, d, s.lat, s.lon) : cloudsFor(d, s.lat, s.lon, null); }
+  return c;
+}
+
+/* ---- Blick vom Start (Dezember 2026, Lars: «man klickt auf den Startplatz und sieht, wie es aussieht, wenn man gleich starten
+   will, wie eine Webcam aus der Sicht des Piloten»). Bildschirmfüllend, wie eine Webcam auf einem Mast knapp hinter dem Start:
+   Blick in Startrichtung, echte 3D-Welt ohne Überhöhung. Licht, Wolken und Wind von jetzt (oder der gewählten Stunde), ein
+   Windsack am Start und in Worten, ob der Wind von vorne, seitlich oder von hinten kommt. Umschauen mit dem Finger, zoomen mit
+   zwei Fingern, die Zeit mit dem Regler. Reine Anzeige: entscheiden tut die Pilotin oder der Pilot vor Ort. */
+const PV = { sc: null, id: null, tok: 0, h: null, d: null, act: 0, sockAt: null, key: '', applying: false, again: false, eye: null, ready: false, clock: 0, wind: null, sockT: 0, arT: 0, fovT: 0, ar: null, t: 0 };
+// Kamera wie eine Webcam auf einem Mast am Start: 6 m hinter dem Startpunkt, 12 m über Boden; so liegt der Starthang im Bild,
+// ohne das Bild zu füllen. Nicht weiter hinten: dort stehen oft Bergstation, Beizli oder Hotel, und die Kamera stünde im Dach.
+const PV_EYE = { back: 6, up: 12, hfov: 64 }, PV_IDLE = 120000;
+/** Blickwinkel wie eine Webcam: rund 64° in der Breite. Hochkant (Handy) wird es enger (gut 40°, umschauen mit dem Finger),
+    quer breiter (bis gut 80°). Zurück kommt der Winkel in der Höhe, den die Szene braucht. */
+function pvFov(sc) {
+  const c = sc?.canvas, r = c && c.clientHeight ? c.clientWidth / c.clientHeight : 0.6;
+  return Math.min(80, Math.max(48, 2 * Math.atan(Math.tan(PV_EYE.hfov / 2 * D2R) / r) / D2R));
+}
+/** Welche Zeit: heute ohne Regler jetzt (live), sonst die Stunde vom Regler, aus dem Startplatz-Fenster oder die beste. */
+function pvWhen(s) {
+  const date = S.plan?.dates?.[S.day];
+  if (PV.h == null && isToday()) return { live: true, iso: 'now', h: nowHourToday(), x: null, t: Date.now(), date };
+  const x = PV.h ?? (S.site === s.id && num(S.hour) ? S.hour : s.days?.[S.day]?.best?.peak ?? 13), h = Math.min(20, Math.max(6, Math.round(x)));
+  return { live: false, iso: filmIso(date, h), h, x, t: Date.parse(filmIso(date, Math.floor(x))) + (x % 1) * 3600e3, date };
+}
+/** Stundenwerte des Startplatzes (Details, falls geladen). */
+function pvHour(s, h) {
+  const det = S.detailData?.site?.id === s.id ? S.detailData : S.detail.get(`${S.level}:${s.id}`)?.data;
+  return det?.days?.[S.day]?.hours?.find(x => x.h === h) || null;
+}
+/** Wo unten die Zahlen beginnen, als Anteil der Bildhöhe (mit Luft). Solange die Quelle des Winds noch fehlt, etwas
+    mehr Luft: dann kommt noch eine Zeile dazu. */
+function pvFloor(sc) {
+  const c = sc?.canvas, u = $('#pvDlg .pv-ui');
+  if (!c || !u || !c.clientHeight) return 0.74;
+  const r = c.getBoundingClientRect(), top = u.getBoundingClientRect().top - r.top - (u.querySelector('.pv-src') ? 12 : 34);
+  return Math.min(0.86, Math.max(0.58, top / r.height));
+}
+/** Kamera wie eine Webcam hinter dem Start; geneigt so, dass die Bergkette auf gut einem Drittel der Bildhöhe steht.
+    Dazu der Platz für den Windsack: links im Bild, so nah wie möglich und ganz über den Zahlen. Auf steilen Starts neigt
+    sich die Kamera dafür etwas mehr nach unten (höchstens 9°), sonst stünde der Windsack hinter den Zahlen. */
+function pvEye(sc, s) {
+  const face = skyFace(s), a = face * D2R, kLo = 111320 * Math.cos(s.lat * D2R), fov = pvFov(sc);
+  const lat = s.lat - Math.cos(a) * PV_EYE.back / 111320, lon = s.lon - Math.sin(a) * PV_EYE.back / kLo;
+  const g0 = sc.ground(lat, lon), g1 = sc.ground(s.lat, s.lon), gm = Math.max(num(g0) ? g0 : -1e9, num(g1) ? g1 : -1e9, -1e8) + PV_EYE.up;
+  const alt = gm > -1e7 ? gm : s.alt + PV_EYE.up;
+  let top = -40;
+  for (let d = 250; d <= 32000; d *= 1.15) for (const dy of [-18, 0, 18]) {
+    const b = (face + dy) * D2R, gh = sc.ground(lat + Math.cos(b) * d / 111320, lon + Math.sin(b) * d / kLo);
+    if (num(gh)) top = Math.max(top, Math.atan2(gh - alt, d) / D2R);
+  }
+  const tv = Math.tan(fov / 2 * D2R), p0 = Math.min(4, Math.max(-24, top - Math.atan(0.3 * tv) / D2R));
+  const c = sc.canvas, r = c?.clientHeight ? c.clientWidth / c.clientHeight : 0.6, hf = 2 * Math.atan(tv * r) / D2R, side = hf * 0.28;
+  const sa = (face - side) * D2R, th = Math.atan((pvFloor(sc) - 0.5) * 2 * tv) / D2R;
+  let sock = null;
+  for (let d = 14; d <= 46; d += 4) {
+    const la = lat + Math.cos(sa) * d / 111320, lo = lon + Math.sin(sa) * d / kLo, g = sc.ground(la, lo);
+    if (!num(g)) continue;
+    // Fuss des Windsacks genau auf der Kante über den Zahlen: so weit darf die Kamera höchstens nach oben schauen
+    const need = th - Math.atan2(alt - g, d * Math.cos(side * D2R)) / D2R, extra = Math.max(0, p0 - need);
+    const k = Math.min(extra, 9) + Math.max(0, extra - 9) * 4 + d * 0.12;   // lieber nah und gross, aber nicht um jeden Preis geneigt
+    if (!sock || k < sock.k) sock = { la, lo, g, k, extra };
+  }
+  const pitch = sock ? Math.max(-28, p0 - Math.min(9, sock.extra)) : p0;
+  return { lat, lon, alt, yaw: face, pitch, fov, fog: 26000, sock };
+}
+/** Station für den Wind am Start: frisch, nah und auf ähnlicher Höhe (eine Talstation misst den Talwind, nicht den am Start). */
+function pvStation(s) {
+  let best = null, bk = 1e9;
+  for (const st of S.plan?.stations || []) {
+    if (!num(st.wind) || !num(st.lat) || (st.age ?? 0) > 70 || Math.abs((st.alt ?? s.alt) - s.alt) > 600) continue;
+    const km = haversineKm(s.lat, s.lon, st.lat, st.lon), k = km + Math.abs((st.alt ?? s.alt) - s.alt) / 180;
+    if (km < 12 && k < bk) { bk = k; best = st; }
+  }
+  return best;
+}
+/** Wind am Start: jetzt gemessen (passende frische Station), sonst Prognose der Stunde, sonst Modell. */
+function pvWind(s, w) {
+  const hr = pvHour(s, w.h), st = w.live ? pvStation(s) : null;
+  if (st) return { kmh: st.wind, gust: num(st.gust) ? st.gust : st.wind, from: st.dir ?? 0, src: `gemessen ${st.name}, vor ${st.age ?? 0} min`, hr: null };
+  if (hr && num(hr.speed) && num(hr.dir)) return { kmh: hr.speed, gust: num(hr.gust) ? hr.gust : hr.speed, from: hr.dir, src: 'Prognose am Start', hr };
+  const v = PV.d ? windAtAlt(PV.d, s.lat, s.lon, s.alt) : null;
+  if (v) { const kmh = Math.hypot(v[0], v[1]); return { kmh, gust: kmh, from: (Math.atan2(-v[0], -v[1]) / D2R + 360) % 360, src: 'Modell am Start', hr: null }; }
+  return null;
+}
+/** Wie der Wind zum Start steht (gleiche Regel wie im Unterricht): von vorne, Seitenwind links/rechts, Rückenwind, fast still. */
+function pvRel(s, W) {
+  const face = skyFace(s), as = (s.aspects || []).filter(num), rel = ((W.from - face + 540) % 360) - 180;
+  const wd = W.hr && num(W.hr.wd) ? W.hr.wd : Math.min(...(as.length ? as : [face]).map(a => Math.abs(((W.from - a + 540) % 360) - 180)));
+  const tail = (W.hr && (W.hr.tail || 0) > 3) || wd > 100, side = !tail && wd > 45, calm = W.kmh < 4;
+  return { rel, calm, tail, side, t: calm ? 'Fast windstill' : tail ? 'Rückenwind' : side ? `Seitenwind von ${rel > 0 ? 'rechts' : 'links'}` : 'Wind von vorne', tone: calm || (!tail && !side) ? 'ok' : tail ? 'bad' : 'warn' };
+}
+function pvHudHtml(s, w) {
+  const W = PV.wind = pvWind(s, w), hr = pvHour(s, w.h), i = num(w.h) ? w.h - S.plan.h0 : -1;
+  const score = num(hr?.score) ? hr.score : s.days?.[S.day]?.scores?.[i] ?? null;
+  const R = W ? pvRel(s, W) : null;
+  const wind = W ? `<div class="pv-w ${R.tone}"><i class="pv-ar" id="pvAr" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 20.5V4.5M5.8 10.4 12 4.2l6.2 6.2" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></i><b>${R.t}</b><span>${Math.round(W.kmh)} km/h aus ${dirLabel(W.from)}${W.gust >= W.kmh + 4 ? `, Böen ${Math.round(W.gust)}` : ''}</span></div>` : '<div class="pv-w"><b>Wind wird geladen …</b></div>';
+  const base = num(hr?.cloudBase) ? `<span class="sky-n">Basis <b>${Math.round(hr.cloudBase / 50) * 50}</b> m${num(hr.cloudMargin) ? ` <small>${hr.cloudMargin >= 0 ? '+' : ''}${hr.cloudMargin} über Start</small>` : ''}</span>` : '';
+  const th = num(hr?.thermalTop) && hr.thermalTop > s.alt + 100 ? `<span class="sky-n">Thermik bis <b>${Math.round(hr.thermalTop / 50) * 50}</b> m</span>` : '';
+  return `${wind}<div class="pv-nums">${score != null ? `<span class="sky-sc s-${cls(score)}">${score}</span>` : ''}${base}${th}</div>${W ? `<p class="pv-src">${esc(W.src)}${R.tail ? '. Mit Rückenwind wird nicht gestartet.' : ''}</p>` : ''}`;
+}
+function pvStamp(s, w) {
+  const el = $('#pvStamp');
+  if (!el) return;
+  const d = new Date(w.live ? Date.now() : w.t), day = d.toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Zurich' }), tm = d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' });
+  el.innerHTML = `<b>${w.live ? '<i class="pv-dot" aria-hidden="true"></i>LIVE' : 'PROGNOSE'}</b><span>${esc(nmFull(s))} · ${s.alt} m</span><span>${esc(day)} · ${tm}</span>`;
+}
+function pvHud() {
+  const s = siteById(PV.id), el = $('#pvHud');
+  if (!s || !el) return;
+  const w = pvWhen(s);
+  el.innerHTML = pvHudHtml(s, w); pvStamp(s, w); PV.ar = null; pvArrow();
+  const now = $('#pvNow'), sl = $('#pvHour'), t = $('#pvHourT'), x = w.live ? nowHourToday() + new Date().getMinutes() / 60 : w.x;
+  if (now) { now.hidden = !isToday(); now.setAttribute('aria-pressed', String(w.live)); }
+  if (sl && document.activeElement !== sl) sl.value = Math.min(20, Math.max(6, x));
+  if (t) t.textContent = w.live ? new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' }) : filmClock(x);
+}
+/** Pfeil im Wind-Kärtchen: zeigt, wohin der Wind weht, so wie man gerade schaut (von vorne = auf einen zu). */
+function pvArrow() {
+  const sc = PV.sc, el = $('#pvAr');
+  if (!sc || !el || !PV.wind) return;
+  const d = Math.round(((PV.wind.from + 180 - sc.heading) % 360 + 360) % 360);
+  if (PV.ar == null) PV.ar = d;
+  const n = PV.ar + ((d - PV.ar % 360 + 540) % 360 - 180);  // stetig weiterdrehen, nie den langen Weg rundum
+  if (n !== PV.ar || !el.style.getPropertyValue('--d')) { PV.ar = n; el.style.setProperty('--d', n + 'deg'); }
+}
+/** Windsack am Start (Dreiecke): Stange 5 m, Sack 3 m rot-weiss. Zeigt, wohin der Wind weht, hängt bei Flaute, flattert bei Böen. */
+function pvSockTris(sc, base, W, t) {
+  const out = [], ex = sc.ex, e = sc.sun?.elev ?? 30, day = Math.min(1, Math.max(0.07, (e + 6) / 16)), sunK = e > 0 ? 0.62 * Math.min(1, e / 8) : 0;
+  const sd = sc._skyU?.d || [0, 1, 0], push = (p, c, k) => out.push(p[0], p[1], p[2], c[0] * k, c[1] * k, c[2] * k, 1);
+  const ml = (sc._ml || 0) * 0.45, ld = sc._lightD || sd;   // nachts: Mondlicht
+  const lit = n => 0.3 * day + 0.08 + sunK * Math.max(0, n[0] * sd[0] + n[1] * sd[1] + n[2] * sd[2]) + ml * Math.max(0, n[0] * ld[0] + n[1] * ld[1] + n[2] * ld[2]);
+  const [bx, by, bz] = base, H = 5 * ex, grey = [0.62, 0.64, 0.66];
+  for (const [dx, dz] of [[0.07, 0], [0, 0.07]]) {   // Stange: zwei gekreuzte schmale Flächen
+    const a = [bx - dx, by, bz - dz], b = [bx + dx, by, bz + dz], c = [bx + dx, by + H, bz + dz], d = [bx - dx, by + H, bz - dz], k = lit([dz ? 1 : 0, 0, dx ? 1 : 0]) + 0.1;
+    push(a, grey, k); push(b, grey, k); push(c, grey, k); push(a, grey, k); push(c, grey, k); push(d, grey, k);
+  }
+  const kmh = W ? W.kmh : 0, gust = W ? W.gust : 0, from = W ? W.from : 0, fill = Math.min(1, Math.max(0, (kmh - 2) / 16));
+  const fl = noMotion() ? 0 : Math.sin(t * (2.1 + fill * 3.4)) * (1.5 + Math.min(10, gust - kmh) * 0.6) * D2R;
+  const az = (from + 180) * D2R + fl, dr = (1 - fill) * 70 * D2R + (noMotion() ? 0 : Math.sin(t * 1.3) * (1 - fill) * 3 * D2R);
+  const dir = [Math.sin(az) * Math.cos(dr), -Math.sin(dr), -Math.cos(az) * Math.cos(dr)];
+  let u = [-dir[2], 0, dir[0]]; const ul = Math.hypot(u[0], u[2]) || 1; u = [u[0] / ul, 0, u[2] / ul];
+  const v = [u[1] * dir[2] - u[2] * dir[1], u[2] * dir[0] - u[0] * dir[2], u[0] * dir[1] - u[1] * dir[0]];
+  const top = [bx, by + H - 0.25 * ex, bz], L = 3, N = 10, rings = [];
+  for (let i = 0; i <= 5; i++) {
+    const f = i / 5, r = 0.38 - 0.24 * f, sag = (1 - fill) * f * f * 0.5, c = [top[0] + dir[0] * L * f, top[1] + (dir[1] * L * f - sag) * ex, top[2] + dir[2] * L * f], ring = [];
+    for (let j = 0; j <= N; j++) { const q = j / N * 6.2832, n = [u[0] * Math.cos(q) + v[0] * Math.sin(q), u[1] * Math.cos(q) + v[1] * Math.sin(q), u[2] * Math.cos(q) + v[2] * Math.sin(q)]; ring.push({ p: [c[0] + n[0] * r, c[1] + n[1] * r * ex, c[2] + n[2] * r], n }); }
+    rings.push(ring);
+  }
+  for (let i = 0; i < 5; i++) {
+    const col = i % 2 ? [0.95, 0.94, 0.92] : [0.88, 0.2, 0.12];
+    for (let j = 0; j < N; j++) {
+      const a = rings[i][j], b = rings[i][j + 1], c = rings[i + 1][j + 1], d = rings[i + 1][j], k = lit(a.n) + 0.06;
+      push(a.p, col, k); push(b.p, col, k); push(c.p, col, k); push(a.p, col, k); push(c.p, col, k); push(d.p, col, k);
+    }
+  }
+  return out;
+}
+/** Wo der Windsack steht: den Platz sucht pvEye mit der Kamera aus. Der Fuss folgt dem Gelände, falls feinere Kacheln
+    nachladen. */
+function pvSockAt(sc, s) {
+  const E = PV.eye;
+  if (!E) return null;
+  if (PV.sockAt?.eye !== E) PV.sockAt = E.sock ? { la: E.sock.la, lo: E.sock.lo, g: E.sock.g, eye: E } : { la: s.lat, lo: s.lon, g: s.alt, eye: E };
+  const g = sc.ground(PV.sockAt.la, PV.sockAt.lo);
+  if (num(g)) PV.sockAt.g = g;
+  return PV.sockAt;
+}
+function pvSock(ts) {
+  const sc = PV.sc, s = siteById(PV.id), at = sc && s ? pvSockAt(sc, s) : null;
+  if (!at) return;
+  sc.setTris('sock', pvSockTris(sc, sc.toLocal(at.la, at.lo, at.g), PV.wind, (ts || performance.now()) / 1000));
+}
+function pvShell(s) {
+  const cam = '<path d="M4 8.5h3l1.6-2.2h6.8L17 8.5h3v10H4z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="12" cy="13.3" r="3.2" fill="none" stroke="currentColor" stroke-width="1.9"/>';
+  return `<div class="pv-wrap" tabindex="-1" autofocus><div class="pv-stage" id="pvStage"></div>
+    <div class="pv-stamp" id="pvStamp" aria-live="off"></div>
+    <div class="ff-top"><h2 id="pvT">Am Start: ${esc(nmFull(s))}</h2><button type="button" class="wc-chip pv-up" data-act="pvtop" data-id="${esc(s.id)}" title="Startplatz von oben in 3D">Von oben</button><button class="x-btn" type="button" data-act="pvclose" aria-label="Schliessen">×</button></div>
+    <div class="ff-load" id="pvLoad"><svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true">${cam}</svg><p>Blick vom Start wird geladen …</p></div>
+    <p class="pv-hint" id="pvHint" hidden>Ziehen schaut dich um</p>
+    <div class="pv-ui"><div class="pv-hud" id="pvHud"></div>
+      <div class="pv-time"><button type="button" class="wc-chip" data-act="pvnow" id="pvNow" aria-pressed="true">Jetzt</button><input id="pvHour" type="range" min="6" max="20" step="any" aria-label="Uhrzeit"><b id="pvHourT"></b></div></div></div>`;
+}
+async function pvOpen(id) {
+  const s = siteById(id);
+  if (!s || !S.plan || !num(s.lat)) return;
+  if (!miniOk()) { toast('Dieses Gerät kann die 3D-Ansicht nicht darstellen.'); return; }
+  pvEnd(); skyPark();                                      // nur eine grosse 3D-Welt im Grafikspeicher
+  const tok = PV.tok; PV.id = s.id; PV.h = null; PV.ready = false;
+  dlg('#pvDlg', pvShell(s)); setTimeout(miniWake, 0);
+  pvHud();
+  if (!pvHour(s, pvWhen(s).h)) loadDetail(s.id, { quiet: true }).then(() => { if (tok === PV.tok) pvHud(); }).catch(() => {});
+  try {
+    const g = await thermalGrid();
+    if (tok !== PV.tok) return;
+    const phone = innerWidth < 700, fa = skyFace(s) * D2R, ahead = 2000;
+    const sc = PV.sc = new AFC3D.Scene($('#pvStage'), g, { look: true, lookFree: true, lookHold: 9000, twilight: true, ex: 1, fps: phone ? 30 : 45, weltWait: 4500, weltCap: phone ? 240 : 460 });
+    sc.still = noMotion(); sc.calm = calmOn(); sc.cloudsOn = true; sc.glow = sc._glow = 0; sc.namesOn = false;
+    sc.sky = { top: [0.19, 0.40, 0.74], bot: [0.70, 0.81, 0.92] };
+    sc.setArea({ lat: s.lat + Math.cos(fa) * ahead / 111320, lon: s.lon + Math.sin(fa) * ahead / (111320 * Math.cos(s.lat * D2R)), radius: 10000, n: 161 });
+    sc.setSnow(SNOW.data, new Date(pvWhen(s).t).getMonth());
+    sc.clearing = { lat: s.lat, lon: s.lon, r: 55 };          // am Start selbst stehen keine Bäume (offene Startwiese, Windsack frei)
+    sc.canvas.setAttribute('aria-label', `Blick vom Startplatz ${s.name} wie eine Webcam: Gelände, Licht, Wolken und Wind. Ziehen schaut dich um, zwei Finger zoomen.`);
+    PV.eye = pvEye(sc, s); sc.setPov(PV.eye);
+    const l = nearestLanding(s)?.l;
+    sc._lvKeep = l && num(l.lat) ? [{ id: 'land', lat: l.lat, lon: l.lon, cls: 'top', yield: true, html: `<span class="v3d-pin land">L</span><span class="v3d-name">${esc(l.name)}</span>` }] : [];
+    sc.setMarkers(sc._lvKeep);
+    lv3Data(sc);                                              // Live-Piloten in der Luft
+    sc.onFrame = ts => {
+      if (ts - PV.fovT > 500) {                                 // Handy gedreht: Blickwinkel anpassen
+        PV.fovT = ts; const fov = pvFov(sc);
+        if (sc.pov && PV.eye && Math.abs(fov - PV.eye.fov) > 0.5) { PV.eye = pvEye(sc, s); sc.setPov(PV.eye); }
+      }
+      if (ts - PV.sockT > (noMotion() ? 1e9 : 66)) { PV.sockT = ts; pvSock(ts); }
+      if (ts - PV.arT > 120) { PV.arT = ts; pvArrow(); }
+      const lv = lv3Frame(sc, ts, liveOn() && !!pvWhen(s).live);
+      return (!noMotion() || lv) && performance.now() - PV.act < PV_IDLE;   // zwei Minuten ohne Berührung: Bild steht still (spart Akku)
+    };
+    PV.act = performance.now();
+    $('#pvDlg .pv-wrap')?.addEventListener('pointerdown', () => { PV.act = performance.now(); sc.invalidate(); }, { passive: true });
+    const show = () => {
+      if (PV.sc !== sc || PV.ready) return;
+      PV.ready = true;
+      PV.eye = pvEye(sc, s); sc.setPov(PV.eye);              // jetzt mit den genauen Höhen der echten Welt
+      pvSock(); $('#pvLoad')?.classList.add('done');
+      const nh = store.get('pvHint') || 0, hint = $('#pvHint');
+      if (hint && nh < 3 && !noMotion()) { hint.hidden = false; store.set('pvHint', nh + 1); }
+    };
+    sc.onWelt = ok => { if (ok) setTimeout(show, 250); };
+    if (!sc.W) setTimeout(show, 400);
+    setTimeout(show, 6000);
+    PV.clock = setInterval(() => { if (PV.sc !== sc) return; const w = pvWhen(s); pvStamp(s, w); if (w.live) pvApply(); }, 30000);
+    await pvApply();
+  } catch (e) { if (tok === PV.tok) { const el = $('#pvLoad'); if (el) el.innerHTML = `<p>Der Blick vom Start konnte nicht aufgebaut werden: ${esc(errTxt(e))}</p>`; } }
+}
+/** Licht, Wolken und Wind für die Zeit setzen. Das Licht sofort, Wolken und Wind bei neuer Stunde. */
+async function pvApply() {
+  const sc = PV.sc, s = siteById(PV.id);
+  if (!sc || !s) return;
+  const w = pvWhen(s), tok = PV.tok;
+  sc.setSun(AFC3D.sunAt(w.live ? Date.now() : w.t, s.lat, s.lon));
+  pvHud(); pvSock();
+  const key = s.id + '|' + (w.live ? nowKey() : '') + '|' + w.iso;
+  if (key === PV.key) return;
+  if (PV.applying) { PV.again = true; return; }
+  PV.applying = true;
+  try {
+    let d = null; try { d = await thermalData(w.iso); } catch { d = null; }
+    if (tok !== PV.tok) return;
+    PV.d = d; PV.key = key;
+    const c = await lookClouds(w, d, s);
+    if (tok !== PV.tok) return;
+    sc.setClouds(c, noMotion() || !PV.ready ? 1 : 900);
+    pvHud(); pvSock();
+    sc.invalidate();
+  } finally { PV.applying = false; if (PV.again && tok === PV.tok) { PV.again = false; pvApply(); } }
+}
+function pvScrub(v) {
+  const s = siteById(PV.id);
+  if (!PV.sc || !s) return;
+  PV.h = Math.min(20, Math.max(6, v)); PV.act = performance.now();
+  const w = pvWhen(s);
+  PV.sc.setSun(AFC3D.sunAt(w.t, s.lat, s.lon));                     // Licht gleitet sofort mit
+  const t = $('#pvHourT'); if (t) t.textContent = filmClock(PV.h);
+  $('#pvNow')?.setAttribute('aria-pressed', 'false');
+  clearTimeout(PV.t); PV.t = setTimeout(pvApply, 180);
+}
+function pvEnd() {
+  PV.tok++; clearInterval(PV.clock); clearTimeout(PV.t);
+  PV.sc?.destroy();
+  Object.assign(PV, { sc: null, d: null, sockAt: null, key: '', applying: false, again: false, eye: null, ready: false, wind: null, ar: null });
+}
+
+/* ---- Live-Piloten in der 3D-Welt (Dezember 2026, Lars: «die Live-Piloten im Panorama»). Im Himmelsbild und im Blick vom
+   Start fliegt jeder Pilot, den das OGN gerade meldet, als kleiner Schirm in seiner Farbe. Wer steigt, kreist (Thermik), wer
+   gleitet, zieht geradeaus weiter; zwischen den Meldungen (alle 20 bis 30 s) rechnet AFC weich weiter und gleitet dann sanft
+   zur neuen Meldung. Dahinter eine feine Spur, daneben das Steigen. Nur «jetzt», nie in einer Prognose-Stunde.
+   Weit weg wird der Schirm grösser gezeichnet, als er ist (sonst wäre er unsichtbar klein); antippen zeigt Höhe und Steigen. */
+const LV3_COL = [[0.97, 0.45, 0.12], [0.98, 0.80, 0.16], [0.88, 0.17, 0.24], [0.18, 0.56, 0.95], [0.52, 0.84, 0.24], [0.62, 0.32, 0.86]];
+const LV3_R = 45, LV3_W = 2 * Math.PI / 24, LV3_TRAIL = 22;     // Kreis beim Thermikfliegen: 45 m, eine Runde in 24 s; Spur 22 s
+/** Zustand je Szene: neue Meldungen übernehmen (weich von der gezeichneten Lage aus). */
+function lv3Data(sc) {
+  const st = sc._lv || (sc._lv = { m: new Map(), sig: '', drawT: 0, trT: 0 });
+  const d = LIVE.data, now = Date.now(), seen = new Set();
+  for (const p of d?.pilots || []) {
+    if (!num(p.lat) || !num(p.alt)) continue;
+    seen.add(p.k);
+    let q = st.m.get(p.k);
+    if (q && q.lat === p.lat && q.lon === p.lon && q.alt === p.alt) { q.p = p; continue; }   // dieselbe Meldung
+    const t = now - (p.age || 0) * 1000;
+    const from = q ? lv3Pos(q, now) : null, h = (p.k.charCodeAt(0) * 31 + p.k.charCodeAt(1) * 7 + p.k.charCodeAt(2)) | 0;
+    const gs = num(p.gs) ? p.gs / 3.6 : 9, tr = (num(p.track) ? p.track : 0) * D2R, climb = num(p.climb) ? Math.max(-4, Math.min(6, p.climb)) : 0;
+    q = { k: p.k, p, lat: p.lat, lon: p.lon, alt: p.alt, t, ve: Math.sin(tr) * gs, vn: Math.cos(tr) * gs, climb, circ: climb >= 0.4 && gs < 14,
+      dir: h & 1 ? 1 : -1, ph: (h % 628) / 100, col: LV3_COL[Math.abs(h) % LV3_COL.length], from, fromT: now, ...lv3Drift(p) };
+    st.m.set(p.k, q);
+  }
+  for (const k of [...st.m.keys()]) if (!seen.has(k)) st.m.delete(k);
+  const sig = [...st.m.keys()].sort().join(',') + '|' + [...st.m.values()].map(q => q.p.climb).join(',');
+  if (sig !== st.sig) { st.sig = sig; lv3Marks(sc); }
+  sc.invalidate();
+}
+/** Abdrift beim Kreisen (m/s Ost, Nord): der Weg der echten Spur über die letzten gut zwei Minuten durch die Zeit.
+    Wer im Wind kreist, wandert mit dem Wind; so bleibt der gerechnete Kreis nahe bei der nächsten Meldung. */
+function lv3Drift(p) {
+  const tp = Array.isArray(p.tr) ? p.tr : [], b = tp.at(-1), a = b && tp.find(x => x[3] - b[3] <= 150);
+  if (!a || a[3] - b[3] < 50) return { de: 0, dn: 0 };
+  const sec = a[3] - b[3], de = (b[1] - a[1]) * 111320 * Math.cos(b[0] * D2R) / sec, dn = (b[0] - a[0]) * 111320 / sec, v = Math.hypot(de, dn), k = v > 12 ? 12 / v : 1;
+  return { de: de * k, dn: dn * k };
+}
+/** Lage eines Piloten zur Zeit now (ms): kreisend um die gemeldete Stelle (die mit dem Wind wandert) oder geradeaus weiter, höchstens 40 s weit gerechnet. */
+function lv3Model(q, now) {
+  const dt = Math.min(40, Math.max(-30, (now - q.t) / 1000)), kLo = 111320 * Math.cos(q.lat * D2R), alt = q.alt + q.climb * dt;   // vor der Meldung: zurückgerechnet (Spur)
+  if (q.circ) {
+    const a = q.ph + q.dir * LV3_W * (now / 1000), e = Math.cos(a) * LV3_R + q.de * dt, n = Math.sin(a) * LV3_R + q.dn * dt;
+    return { lat: q.lat + n / 111320, lon: q.lon + e / kLo, alt, hd: (Math.atan2(-Math.sin(a) * q.dir, Math.cos(a) * q.dir) / D2R + 360) % 360, roll: 24 * q.dir };
+  }
+  return { lat: q.lat + q.vn * dt / 111320, lon: q.lon + q.ve * dt / kLo, alt, hd: (Math.atan2(q.ve, q.vn) / D2R + 360) % 360, roll: 0 };
+}
+function lv3Pos(q, now) {
+  const m = lv3Model(q, now), f = q.from ? Math.min(1, (now - q.fromT) / 2600) : 1;
+  if (f >= 1) { q.from = null; return m; }
+  const e = f * f * (3 - 2 * f), F = q.from;
+  return { lat: F.lat + (m.lat - F.lat) * e, lon: F.lon + (m.lon - F.lon) * e, alt: F.alt + (m.alt - F.alt) * e, hd: m.hd, roll: m.roll * e };
+}
+/** Beschriftung eines Piloten an die Lage setzen oder ausblenden (g null). */
+function lv3Mark(sc, k, g, lift) {
+  const m = sc.markers.find(x => x.id === 'lv:' + k);
+  if (!m) return;
+  if (!g) { if (!m.hide) { m.hide = true; sc.invalidate(); } return; }
+  m.hide = false;
+  sc.moveMarker(m.id, g.lat, g.lon, g.alt + lift);
+}
+/** Beschriftung je Pilot: das Steigen (antippen: mehr dazu). */
+function lv3Marks(sc) {
+  const st = sc._lv;
+  if (!st) return;
+  sc.setMarkers([...(sc._lvKeep || []), ...[...st.m.values()].map(q => ({ id: 'lv:' + q.k, lat: q.lat, lon: q.lon, alt: q.alt + 40, hide: true, cls: 'lv3', act: 'lv3', title: liveTip(q.p),
+    html: `<span class="lv3-c lv-${liveCls(q.p.climb)}">${q.p.climb != null ? liveNum(q.p.climb) : q.p.kind === 'hg' ? 'Delta' : 'Schirm'}</span>` }))]);
+}
+/** Text zu einem Piloten (Karte und 3D). */
+function liveTip(p) {
+  return `${p.kind === 'hg' ? 'Delta' : 'Gleitschirm'} auf ${p.alt} m${p.agl != null ? ` (${p.agl} m über Grund)` : ''}${p.climb != null ? `, ${p.climb >= 0.3 ? 'steigt' : p.climb <= -0.3 ? 'sinkt' : 'hält die Höhe'} ${liveNum(p.climb)} m/s` : ''}, gemeldet vor ${p.age} s.`;
+}
+/** Schirm als Dreiecke: Kappe als Bogen, Leinen zu den Flügelenden, darunter der Pilot. span in m, px: Meter je Bildpunkt. */
+function lv3Glider(out, sc, P, hd, roll, span, col, px) {
+  const ex = sc.ex, e = sc.sun?.elev ?? 30, day = Math.min(1, Math.max(0.12, (e + 6) / 16)), sd = sc._skyU?.d || [0, 1, 0];
+  const h = hd * D2R, f = [Math.sin(h), 0, -Math.cos(h)], r0 = [Math.cos(h), 0, Math.sin(h)], rl = roll * D2R;
+  const u = [-r0[0] * Math.sin(rl), Math.cos(rl), -r0[2] * Math.sin(rl)], r = [r0[0] * Math.cos(rl), Math.sin(rl), r0[2] * Math.cos(rl)];
+  const L = span * 0.58, R = span * 0.6, ch = span * 0.27, N = 9, A = 68 * D2R;
+  // Punkt im Schirm (x quer, y hoch, z vorwärts, in m) in die Szene: nur die Höhe wird überhöht
+  const w = (x, y, z) => [P[0] + r[0] * x + u[0] * y + f[0] * z, P[1] + (r[1] * x + u[1] * y) * ex, P[2] + r[2] * x + u[2] * y + f[2] * z];
+  const at = (a, k) => w(R * Math.sin(a), L - R * 0.62 * (1 - Math.cos(a)), ch * (1 - 0.35 * (a / A) ** 2) * k);
+  const lit = a => { const s0 = 0.62 * Math.sin(a), c0 = Math.cos(a), n = [r[0] * s0 + u[0] * c0, r[1] * s0 + u[1] * c0, r[2] * s0 + u[2] * c0], l = Math.max(0, (n[0] * sd[0] + n[1] * sd[1] + n[2] * sd[2]) / Math.hypot(...n)); return 0.34 + 0.12 * day + (e > 0 ? 0.62 * Math.min(1, e / 8) : 0) * l; };
+  const push = (p, k) => out.push(p[0], p[1], p[2], Math.min(1, col[0] * k), Math.min(1, col[1] * k), Math.min(1, col[2] * k), 1);
+  for (let i = 0; i < N; i++) {
+    const a0 = -A + 2 * A * i / N, a1 = -A + 2 * A * (i + 1) / N, k = lit((a0 + a1) / 2) * (i % 2 ? 0.93 : 1);
+    const p0 = at(a0, 0.65), p1 = at(a1, 0.65), p2 = at(a1, -0.35), p3 = at(a0, -0.35);
+    push(p0, k); push(p1, k); push(p2, k); push(p0, k); push(p2, k); push(p3, k);
+  }
+  // Leinen: von den Flügelenden und der Mitte zum Piloten, fein und hell (von weitem sieht man sie kaum; dunkel wirken sie wie ein Fächer)
+  const d = [0.16, 0.17, 0.2], ln = [0.42 + 0.3 * day, 0.44 + 0.3 * day, 0.5 + 0.3 * day], lw = Math.max(span * 0.0025, px * 0.42);
+  for (const a of [-A * 0.97, -A * 0.4, A * 0.4, A * 0.97]) {
+    const x = R * Math.sin(a), y = L - R * 0.62 * (1 - Math.cos(a)), t = w(x, y, 0), b0 = w(-lw, 0, 0), b1 = w(lw, 0, 0), t1 = w(x + lw * 2, y, 0);
+    for (const p of [b0, b1, t1, b0, t1, t]) out.push(p[0], p[1], p[2], ln[0], ln[1], ln[2], 0.42);
+  }
+  // Pilot: kleiner dunkler Körper unter der Kappe
+  const b = span * 0.075;
+  const a1 = w(-b, -b * 1.2, 0), a2 = w(b, -b * 1.2, 0), a3 = w(b, b * 1.4, 0), a4 = w(-b, b * 1.4, 0);
+  for (const p of [a1, a2, a3, a1, a3, a4]) out.push(p[0], p[1], p[2], d[0], d[1], d[2], 1);
+}
+/** Je Bild: Schirme weiterbewegen, Spur und Beschriftung nachführen. Gibt true zurück, solange sich etwas bewegt. */
+function lv3Frame(sc, ts, on) {
+  const st = sc._lv;
+  if (!st || !on || !st.m.size) { if (st?.drawn) { sc.setTris('lv', null); sc.setLines('lvtr', null); for (const q of st.m.values()) lv3Mark(sc, q.k, null); st.drawn = false; st.lines = false; } return false; }
+  const now = Date.now(), eye = sc._eye || sc.pov?.eye || [0, 0, 0], fov = (sc.pov?.fov || 50) * (sc.pov?.fz || 1), kpx = Math.tan(fov / 2 * D2R) / Math.max(100, sc.h / 2);
+  const out = [], lines = [], trail = !sc.still && ts - st.trT > 140;
+  if (trail) st.trT = ts;
+  for (const q of st.m.values()) {
+    const g = lv3Pos(q, now), P = sc.toLocal(g.lat, g.lon, g.alt), dist = Math.hypot(P[0] - eye[0], P[1] - eye[1], P[2] - eye[2]);
+    if (Math.hypot(P[0], P[2]) > sc.R * 1.6 || dist > 30000) { lv3Mark(sc, q.k, null); continue; }
+    const span = Math.max(11, 34 * dist * kpx);                    // mindestens 34 Bildpunkte breit
+    lv3Glider(out, sc, P, g.hd, g.roll, span, q.col, dist * kpx);
+    lv3Mark(sc, q.k, g, span * 0.8);                                 // Zahl knapp über der Kappe
+    if (trail || !st.lines) {
+      const pts = [], cols = [];
+      for (let i = 0; i <= 20; i++) {
+        const tt = now - i * LV3_TRAIL * 50, m = i ? lv3Model(q, tt) : g;
+        pts.push([m.lat, m.lon, m.alt]); cols.push([1, 1, 1, 0.75 * (1 - i / 20) ** 1.3]);
+      }
+      lines.push({ pts, colors: cols, width: Math.max(2.2, Math.min(4, 2400 / dist)) });
+    }
+  }
+  sc.setTris('lv', out.length ? out : null);
+  if (trail || !st.lines) { sc.setLines('lvtr', lines.length ? lines : null); st.lines = true; }
+  st.drawn = true;
+  return !sc.still;
 }
 
 /* ---- Startplatz in 3D */

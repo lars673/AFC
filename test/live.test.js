@@ -22,6 +22,7 @@ test('Live-Piloten: Steigen aus dem Höhenverlauf, Steigpunkt, Zeile je Startpla
   t.update(parseLive(row(46.6005, 7.9, 2120, 2, 7, 'geheim-1')), t0 + 60000);
   s = t.snapshot(sites, t0 + 60000);
   assert.equal(s.pilots[0].climb, 2);                       // 120 m in 60 s
+  assert.deepEqual(s.pilots[0].tr, [[46.6, 7.9, 2000, 62], [46.6005, 7.9, 2120, 2]], 'kurze Spur für die 3D-Ansicht, älteste zuerst');
   assert.equal(s.spots.length, 1); assert.equal(s.spots[0].climb, 2); assert.equal(s.spots[0].top, 2120);
   assert.deepEqual(Object.keys(s.sites), ['nah']);
   assert.equal(s.sites.nah.n, 1); assert.equal(s.sites.nah.climb, 2); assert.equal(s.sites.nah.top, 2120);

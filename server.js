@@ -2327,6 +2327,7 @@ const STATIC = new Map([
   ['/vendor/leaflet/leaflet.js', ['vendor/leaflet/leaflet.js', 'text/javascript; charset=utf-8']],
   ['/vendor/leaflet/leaflet.css', ['vendor/leaflet/leaflet.css', 'text/css; charset=utf-8']],
   ['/vendor/qrcode/qrcode.js', ['vendor/qrcode/qrcode.js', 'text/javascript; charset=utf-8']],
+  ['/vendor/sterne/sterne.json', ['vendor/sterne/sterne.json', 'application/json; charset=utf-8']],   // Nachthimmel in 3D (view3d.js)
   ...['layers', 'layers-2x', 'marker-icon', 'marker-icon-2x', 'marker-shadow'].map(n => [`/vendor/leaflet/images/${n}.png`, [`vendor/leaflet/images/${n}.png`, 'image/png']]),
   // Schrift Barlow (SIL OFL) auf dem eigenen Server statt bei Google Fonts: keine IP-Adressen an Google
   ['/vendor/fonts/fonts.css', ['vendor/fonts/fonts.css', 'text/css; charset=utf-8']],

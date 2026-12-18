@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const html = readFileSync(new URL('../quellen.html', import.meta.url), 'utf8');
-const NAME = { leaflet: 'Leaflet', three: 'three.js', 'mp4-muxer': 'mp4-muxer', qrcode: 'qrcode', fonts: 'Open Font License' };
+const NAME = { leaflet: 'Leaflet', three: 'three.js', 'mp4-muxer': 'mp4-muxer', qrcode: 'qrcode', fonts: 'Open Font License', sterne: 'd3-celestial' };
 
 test('Quellenseite nennt jede Bibliothek aus vendor/', () => {
   for (const d of readdirSync(new URL('../vendor/', import.meta.url))) {
