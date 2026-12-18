@@ -2393,6 +2393,7 @@ function dlg(id, html) {
   // Auf dem Handy: «Schliessen» unten in Daumenreichweite (oben rechts ist mit einer Hand schwer erreichbar)
   if (id === '#siteDlg') d.querySelector('.dlg-in')?.insertAdjacentHTML('beforeend', '<div class="dlg-foot"><button class="btn sec" type="button" data-act="closesite">Schliessen</button></div>');
   if (!d.open) d.showModal();
+  if (id === '#v3dDlg') speedWatch3d(d);
   skyWake();
   return d;
 }
@@ -5007,6 +5008,22 @@ function useWhere() {
   if ($('#siteDlg')?.open) return 'dlg:' + (S.panel || 'site');
   if ($('#msgDlg')?.open) return 'dlg:msg';
   return 'tab:' + (S.tab || 'decide');
+}
+/**
+ * Ladezeit auf den echten Geräten (Ziel: alles, was man öffnet, unter 1 Sekunde). Nur Zähler in drei Stufen je Ansicht,
+ * keine Zeiten einzeln: «speed», Schlüssel <ansicht>:u1 (unter 1 s), :u3 (1–3 s), :o3 (über 3 s).
+ */
+function useSpeed(view, ms) {
+  if (!view || !(ms >= 0) || ms > 120000) return;
+  useAdd('speed', `${view}:${ms < 1000 ? 'u1' : ms < 3000 ? 'u3' : 'o3'}`, 1);
+}
+/** 3D-Ansicht: Zeit vom Öffnen bis die Ladeanzeige verschwindet (echte Welt geladen). */
+function speedWatch3d(d) {
+  const t0 = performance.now(), el = d.querySelector('#v3dLoad');
+  if (!el) return;
+  const done = () => { mo.disconnect(); if (d.contains(el)) useSpeed('3d-' + (V3.mode || 'site'), performance.now() - t0); };
+  const mo = new MutationObserver(() => { if (el.hidden) done(); });
+  mo.observe(el, { attributes: true, attributeFilter: ['hidden'] });
 }
 function useFlush(beacon) {
   if (USE.at) { useClose(); useOpen(); }
@@ -9344,6 +9361,7 @@ async function ffOpen(id, { auto = false, then = null } = {}) {
   d.innerHTML = ffHtml(f);
   if (!d.open) d.showModal();
   try {
+    const tFilm = performance.now();
     const { FlugFilm } = await import('/flugfilm.js');
     if (tok !== FFM.tok) return;
     const film = FFM.film = new FlugFilm($('#ffFilm'), f, {
@@ -9353,6 +9371,7 @@ async function ffOpen(id, { auto = false, then = null } = {}) {
     });
     await film.ready;
     if (tok !== FFM.tok) return;
+    useSpeed('flugfilm', performance.now() - tFilm);
     $('#ffLoad').classList.add('done');
     if (noMotion()) { film.seek(film.plan.T); await film.renderFrame(); $('#ffCtl').hidden = false; }
     else film.play();
