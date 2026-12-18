@@ -6,6 +6,7 @@ import { gustMissing, repairGusts } from '../lib/util.js';
 import { gustAtLaunch } from '../lib/scoring.js';
 import { stationLearn, modelLearn } from '../lib/learn.js';
 import { parseEnsemble } from '../lib/ensemble.js';
+import { CORE_STATIONS } from '../lib/stations.js';
 
 test('Böen unter dem Grundwind gelten als fehlend, echte schwache Böen nicht', () => {
   assert.equal(gustMissing(44.6, 0), true);
@@ -47,4 +48,9 @@ test('Wettervarianten: Böen 0 werden je Variante ergänzt', () => {
   const e = parseEnsemble({ hourly: { time: ['2026-12-18T08:00', '2026-12-18T09:00', '2026-12-18T10:00'],
     wind_speed_10m: [20, 20, 20], wind_gusts_10m: [40, 0, 44], wind_speed_10m_member01: [10, 10, 10], wind_gusts_10m_member01: [20, 0, 20] } });
   assert.deepEqual(e.m.wind_gusts_10m, [[40, 42, 44], [20, 20, 20]]);
+});
+
+test('Kernstationen: Kandersteg und Guttannen gibt es bei der MeteoSchweiz nicht, dafür Frutigen und Brienz', () => {
+  assert.ok(!CORE_STATIONS.KAS && !CORE_STATIONS.GTT);
+  assert.ok(CORE_STATIONS.FRU && CORE_STATIONS.BRZ);
 });

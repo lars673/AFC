@@ -163,13 +163,13 @@ else {
 if (!process.argv.includes('--rohe-boeen')) for (const x of [...Object.values(sfcSites), ...Object.values(sfcAreas)]) repairGusts(x);
 
 const obs = {};
-// Zusätzlich zu den Kernstationen: Brienz und Plaffeien (Bise im Bödeli und im Vorland), Druck in Lugano, Kloten, Genf
-const EXTRA_STATIONS = ['BRZ', 'PLF', 'LUG', 'KLO', 'GVE'];
+// Zusätzlich zu den Kernstationen: Plaffeien (Bise im Vorland), Druck in Lugano, Kloten, Genf
+const STATIONS = [...Object.keys(CORE_STATIONS), 'PLF', 'LUG', 'KLO', 'GVE'];
 if (cache?.obs) {
   for (const [c, rows] of Object.entries(cache.obs)) obs[c] = new Map(rows);
-  const missing = EXTRA_STATIONS.filter(c => !obs[c] && !(cache.missing || []).includes(c));
+  const missing = STATIONS.filter(c => !obs[c] && !(cache.missing || []).includes(c));
   if (missing.length) {
-    process.stdout.write('Bise- und Druckstationen nachladen ');
+    process.stdout.write('Neue Stationen nachladen ');
     const failed = [];
     for (const code of missing) { try { obs[code] = await stationHours(code); process.stdout.write('.'); } catch (e) { failed.push(code); console.log(`\n  ${e.message}`); } }
     console.log(' ok');
@@ -180,7 +180,7 @@ if (cache?.obs) {
   }
 } else {
   process.stdout.write('Messwerte MeteoSchweiz laden ');
-  for (const code of [...Object.keys(CORE_STATIONS), ...EXTRA_STATIONS]) {
+  for (const code of STATIONS) {
     try { obs[code] = await stationHours(code); process.stdout.write('.'); } catch (e) { console.log(`\n  ${e.message}`); }
   }
   console.log(' ok');
