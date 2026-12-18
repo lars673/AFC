@@ -189,7 +189,7 @@ export function startMock(scenario = 'good', port = 0) {
       const wind = state.scenario === 'foehn' ? 38 : 12, dir = state.scenario === 'foehn' ? 185 : 200;
       const d = new Date(); d.setUTCMinutes(Math.floor(d.getUTCMinutes() / 10) * 10, 0, 0);
       const ts = d.toISOString().replace(/[-:T]/g, '').slice(0, 12);
-      const rows = ['GRH', 'THU', 'INT', 'ABO', 'MER', 'GTT', 'KAS', 'BER', 'GUE', 'SCM', 'PIX'].map(c => `${c};${ts};${wind};${wind * 1.4};${dir};14.0;60;900;6;300;0`);
+      const rows = ['GRH', 'THU', 'INT', 'ABO', 'MER', 'FRU', 'BRZ', 'BER', 'GUE', 'SCM', 'PIX'].map(c => `${c};${ts};${wind};${wind * 1.4};${dir};14.0;60;900;6;300;0`);
       res.writeHead(200, { 'Content-Type': 'text/csv' });
       return res.end(['station_abbr;reference_timestamp;fu3010z0;fu3010z1;dkl010z0;tre200s0;ure200s0;prestas0;tde200s0;gre000z0;rre150z0', ...rows].join('\n'));
     }
