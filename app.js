@@ -6012,7 +6012,8 @@ const V3_LAYERS = {
   sat: ['Satellit', 'Satellit: echte Wolken vom letzten Bild bei Tag (EUMETSAT, alle 10 Minuten, 500 m), Schnee ausgeblendet. Die Wolken schweben auf ihrer Höhe (MeteoSchweiz, Analyse KENDA-CH1 oder ICON-CH1) und werfen Schatten mit dem Sonnenstand der Aufnahme. Mit ▶ ziehen die Wolken der letzten 2 Stunden vorbei. Gilt für jetzt, nicht für die gewählte Stunde.']
 };
 const PLAY_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path class="i-play" d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/><path class="i-pause" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
-const GLIDER_SVG = '<svg class="v3d-gl" viewBox="0 0 40 34" width="40" height="34" aria-hidden="true"><path d="M3 12C8 3 32 3 37 12c-5-3.5-29-3.5-34 0z" fill="#ff5a36" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><path d="M5 12l14 15M35 12L21 27M14 9.6l5.4 17M26 9.6l-5.4 17" stroke="#fff" stroke-width="1" fill="none" opacity=".9"/><circle cx="20" cy="28.5" r="3.6" fill="#101c15" stroke="#fff" stroke-width="1.6"/></svg>';
+/** Position im 3D-Flug: ein klarer Punkt wie in anderen Flug-Apps (ein kleiner Schirm zeigt die Richtung nicht verlässlich). */
+const GLIDER_DOT = (c = '#ff5a36') => `<span class="v3d-dot" style="--c:${c}" aria-hidden="true"></span>`;
 /* ---- Drei Ansichten statt vieler Schalter (Lars 2026-11-26): man wählt, was man wissen will, nicht welche Ebene.
    Luft: der Wind fliesst übers Gelände, grün wo er am Hang hochsteigt (Soaring), magenta wo er hinter Kreten wirbelt (Lee).
    Thermik: Thermik-Karte und Thermik-Säulen; Sonne und Schatten folgen immer der Tageszeit (keine eigene Wahl mehr). Sicherheit: Lee, Wind und Kabel.
@@ -7028,7 +7029,7 @@ function v3dSiteMarkers() {
     if (o.id === s.id || o.blocked || !num(o.lat) || haversineKm(s.lat, s.lon, o.lat, o.lon) * 1000 > sc.R * 0.88) continue;
     ms.push({ id: o.id, lat: o.lat, lon: o.lon, act: 'site3d', cls: 'other', yield: true, title: o.name + ' in 3D ansehen', html: `<span class="v3d-dot s-${cls(o.days?.[S.day]?.best?.score)}"></span><span class="v3d-name sm">${esc(o.name)}</span>` });
   }
-  if (V3.volte) { const p = V3.volte.pts[0]; ms.push({ id: 'gl', lat: p[0], lon: p[1], alt: p[2], air: true, center: true, cls: 'glider', html: GLIDER_SVG }); }
+  if (V3.volte) { const p = V3.volte.pts[0]; ms.push({ id: 'gl', lat: p[0], lon: p[1], alt: p[2], air: true, center: true, cls: 'glider', html: GLIDER_DOT() }); }
   sc.setMarkers(ms);
   v3dPillars(S.plan.sites.filter(o => num(o.lat) && haversineKm(s.lat, s.lon, o.lat, o.lon) * 1000 < sc.R * 0.88));
 }
@@ -7684,7 +7685,7 @@ function varioCol(v) {
 function v3dFlightBar() {
   const F = V3.fl;
   return `<div class="v3d-time"><button type="button" class="film-btn" id="v3dPlay" data-act="v3dfplay" aria-pressed="false" aria-label="Flug abspielen" title="Flug abspielen">${PLAY_SVG}</button><b id="v3dHourT">${esc(F.f.start || '')}</b><input id="v3dScrub" type="range" min="0" max="1000" step="1" value="0" aria-label="Zeitpunkt im Flug"></div>
-    <div class="v3d-chips" role="group" aria-label="Wiedergabe">${[30, 60, 150].map(v => v3dChip('v3dspeed', v, v + '×', F.speed === v)).join('')}${v3dChip('v3dfollow', '', 'Schirm folgen', F.follow)}${v3dChip('v3dpov', '', 'Pilotensicht', F.pov)}${v3dChip('v3dcmp', '', 'Prognose', F.card === 'cmp')}${v3dChip('v3dfadd', '', F.others.length ? `Flüge (${F.others.length + 1})` : '+ Flug', F.card === 'add')}</div>
+    <div class="v3d-chips" role="group" aria-label="Wiedergabe">${[10, 30, 60, 150].map(v => v3dChip('v3dspeed', v, v + '×', F.speed === v)).join('')}${v3dChip('v3dfollow', '', 'Schirm folgen', F.follow)}${v3dChip('v3dpov', '', 'Pilotensicht', F.pov)}${v3dChip('v3dcmp', '', 'Prognose', F.card === 'cmp')}${v3dChip('v3dfadd', '', F.others.length ? `Flüge (${F.others.length + 1})` : '+ Flug', F.card === 'add')}</div>
     <p class="fine v3d-note">Spur: rot steigt, blau sinkt. <span id="v3dPovNote"></span>Orange Säulen sind deine Thermiken${num(F.f.afcFc?.top) ? ', der blaue Ring zeigt, bis wohin AFC die Thermik vorhergesagt hat' : ''}. ${F.others.length ? `Die anderen Flüge haben je eine Farbe und laufen nach der Uhrzeit mit${F.others.some(o => o.date !== F.f.date) ? ', Flüge von anderen Tagen zur selben Tageszeit' : ''}. ` : ''}<span id="v3dRelief"></span></p>`;
 }
 /* ---- Mehrere Flüge gleichzeitig: eigene Flüge und IGC-Dateien von Kollegen laufen nach der Uhrzeit mit */
@@ -7789,8 +7790,8 @@ async function open3dFlight(id, keep = null) {
       { id: 'st', lat: pts[0][0], lon: pts[0][1], cls: 'top', html: `<span class="v3d-pin st">S</span><span class="v3d-name">${esc(f.siteName || 'Start')}</span>` },
       { id: 'ld', lat: pts[n - 1][0], lon: pts[n - 1][1], cls: 'top', yield: true, html: `<span class="v3d-pin land">L</span><span class="v3d-name">${esc(f.landingName || 'Landung')}</span>` },
       ...th.slice().sort((a, b) => b.gain - a.gain).slice(0, 5).map((x, i) => ({ id: 'th' + i, lat: x.lat, lon: x.lon, alt: x.alt, air: true, yield: true, cls: 'tag th', html: `+${x.rate} m/s<small>${esc(x.at || '')} · bis ${x.alt} m</small>` })),
-      ...others.map((o, k) => ({ id: 'gl' + k, lat: o.pts[0][0], lon: o.pts[0][1], alt: o.pts[0][2], air: true, center: true, cls: 'glider sub', html: GLIDER_SVG.replace('#ff5a36', o.col) + `<span class="v3d-gn">${esc(o.tag)}</span>` })),
-      { id: 'gl', lat: pts[0][0], lon: pts[0][1], alt: pts[0][2], air: true, center: true, cls: 'glider', html: GLIDER_SVG }
+      ...others.map((o, k) => ({ id: 'gl' + k, lat: o.pts[0][0], lon: o.pts[0][1], alt: o.pts[0][2], air: true, center: true, cls: 'glider sub', html: GLIDER_DOT(o.col) + `<span class="v3d-gn">${esc(o.tag)}</span>` })),
+      { id: 'gl', lat: pts[0][0], lon: pts[0][1], alt: pts[0][2], air: true, center: true, cls: 'glider', html: GLIDER_DOT() }
     ];
     const fc = f.afcFc, rr = Math.min(R * 0.8, Math.max(700, ext * 0.8));
     const ring = (alt, key, color, label) => {
@@ -7811,9 +7812,34 @@ async function open3dFlight(id, keep = null) {
     V3.home = { lat: cLat, lon: cLon, alt: (Math.min(...pts.map(p => p[2])) + Math.max(...pts.map(p => p[2]))) / 2, az: (brg + 300) % 360, el: 38, dist: Math.max(R * 1.25, 3000) };
     sc.flyTo(V3.home, 0);
     sc.onFrame = v3dFlightFrame; sc.onUser = () => {};
+    v3dWarmTrack(F, tok);
     v3dFlightPose();
     if (!noMotion() && !keep) setTimeout(() => { if (tok === V3.tok && V3.fl === F && !F.playing && F.now === F.tA) v3dFlightPlay(true); }, 1400);
   } catch (e) { if (tok === V3.tok) v3dFail('Der Flug konnte nicht in 3D gezeigt werden: ' + errTxt(e)); }
+}
+/**
+ * Gelände entlang der ganzen Spur vorladen (echte Welt, swisstopo-Kacheln), damit beim Abspielen und Drehen nichts erst
+ * unscharf nachlädt: zuerst grob für die Übersicht, dann fein, beginnend beim Start. Läuft im Hintergrund.
+ */
+async function v3dWarmTrack(F, tok) {
+  const w = window.AFCWelt?.shared('/welt'), pts = F.pts;
+  if (!w || !pts || !w.covers(pts[0][0], pts[0][1])) return;
+  const step = Math.max(1, Math.floor(pts.length / 40)), sample = pts.filter((_, i) => i % step === 0).concat([pts[pts.length - 1]]);
+  for (const [z, r] of [[7, 2500], [9, 900]]) {
+    for (const p of sample) {
+      if (tok !== V3.tok || V3.fl !== F) return;
+      await w.prefetch(p[0], p[1], r, z, 4000).catch(() => {});
+    }
+  }
+  V3.scene?.invalidate();
+}
+/** In der Pilotensicht das Gelände kurz vor dem Schirm fein nachladen (15 s Flugzeit voraus). */
+function v3dWarmAhead(F, at) {
+  const w = window.AFCWelt?.shared('/welt'), t = performance.now();
+  if (!w || (F.warmT && t - F.warmT < 700)) return;
+  F.warmT = t;
+  const q = at(F.pts, F.t0, F.dtp, F.n, F.now + 15000);
+  if (w.covers(q[0], q[1])) w.prefetch(q[0], q[1], 700, 10, 3000).catch(() => {});
 }
 /* ---- Pilotensicht: die Kamera sitzt im Gurtzeug. Ort und Blickrichtung sind geglättet, damit beim Kreisen nichts schwindlig macht. */
 /** Weicher Schnitt statt eines Sprungs: Bild kurz abblenden, umstellen, aufblenden. */
@@ -7828,7 +7854,7 @@ function v3dPov(on) {
   if (!F || !sc || !F.pts || !!F.pov === on) return;
   povCut(() => {
     F.pov = on; F.yaw = null; F.roll = 0; F.povT = null; F.shown = -1;
-    if (on) { F.follow = true; F.spd0 = F.speed; F.speed = Math.min(F.speed, 30); sc.setTris('curt', null); sc.setTris('therm', null); }      // Vorhang und Säulen würden von innen nur die Sicht färben
+    if (on) { F.follow = true; F.spd0 = F.speed; F.speed = Math.min(F.speed, 10); sc.setTris('curt', null); sc.setTris('therm', null); }      // Vorhang und Säulen würden von innen nur die Sicht färben
     else {
       F.speed = F.spd0 || F.speed; sc.setPov(null);
       sc.setTris('curt', sc.curtain(F.pts, '#ffffff', 0.2, 0.02)); sc.setTris('therm', F.thTris);
@@ -7888,15 +7914,18 @@ function v3dFlightPose(ts = performance.now()) {
   const i0 = Math.min(F.n - 2, Math.floor(F.i)), k = F.i - i0;
   if (F.pov) {
     // Auge und Blick über ein Zeitfenster gemittelt: ein Kreis in der Thermik wird zu einem ruhigen Steigen, der Blick geht dorthin, wo der Flug hinführt
-    const win = Math.min(90, Math.max(8, F.speed * 0.6)) * 1000;
-    const avg = c => { const o = [0, 0, 0]; for (let j = -3; j <= 3; j++) { const q = at(F.pts, F.t0, F.dtp, F.n, c + j * win / 6); o[0] += q[0] / 7; o[1] += q[1] / 7; o[2] += q[2] / 7; } return o; };
-    const e = avg(F.now), a = avg(F.now + win * 1.2), dx = (a[1] - e[1]) * sc.mLon, dy = (a[0] - e[0]) * 111320;
+    // Blick dorthin, wohin der Schirm gerade fliegt (wenige Sekunden Flugzeit voraus), damit man in der Kurve sieht, wohin man dreht.
+    // Das Auge selbst ist nur leicht geglättet (GPS-Zittern), die Richtung folgt der Kurve fast ohne Verzug.
+    const win = 4000;
+    const avg = c => { const o = [0, 0, 0]; for (let j = -2; j <= 2; j++) { const q = at(F.pts, F.t0, F.dtp, F.n, c + j * win / 8); o[0] += q[0] / 5; o[1] += q[1] / 5; o[2] += q[2] / 5; } return o; };
+    const e = avg(F.now), a = avg(F.now + win), dx = (a[1] - e[1]) * sc.mLon, dy = (a[0] - e[0]) * 111320;
     const dts = Math.min(120, Math.max(0, ts - (F.povT ?? ts))); F.povT = ts;
-    const prev = F.yaw, goal = Math.hypot(dx, dy) > 25 || prev == null ? (Math.atan2(dx, dy) / D2R + 360) % 360 : prev;
-    F.yaw = prev == null || noMotion() || F.drag ? goal : lerpDeg(prev, goal, 1 - Math.exp(-dts / 520));
+    const prev = F.yaw, goal = Math.hypot(dx, dy) > 6 || prev == null ? (Math.atan2(dx, dy) / D2R + 360) % 360 : prev;
+    F.yaw = prev == null || noMotion() || F.drag ? goal : lerpDeg(prev, goal, 1 - Math.exp(-dts / 160));
     const rate = prev == null || !dts ? 0 : (((F.yaw - prev) % 360 + 540) % 360 - 180) / dts * 1000;
     F.roll += (Math.max(-13, Math.min(13, -rate * 0.22)) - F.roll) * Math.min(1, dts / 320 || 1);
     sc.setPov({ lat: e[0], lon: e[1], alt: e[2] + 2, yaw: F.yaw, pitch: -9, roll: noMotion() ? 0 : F.roll });
+    v3dWarmAhead(F, at);
     F.povBusy = Math.abs(((goal - F.yaw) % 360 + 540) % 360 - 180) > 0.3 || Math.abs(F.roll) > 0.2;
     if (F.now !== F.shown) sc.moveMarker('gl', e[0], e[1], e[2] + 2);        // der eigene Schirm sitzt in der Kamera und ist darum nicht zu sehen
   }
