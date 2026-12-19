@@ -165,6 +165,21 @@ test('cablesAhead findet ein Kabel 300 m voraus, nicht hinten und nicht weit dar
   assert.deepEqual(cablesAhead([], pos, 0, 10), []);
 });
 
+test('cablesAhead: keine Warnung hoch über einer langen Leitung, deren höchster Punkt anderswo liegt', () => {
+  // echte BAZL-Leitung TL25005000: 49 km lang, höchster Punkt 2449 m ü. M., höchstens 342 m über Grund
+  const y = 46.65 + 300 / M_LAT;
+  const line = { id: 'L1', t: 'Stromleitung', k: 'wire', h: 342, top: 2449, g: [[[y, 7.69], [y, 7.71]]], b: [y, 7.69, y, 7.71] };
+  const ground = () => 700;
+  const high = { lat: 46.65, lon: 7.7, alt: 1998, vz: -2.5 };
+  assert.deepEqual(cablesAhead([line], high, 0, 15, { ground }), [], '1300 m über Grund ist weit über jeder Stelle der Leitung');
+  const low = { ...high, alt: 1100 };
+  assert.equal(cablesAhead([line], low, 0, 15, { ground }).length, 1, '400 m über Grund: die Leitung kann bis 342 m hoch sein, Reserve 100 m');
+  assert.equal(cablesAhead([line], high, 0, 15, { ground: () => null }).length, 1, 'ohne Gelände zählt nur die Höhe ü. M.');
+  const ridge = (lat) => (lat > y + 20 / M_LAT ? 1700 : 700);   // steiler Hang direkt neben der Leitung: das Raster kann die Masthöhe verfehlen
+  assert.equal(cablesAhead([line], high, 0, 15, { ground: ridge }).length, 1, 'das höchste Gelände rund um die engste Stelle zählt');
+  assert.equal(cablesAhead([line], high, 0, 15).length, 1);
+});
+
 test('trackSegments gruppiert gleiche Farben und verbindet die Stücke', () => {
   const fx = [0, 0, 0, 1.5, 1.5, -2].map((vz, i) => ({ t: i * 1000, lat: 46.65 + i * 1e-4, lon: 7.7, alt: 1000, vz }));
   const seg = trackSegments(fx);

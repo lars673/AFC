@@ -248,6 +248,7 @@ class GoMap {
     if (num(e.landedAt)) this.landedAt = e.landedAt;
     this.state(p === 'flying' ? 'Aufnahme' : p === 'landed' ? 'Gelandet' : 'Bereit', p === 'flying' ? 'rec' : '');
     this.row();
+    this.tgtCard();
   }
   gpsCheck() {
     const l = this.fx.at(-1);
@@ -467,14 +468,16 @@ class GoMap {
     this.tgtLine();
   }
   tgtLine() {
-    if (!this.target || !this.disp) return;
+    if (!this.target || !this.disp || this.isLanded()) return;
     const pts = [[this.disp.lat, this.disp.lon], [this.target.lat, this.target.lon]];
     if (!this.tgtL) this.tgtL = window.L.polyline(pts, { renderer: this.rLine, className: 'gox-tline', interactive: false, weight: 3 }).addTo(this.map);
     else this.tgtL.setLatLngs(pts);
   }
+  /** Nach der Landung (bis zum nächsten Start) zeigt die Karte kein Ziel: am Boden gibt es keine Gleitzahl. */
+  isLanded() { return this.phase === 'landed' || (this.mode !== 'native' && !!this.landedAt); }
   tgtCard() {
     const el = this.$('.gox-tgt'), t = this.target;
-    if (!t) { el.hidden = true; return; }
+    if (!t || this.isLanded()) { el.hidden = true; if (this.tgtL) { this.tgtL.remove(); this.tgtL = null; } return; }
     const sub = t.verdict == null ? 'ohne Höhe keine Gleitzahl' : t.blocked ? 'Gelände im Weg' : `Gleitzahl ${num(t.need) && t.need < 99 ? dec(t.need) : '–'} nötig, du schaffst ${t.can ? dec(t.can) : '–'}`;
     const arr = t.arrive == null ? '' : t.verdict === 'no' ? 'kommt nicht hin' : `Ankunft ${t.arrive >= 0 ? '+' : '−'}${Math.abs(t.arrive)} m`;
     const html = `<div class="gox-tgt-i" data-v="${t.verdict || 'none'}"><span class="gox-tgt-n"><b>${esc(t.name)}</b><small>${kmTxt(t.dist)} · ${dir8(t.brg)}</small></span><span class="gox-tgt-g"><b>${esc(arr || '–')}</b><small>${esc(sub)}</small></span><button type="button" class="gox-tgt-x" data-a="tgt" data-id="" aria-label="Ziel entfernen">✕</button></div>`;
@@ -487,7 +490,7 @@ class GoMap {
     const rows = this.lands.slice(0, 12).map(l => {
       const g = l.verdict == null ? '–' : l.blocked ? 'Gelände' : num(l.need) && l.need < 99 ? dec(l.need) : '–';
       const a = l.arrive == null || l.verdict === 'no' ? '' : `${l.arrive >= 0 ? '+' : '−'}${Math.abs(l.arrive)} m`;
-      return `<li><button type="button" data-a="tgt" data-id="${esc(l.id)}" class="${this.target?.id === l.id ? 'is-on' : ''}"><span class="gox-l-n"><b>${esc(l.name)}</b><small>${kmTxt(l.dist)} · ${dir8(l.brg)}${l.alt != null ? ' · ' + l.alt + ' m' : ''}</small></span><span class="gox-l-g" data-v="${l.verdict || 'none'}"><b>${g}</b><small>${a || (l.verdict ? 'nötig' : '')}</small></span></button></li>`;
+      return `<li><button type="button" data-a="tgt" data-id="${esc(l.id)}" class="${this.target?.id === l.id ? 'is-on' : ''}"><span class="gox-l-n"><b>${esc(l.name)}</b><small>${kmTxt(l.dist)} · ${dir8(l.brg)}${l.alt != null ? ' · ' + l.alt + ' m' : ''}</small></span><span class="gox-l-g" data-v="${l.verdict || 'none'}"><b>${g}</b><small>${l.blocked ? 'im Weg' : a || (l.verdict ? 'nötig' : '')}</small></span></button></li>`;
     }).join('');
     const perf = this.h.perf?.() || {};
     this.sheet(`<div class="gox-sh-h"><h2>Ziel wählen</h2><button type="button" class="gox-sh-x" data-a="shx" aria-label="Schliessen">✕</button></div>
@@ -534,7 +537,7 @@ class GoMap {
   warn(f) {
     const out = [], flying = this.mode === 'native' ? this.phase === 'flying' : this.takeoffAt && !this.landedAt;
     if (this.obst && flying && f.gs >= 3) {
-      const c = cablesAhead(this.obst, f, f.trk, f.gs)[0];
+      const c = cablesAhead(this.obst, f, f.trk, f.gs, { ground: this.grid ? (lat, lon) => elevAt(this.grid, lat, lon) : null })[0];
       if (c) out.push({ lvl: 'red', key: 'c' + c.id, t: `${c.name === 'Kabel' ? 'Kabel' : cap(c.name)} in ${mTxt(c.distM)}`, s: c.h != null ? `${c.h} m über Grund · nach draussen schauen` : 'nach draussen schauen' });
     }
     if (this.air) {
@@ -561,7 +564,20 @@ class GoMap {
     }
     if (key === this.warnKey) return;
     this.warnKey = key;
-    this.$('.gox-warns').innerHTML = show.map(x => `<div class="gox-w" data-l="${x.lvl}"><b>${x.t}</b>${x.s ? `<small>${x.s}</small>` : ''}</div>`).join('');
+    // Warnungen am Platz nachführen: nur eine neue Warnung gleitet herein, Zahlen ändern sich ruhig (kein Flackern jede Sekunde)
+    const box = this.$('.gox-warns'), old = new Map([...box.children].map(el => [el.dataset.key, el]));
+    show.forEach((x, i) => {
+      let el = old.get(x.key);
+      if (el) old.delete(x.key);
+      else { el = document.createElement('div'); el.className = 'gox-w'; el.dataset.key = x.key; el.innerHTML = '<b></b><small></small>'; }
+      if (el.dataset.l !== x.lvl) el.dataset.l = x.lvl;
+      const b = el.firstChild, sm = el.lastChild;
+      if (b.innerHTML !== x.t) b.innerHTML = x.t;
+      if (sm.innerHTML !== (x.s || '')) sm.innerHTML = x.s || '';
+      sm.hidden = !x.s;
+      if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+    });
+    for (const el of old.values()) el.remove();
   }
 
   /* ---- Stationen und Live-Piloten */
@@ -642,6 +658,7 @@ class GoMap {
     if (num(e?.takeoffAt)) this.takeoffAt = e.takeoffAt;
     this.landedAt = num(e?.landedAt) ? e.landedAt : this.fx.at(-1)?.t ?? Date.now();
     this.state('Gelandet');
+    this.tgtCard();
     this.summary(e || {});
   }
   async uploadNow(id) {
