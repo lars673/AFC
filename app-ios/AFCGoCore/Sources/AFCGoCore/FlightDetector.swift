@@ -7,6 +7,8 @@ public enum GoPhase: String, Codable { case ground, flying, landed }
 /// Start: über 15 km/h während 10 s (ein einzelner langsamer Fix unterbricht nicht), oder 30 m Höhe verloren oder
 /// kreisend gewonnen mit Gleitschirm-Fahrt über Grund. Nie im Auto (Bewegungsart) und nie über 120 km/h.
 /// Gerade aus und steigend (Gondel, Luftseilbahn, Sessellift) schiebt den Start auf, bis die Fahrt wie ein Flug aussieht.
+/// Wer kreist wie ein Gleitschirm (1,5 Kreise in einer Minute, 25 m Höhenunterschied), fliegt, auch wenn das iPhone
+/// fälschlich «Auto» meldet: lieber ein Flug zu viel im Flugbuch als ein verlorener.
 /// Landung: 60 s fast still (unter 1,5 m/s, Steigen unter ±0,3 m/s). Der Flug schliesst 3 min nach der Landung;
 /// wer vorher wieder startet (Toplandung), bleibt im selben Flug. Die Aufnahme stoppt 15 min nach der Landung
 /// oder nach 3 h ohne Start.
@@ -26,6 +28,10 @@ public struct FlightDetector {
         public var closeSeconds = 180.0
         public var stopAfterFlight = 15.0 * 60
         public var stopWithoutFlight = 3.0 * 3600
+        public var circleTurn = 540.0
+        public var circleWindow = 60.0
+        public var circleAltWindow = 120.0
+        public var circleAltRange = 25.0
         public init() {}
     }
 
@@ -58,6 +64,8 @@ public struct FlightDetector {
     private var buf: [Sample] = []
     private var fastSince: Double? = nil
     private var fastN = 0, fastOk = 0, slowRun = 0
+    private var rawSince: Double? = nil
+    private var rawSlow = 0
     private var stillSince: Double? = nil
     private var stillN = 0, stillOk = 0, busyRun = 0
     private var sessionStart: Double? = nil
@@ -72,6 +80,7 @@ public struct FlightDetector {
         buf.append(s)
         if let i = buf.firstIndex(where: { $0.t >= s.t - 130_000 }), i > 0 { buf.removeFirst(i) }
         trackFast(s)
+        trackRaw(s)
         trackStill(s)
         var out: [Event] = []
         switch phase {
@@ -125,13 +134,53 @@ public struct FlightDetector {
 
     private mutating func resetFast() { fastSince = nil; fastN = 0; fastOk = 0; slowRun = 0 }
 
-    private func takeoffTime(_ s: Sample) -> Double? {
-        if s.automotive { return nil }
-        if let since = fastSince, isFast(s), s.t - since >= c.takeoffSeconds * 1000,
-           Double(fastOk) >= 0.9 * Double(fastN), !liftRide(s.t) {
-            return since
+    /// Schnelle Fahrt ohne Rücksicht auf die Bewegungsart: gibt beim Kreisen die Startzeit.
+    private mutating func trackRaw(_ s: Sample) {
+        if let g = s.gs, g >= c.takeoffSpeed, g <= c.maxSpeed {
+            if rawSince == nil { rawSince = s.t }
+            rawSlow = 0
+        } else {
+            rawSlow += 1
+            if rawSlow >= 2 || (s.gs ?? 0) > c.maxSpeed { rawSince = nil; rawSlow = 0 }
         }
-        return altTakeoff(s)
+    }
+
+    private func takeoffTime(_ s: Sample) -> Double? {
+        if !s.automotive {
+            if let since = fastSince, isFast(s), s.t - since >= c.takeoffSeconds * 1000,
+               Double(fastOk) >= 0.9 * Double(fastN), !liftRide(s.t) {
+                return since
+            }
+            if let at = altTakeoff(s) { return at }
+        }
+        return circlingFlight(s.t)
+    }
+
+    /// Kreist wie ein Gleitschirm: in den letzten 60 s mindestens 1,5 Kreise in eine Richtung mit Fahrt und in den
+    /// letzten 120 s mindestens 25 m Höhenunterschied. Das kann kein Auto (Parkhaus: zu wenig Höhe, Kehren: wechselnde Richtung).
+    private func circlingFlight(_ now: Double) -> Double? {
+        let w = recent(now, c.circleWindow).filter { x in
+            guard let g = x.gs else { return false }
+            return g >= c.altSpeed && g <= c.maxSpeed
+        }
+        guard Double(w.count) >= c.circleWindow * 0.5, let first = w.first else { return nil }
+        var turn = 0.0
+        var prev: Double? = nil
+        for x in w {
+            guard let t = x.trk else { continue }
+            if let p = prev { turn += wrap(t - p) }
+            prev = t
+        }
+        guard abs(turn) >= c.circleTurn else { return nil }
+        let alts = recent(now, c.circleAltWindow).compactMap { $0.alt }
+        guard let lo = alts.min(), let hi = alts.max(), hi - lo >= c.circleAltRange else { return nil }
+        return rawSince ?? first.t
+    }
+
+    /// Richtungsänderung auf -180..<180 Grad
+    private func wrap(_ d: Double) -> Double {
+        let m = (d + 180).truncatingRemainder(dividingBy: 360)
+        return (m < 0 ? m + 360 : m) - 180
     }
 
     /// Gerade aus und steigend: Bahn oder Lift, noch kein Flug.

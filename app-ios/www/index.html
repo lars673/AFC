@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>AFC – ohne Empfang</title>
+<!-- Offline-Seite der iPhone-App: erscheint, wenn die gehostete AFC nicht lädt. Aufzeichnen geht trotzdem (Plugin AFCGo).
+     Keine Dateien von aussen: alles steht in dieser Datei. -->
+<style>
+  :root { --bg: #0d1410; --panel: #151f19; --line: #2a392f; --ink: #e9f0ea; --muted: #a2b3a7; --btn: #2747c9; --ok: #4ade80; --rec: #f87171; --end: #7f1d1d; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 400 17px/1.45 -apple-system, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+  body { min-height: 100dvh; padding: calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 18px); display: flex; flex-direction: column; gap: 14px; -webkit-user-select: none; user-select: none; }
+  header { display: flex; align-items: center; gap: 12px; }
+  header svg { width: 46px; height: 46px; flex: none; }
+  h1 { font-size: 21px; margin: 0; }
+  .sub { color: var(--muted); margin: 2px 0 0; font-size: 15px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px; }
+  .state { font-weight: 700; }
+  .state.rec::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--rec); margin-right: 8px; vertical-align: 1px; animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .state.rec::before { animation: none; } }
+  .nums { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px; margin-top: 12px; }
+  .n b { display: block; font-size: 46px; line-height: 1.05; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .n small { color: var(--muted); font-size: 14px; }
+  .row { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px; margin-top: 12px; }
+  button, .btn { appearance: none; -webkit-appearance: none; border: 0; border-radius: 14px; padding: 17px 16px; font: 600 18px/1.2 -apple-system, system-ui, sans-serif; color: #fff; background: var(--btn); width: 100%; text-align: center; text-decoration: none; display: block; touch-action: manipulation; }
+  .sec { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+  .end { position: relative; overflow: hidden; background: var(--end); }
+  .end i { position: absolute; inset: 0; background: rgba(255, 255, 255, .2); transform-origin: left; transform: scaleX(0); }
+  .end.press i { transition: transform 1.5s linear; transform: scaleX(1); }
+  .end span { position: relative; }
+  .hint { color: var(--muted); font-size: 14px; margin: -4px 0 0; text-align: center; }
+  .msg { margin: 0; }
+  .ok { color: var(--ok); font-weight: 600; }
+  .grow { flex: 1; }
+  [hidden] { display: none !important; }
+  .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .62); display: flex; align-items: flex-end; padding: 18px 18px calc(env(safe-area-inset-bottom) + 18px); }
+  .sheet { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 12px; width: 100%; }
+  .sheet h2 { margin: 0; font-size: 23px; line-height: 1.2; }
+</style>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="114" fill="#0e7490"/><g fill="#fff"><path d="M73.88 253.6A184.2 184.2 0 0 1 438.12 253.6H396.62A143.3 143.3 0 0 0 115.38 253.6Z"/><circle cx="256" cy="358" r="25"/></g><path d="M256 358L158.35 172M256 358L353.65 172" stroke="#fff" stroke-width="7.1"/></svg>
+  <div><h1 id="title">Kein Empfang</h1><p class="sub" id="sub">AFC ist gerade nicht erreichbar. Aufzeichnen geht trotzdem.</p></div>
+</header>
+
+<section class="card" id="rec">
+  <div class="state" id="state">Bereit zum Aufzeichnen</div>
+  <div class="nums" id="nums" hidden>
+    <div class="n"><b id="alt">–</b><small>m Höhe</small></div>
+    <div class="n"><b id="vz">–</b><small>m/s Steigen</small></div>
+    <div class="n"><b id="gs">–</b><small>km/h über Grund</small></div>
+    <div class="n"><b id="dur">–</b><small>Flugzeit</small></div>
+  </div>
+  <div class="row" id="row" hidden><span id="gps">Sucht GPS …</span><span id="bat"></span></div>
+</section>
+
+<button type="button" id="go">Aufzeichnen</button>
+<button type="button" id="end" class="end" hidden><i></i><span>Zum Beenden gedrückt halten</span></button>
+<p class="hint" id="hint" hidden>Die Aufnahme läuft auch mit dunklem Bildschirm weiter.</p>
+
+<section class="card" id="pend" hidden><p class="msg" id="pendT"></p></section>
+<div class="grow"></div>
+<button type="button" id="retry" class="sec">Nochmals verbinden</button>
+
+<div class="overlay" id="notice" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="noticeT">
+    <h2 id="noticeT">AFC Go ist kein Fluginstrument</h2>
+    <p class="msg">Position, Lufträume, Kabel und Gleitzahl können ungenau oder veraltet sein. Verbindlich sind die amtlichen Karten. Du bist im Flug allein verantwortlich: Schau nach draussen, nicht aufs Handy. Deine Live-Position sehen nur die Gruppen, die du auswählst.</p>
+    <button type="button" id="noticeOk">Verstanden</button>
+    <a class="btn sec" href="https://afc-production.up.railway.app/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen</a>
+  </div>
+</div>
+
+<div class="overlay" id="perm" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="permT">
+    <h2 id="permT">Standort erlauben</h2>
+    <p class="msg" id="permX"></p>
+    <button type="button" id="permSet">Einstellungen öffnen</button>
+    <button type="button" id="permNo" class="sec">Schliessen</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+(() => {
+  const HOST = 'https://afc-production.up.railway.app/';
+  const P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AFCGo;
+  const $ = s => document.querySelector(s);
+  const S = { recording: false, phase: 'ground', takeoffAt: null, landedAt: null, last: null, batt: null };
+  const show = (el, on) => { el.hidden = !on; };
+  const num = v => typeof v === 'number' && Number.isFinite(v);
+  const fmtAlt = m => (num(m) ? String(Math.round(m)) : '–');
+  const fmtVz = v => {
+    if (!num(v)) return '–';
+    const r = Math.round(v * 10) / 10;
+    return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r).toFixed(1).replace('.', ',');
+  };
+  const fmtKmh = ms => (num(ms) ? String(Math.round(ms * 3.6)) : '–');
+  const fmtDur = ms => {
+    if (!num(ms) || ms < 0) return '–';
+    const m = Math.floor(ms / 60000);
+    return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
+  };
+
+  function render() {
+    const rec = S.recording, f = S.last;
+    $('#state').textContent = !rec ? 'Bereit zum Aufzeichnen' : S.phase === 'flying' ? 'Im Flug' : S.phase === 'landed' ? 'Gelandet' : 'Aufnahme läuft, wartet auf den Start';
+    $('#state').classList.toggle('rec', rec);
+    show($('#nums'), rec); show($('#row'), rec); show($('#hint'), rec);
+    show($('#go'), !rec && !!P); show($('#end'), rec);
+    $('#alt').textContent = fmtAlt(f && f.alt);
+    $('#vz').textContent = fmtVz(f && f.vz);
+    $('#gs').textContent = fmtKmh(f && f.gs);
+    $('#dur').textContent = S.phase !== 'ground' && num(S.takeoffAt) ? fmtDur((num(S.landedAt) ? S.landedAt : Date.now()) - S.takeoffAt) : '–';
+    $('#gps').textContent = !f ? 'Sucht GPS …' : Date.now() - f.t > 10000 ? 'Kein GPS' : 'GPS ±' + Math.round(f.acc || 0) + ' m';
+    $('#bat').textContent = num(S.batt) ? 'Akku ' + Math.round(S.batt * 100) + ' %' : '';
+  }
+
+  function apply(st) {
+    if (!st) return;
+    S.recording = !!st.recording;
+    S.phase = st.phase || 'ground';
+    S.takeoffAt = num(st.takeoffAt) ? st.takeoffAt : null;
+    S.landedAt = num(st.landedAt) ? st.landedAt : null;
+    if (num(st.battery)) S.batt = st.battery;
+    render();
+  }
+
+  async function pending() {
+    try {
+      const r = await P.flights();
+      const n = ((r && r.flights) || []).filter(f => !f.uploaded).length;
+      show($('#pend'), n > 0);
+      $('#pendT').textContent = n === 1
+        ? '1 Flug wartet auf dem iPhone. Er kommt ins Flugbuch, sobald AFC wieder erreichbar ist.'
+        : n + ' Flüge warten auf dem iPhone. Sie kommen ins Flugbuch, sobald AFC wieder erreichbar ist.';
+    } catch (e) { /* kommt beim nächsten Mal */ }
+  }
+
+  async function refresh() {
+    if (!P) return;
+    try { apply(await P.status()); } catch (e) { /* App startet noch */ }
+    if (S.recording) {
+      try {
+        const r = await P.track({ since: S.last ? S.last.t : 0 });
+        const list = (r && r.fixes) || [];
+        if (list.length) { S.last = list[list.length - 1]; render(); }
+      } catch (e) { /* kommt mit dem nächsten Fix */ }
+    }
+    pending();
+  }
+
+  function sheet(id) {
+    return new Promise(res => {
+      const el = $(id);
+      show(el, true);
+      el.onclick = e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        show(el, false);
+        res(b.id);
+      };
+    });
+  }
+
+  async function start() {
+    const st = await P.status().catch(() => ({}));
+    if (!(st && st.noticeOk) && localStorage.getItem('afcGoNoticeOk') !== '1') {
+      if ((await sheet('#notice')) !== 'noticeOk') return;
+      localStorage.setItem('afcGoNoticeOk', '1');
+    }
+    const perm = await P.requestPermissions().catch(() => null);
+    const loc = perm && perm.location;
+    if (loc !== 'granted') {
+      $('#permX').textContent = loc === 'reduced'
+        ? 'Schalte «Genauer Standort» ein, sonst wird die Spur ungenau: Einstellungen › AFC › Standort.'
+        : 'AFC Go braucht deinen Standort für die Aufzeichnung. Erlaube ihn unter Einstellungen › AFC › Standort: «Beim Verwenden der App» und «Genauer Standort».';
+      if ((await sheet('#perm')) === 'permSet') P.openSettings().catch(() => {});
+      return;
+    }
+    try {
+      apply(await P.start({ pilot: '', glider: '', account: '' }));
+      $('#sub').textContent = 'Aufnahme läuft. Der Flug kommt ins Flugbuch, sobald AFC wieder erreichbar ist.';
+    } catch (e) {
+      $('#sub').textContent = 'Aufzeichnen hat nicht geklappt. Versuche es nochmals.';
+    }
+  }
+
+  let pressT = null;
+  const end = $('#end');
+  const unpress = () => { if (pressT) { clearTimeout(pressT); pressT = null; } end.classList.remove('press'); };
+  end.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (pressT) return;
+    end.classList.add('press');
+    pressT = setTimeout(async () => {
+      pressT = null;
+      end.classList.remove('press');
+      let r = null;
+      try { r = await P.stop(); } catch (err) { $('#sub').textContent = 'Beenden hat nicht geklappt.'; return; }
+      S.recording = false; S.phase = 'ground';
+      render();
+      $('#sub').textContent = r && r.flight ? 'Flug gespeichert. Er kommt ins Flugbuch, sobald AFC wieder erreichbar ist.' : 'Kein Flug aufgezeichnet.';
+      pending();
+    }, 1500);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => end.addEventListener(ev, unpress));
+
+  // Zurück zur gehosteten AFC, sobald sie antwortet. Während einer Aufnahme nur auf Tippen (keine Überraschung im Flug).
+  const reachable = () => fetch(HOST + 'manifest.json?ping=' + Date.now(), { mode: 'no-cors', cache: 'no-store' }).then(() => true, () => false);
+  let checking = false;
+  async function tick() {
+    if (checking || document.hidden) return;
+    checking = true;
+    const ok = navigator.onLine !== false && await reachable();
+    checking = false;
+    if (!ok) return;
+    const now = Date.now(), b = JSON.parse(sessionStorage.getItem('afcBack') || '[]').filter(t => now - t < 120000);
+    if (!S.recording && b.length < 3) {
+      b.push(now);
+      sessionStorage.setItem('afcBack', JSON.stringify(b));
+      location.replace(HOST);
+      return;
+    }
+    $('#title').textContent = 'Wieder Empfang';
+    $('#sub').textContent = S.recording ? 'Tippe auf «AFC öffnen». Die Aufnahme läuft dabei weiter.' : 'Tippe auf «AFC öffnen».';
+    $('#retry').textContent = 'AFC öffnen';
+  }
+  $('#retry').addEventListener('click', () => location.replace(HOST));
+
+  if (!P) {
+    $('#sub').textContent = 'Diese Seite gehört zur iPhone-App AFC.';
+    render();
+    return;
+  }
+  $('#go').addEventListener('click', start);
+  P.addListener('fix', f => { S.last = f; render(); });
+  P.addListener('phase', e => {
+    S.phase = (e && e.phase) || 'ground';
+    S.takeoffAt = e && num(e.takeoffAt) ? e.takeoffAt : null;
+    S.landedAt = e && num(e.landedAt) ? e.landedAt : null;
+    render();
+  });
+  P.addListener('flight', () => pending());
+  P.addListener('battery', e => { if (e && num(e.level)) { S.batt = e.level; render(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); tick(); } });
+  setInterval(() => { if (S.recording) render(); }, 1000);
+  setInterval(tick, 15000);
+  setTimeout(tick, 4000);
+  render();
+  refresh();
+})();
+</script>
+</body>
+</html>

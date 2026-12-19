@@ -1,0 +1,19 @@
+{
+  "name": "afc-ios",
+  "private": true,
+  "version": "1.0.0",
+  "description": "AFC als iPhone-App: lädt die gehostete AFC und zeichnet mit AFC Go Flüge auf (Capacitor).",
+  "scripts": {
+    "sync": "cap sync ios"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  }
+}

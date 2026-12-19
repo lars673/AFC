@@ -209,8 +209,11 @@ class GoMap {
     let st = await P.status();
     if (!st?.recording) {
       const perm = await P.requestPermissions().catch(() => null);
-      if (perm && perm.location && perm.location !== 'granted') {
-        this.problem('Standort erlauben', 'AFC Go braucht den Standort «Immer», damit es auch mit dunklem Bildschirm aufzeichnet: Einstellungen › AFC › Standort.', true);
+      const loc = perm?.location;
+      if (loc && loc !== 'granted') {
+        this.problem('Standort erlauben', loc === 'reduced'
+          ? 'Schalte «Genauer Standort» ein, sonst wird die Spur ungenau: Einstellungen › AFC › Standort.'
+          : 'AFC Go braucht deinen Standort für die Aufzeichnung. Erlaube ihn unter Einstellungen › AFC › Standort: «Beim Verwenden der App» und «Genauer Standort». Die Aufnahme läuft dann auch mit dunklem Bildschirm.', true);
         return;
       }
       const pil = this.h.pilot?.() || {};
