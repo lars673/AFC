@@ -70,6 +70,27 @@ final class FlightDetectorTests: XCTestCase {
         XCTAssertTrue(r2.events.isEmpty, "130 km/h ist kein Gleitschirm")
     }
 
+    func testCirclingFlightIsRecordedEvenIfTheIPhoneThinksItIsInACar() {
+        var r = Run()
+        r.feed(30, gs: 0)
+        r.feed(120, gs: 9, vz: -1, trk: 0, automotive: true)          // Gleitflug, das iPhone meldet fälschlich «Auto»
+        XCTAssertTrue(r.events.isEmpty, "gerade aus mit «Auto»: noch kein Start \(r.events)")
+        r.feed(60, gs: 8, vz: 1.5, turn: 20, automotive: true)        // kreist im Aufwind
+        XCTAssertEqual(r.times(isTakeoff).count, 1, "\(r.events)")
+        XCTAssertEqual(r.events.first?.e, .takeoff(at: 31_000), "Start beim ersten schnellen Fix")
+    }
+
+    func testParkingGarageMountainRoadAndMotorwayInACarAreNoFlight() {
+        var r = Run()
+        r.feed(90, gs: 3, vz: 0.1, trk: 0, turn: -12, automotive: true)   // Parkhaus-Spirale
+        for _ in 0..<10 {                                                  // Passstrasse mit Kehren
+            r.feed(15, gs: 10, vz: 1.0, turn: 12, automotive: true)
+            r.feed(15, gs: 10, vz: 1.0, turn: -12, automotive: true)
+        }
+        r.feed(300, gs: 25, vz: 0, turn: 0, automotive: true)             // Autobahn
+        XCTAssertTrue(r.events.isEmpty, "\(r.events)")
+    }
+
     func testNoTakeoffInCableCarOrAtTheTopStation() {
         var r = Run()
         r.feed(20 * 60, gs: 3, vz: 0.8, trk: 140)       // Gondel, langsam steigend, gerade
@@ -177,5 +198,29 @@ final class FlightDetectorTests: XCTestCase {
         var r2 = Run()
         r2.feed(3 * 3600 + 5, gs: 1.0, vz: 0, turn: 10)   // wandert herum, startet nie
         XCTAssertEqual(r2.times { $0 == .stop }.first ?? 0, 3 * 3600, accuracy: 2)
+    }
+}
+
+final class CarStateTests: XCTestCase {
+    func testCarHoldsThroughShortStopsAndEndsWhenWalking() {
+        var c = CarState()
+        XCTAssertFalse(c.automotive(at: 0))
+        c.update(t: 10, automotive: true, onFoot: false, confident: true)
+        XCTAssertTrue(c.automotive(at: 11))
+        c.update(t: 100, automotive: false, onFoot: false, confident: true)   // Ampel: steht still
+        XCTAssertTrue(c.automotive(at: 219), "kurzer Halt bleibt «Auto»")
+        XCTAssertFalse(c.automotive(at: 221), "nach 2 min Stillstand nicht mehr")
+        c.update(t: 300, automotive: true, onFoot: false, confident: true)
+        c.update(t: 400, automotive: false, onFoot: true, confident: true)    // ausgestiegen, geht
+        XCTAssertFalse(c.automotive(at: 401), "Gehen beendet «Auto» sofort")
+    }
+
+    func testUnsureReportsAreIgnored() {
+        var c = CarState()
+        c.update(t: 0, automotive: true, onFoot: false, confident: false)
+        XCTAssertFalse(c.automotive(at: 1))
+        c.update(t: 1, automotive: true, onFoot: false, confident: true)
+        c.update(t: 2, automotive: false, onFoot: true, confident: false)
+        XCTAssertTrue(c.automotive(at: 3))
     }
 }
