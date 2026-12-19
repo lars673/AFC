@@ -1448,6 +1448,9 @@ const acceptTerms = uid => dbRun('UPDATE users SET terms=? WHERE id=?', [JSON.st
 // AFC Go: Hinweis «AFC Go ist kein Fluginstrument» vor der ersten Nutzung, «Verstanden» pro Konto mit Datum
 if (!dbAll('PRAGMA table_info(users)').some(c => c.name === 'go_ok')) db.exec('ALTER TABLE users ADD COLUMN go_ok TEXT;');
 const GO_OK_VER = '2026-12';   // Fassung des Hinweises; bei einer Änderung erhöhen, dann wird er neu gezeigt
+// AFC Go (Flugkarte und Aufzeichnung im Flug) sehen zuerst nur Admins und wer die iPhone-App hat, bis der erste echte
+// Testflug geklappt hat (Lars, 19.12.2026). Alle anderen sehen weiter «Flugtag». AFC_GO=1 schaltet es für alle ein.
+const GO_ALL = () => process.env.AFC_GO === '1';
 const goOkOf = u => { try { const g = JSON.parse(u.go_ok || 'null'); return g?.v === GO_OK_VER ? { v: g.v, at: g.at } : null; } catch { return null; } };
 const REF_MAX = 5, REF_DAYS = 30;   // persönlicher Einladungslink jedes Piloten: 5 Kollegen, 30 Tage, dann neu
 const GROUP_MAX = 50;
@@ -1632,7 +1635,7 @@ function meResponse(u) {
   // Abschluss-Umfrage: sobald der Admin sie freischaltet, bis der Pilot sie beantwortet hat
   const survey = !!kvGet('survey') && !dbGet("SELECT 1 x FROM feedback WHERE uid=? AND kind='survey'", [u.id]);
   const tm = termsOf(u);
-  return { ok: true, auth: true, terms: { v: TERMS_VER, ok: tm?.v === TERMS_VER, due: TERMS_PROMPT && u.role !== 'admin' && tm?.v !== TERMS_VER }, goOk: goOkOf(u), twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
+  return { ok: true, auth: true, terms: { v: TERMS_VER, ok: tm?.v === TERMS_VER, due: TERMS_PROMPT && u.role !== 'admin' && tm?.v !== TERMS_VER }, goOk: goOkOf(u), go: GO_ALL() || u.role === 'admin', twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
 }
 /* ------------------------------------------------------------------ Flugschul-Modus (lib/schule.js) */
 function dropClass(id) {

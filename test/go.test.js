@@ -203,7 +203,10 @@ test('Zahlenformat für die Flugkarte', () => {
 test('Reiter «AFC Go» ersetzt «Flugtag», alter Reiter und alte Links führen zu AFC Go, Hinweis wörtlich', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-  assert.match(html, /data-tab="go"[^>]*>.*<span>AFC Go<\/span>/);
+  // bis AFC Go für alle frei ist, steht im HTML «Flugtag»; goTab() macht daraus «AFC Go» für Admins, die iPhone-App und mit AFC_GO=1 für alle
+  assert.match(html, /data-tab="go"[^>]*>.*<span>Flugtag<\/span>/);
+  assert.match(app, /true: '<svg[^']*<span>AFC Go<\/span>'/);
+  assert.match(app, /const goOn = \(\) => !!goPlugin\(\) \|\| !!ME\.go \|\| isAdminMe\(\);/);
   assert.doesNotMatch(html, /data-tab="day"/);
   assert.match(html, /<section id="v-go" class="view"/);
   assert.match(app, /store\.get\('tab'\) === 'day' \? 'go'/);

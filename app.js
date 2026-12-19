@@ -1234,6 +1234,20 @@ const goPlugin = () => (window.Capacitor?.isNativePlatform?.() && window.Capacit
 const goCanSave = () => ME.state?.auth === false || !!ME.user;
 /** Konto, dem ein Flug auf dem iPhone gehört (null: AFC ohne Konten). Flüge eines anderen Kontos bleiben auf dem iPhone. */
 const goAccount = () => ME.user?.id || null;
+// Wer sieht AFC Go (Flugkarte, Aufzeichnen)? Zuerst nur Admins und die iPhone-App, bis der erste echte Testflug geklappt hat
+// (Lars, 19.12.2026); der Server sagt es mit «go» in /api/me (AFC_GO=1: alle). Alle anderen sehen wie bisher «Flugtag»: gleicher Inhalt ohne Flugkarte.
+const goOn = () => !!goPlugin() || !!ME.go || isAdminMe();
+const GO_TAB = {
+  true: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5C5.6 6.2 8.6 4.6 12 4.6s6.4 1.6 9 4.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4.6 9.6L12 17.4l7.4-7.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="19.3" r="1.8" fill="currentColor"/></svg><span>AFC Go</span>',
+  false: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4 4 10-10M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Flugtag</span>'
+};
+function goTab() {
+  const b = document.querySelector('[role="tab"][data-tab="go"]'); if (!b) return;
+  const on = String(goOn()), was = b.dataset.on;
+  if (was === on) return;
+  b.dataset.on = on; b.innerHTML = GO_TAB[on];
+  if (was !== undefined && S.tab === 'go') renderGo();   // erst nach dem Anmelden klar: Ansicht neu
+}
 const goOk = () => ME.goOk?.v === GO_OK_VER || store.get('goOk')?.v === GO_OK_VER;
 async function setGoOk() {
   store.set('goOk', { v: GO_OK_VER, at: new Date().toISOString() });
@@ -1291,10 +1305,22 @@ async function goPendingLoad() {
   if (b) b.textContent = GO.rec ? 'Aufnahme läuft: Karte öffnen' : 'Flug aufzeichnen';
 }
 function renderGo() {
-  const el = $('#v-go'), P = goPlugin();
+  const el = $('#v-go'), P = goPlugin(), on = goOn();
   const key = 'check.' + todayKey(), done = store.get(key, []), n = done.length, all = n >= CHECKS.length;
   const st = S.plan?.stations || [], q = S.plan?.quality?.stations || [];
-  el.innerHTML = `
+  const qTab = `${q.length ? `<div class="tw"><table class="plain"><thead><tr><th>Station</th><th>Wind Ø-Fehler</th><th>Böen</th><th>Richtung</th><th>Messungen</th></tr></thead><tbody>${q.map(r => `<tr><td>${esc(r.name)}</td><td>${num(r.windMae) ? r.windMae.toFixed(1) + ' km/h' : '–'}${num(r.windBias) && Math.abs(r.windBias) >= 2 ? ` <span class="srow-sub">(${r.windBias > 0 ? 'zu schwach' : 'zu stark'} prognostiziert)</span>` : ''}</td><td>${num(r.gustMae) ? r.gustMae.toFixed(1) : '–'}</td><td>${num(r.dirMae) ? Math.round(r.dirMae) + '°' : '–'}</td><td>${r.n}</td></tr>`).join('')}</tbody></table></div><p class="fine">Prognose 3 Stunden im Voraus gegen die spätere Messung, letzte 7 Tage. Je kleiner der Fehler, desto verlässlicher die Prognose an dieser Station.</p>` : '<div class="empty">Die Auswertung braucht etwa einen Tag Laufzeit, bis genug Vergleiche vorliegen.</div>'}`;
+  const chk = `
+    <details class="panel chk-box" ${all ? '' : 'open'}><summary><span class="chk-h"><b>Vor dem Start</b><span class="chk-n${all ? ' ok' : ''}">${all ? '✓ alles erledigt' : `${n} von ${CHECKS.length}`}</span></span><span class="chk-bar" aria-hidden="true"><i style="width:${Math.round(n / CHECKS.length * 100)}%"></i></span></summary>
+      ${CHECKS.map((c, i) => `<label class="chk"><input type="checkbox" data-act="check" data-i="${i}" ${done.includes(i) ? 'checked' : ''}><span>${esc(c)}</span></label>`).join('')}
+      <p class="fine">Die Liste gilt für heute und wird morgen zurückgesetzt. <a href="https://www.skybriefing.com/" target="_blank" rel="noopener">Skybriefing</a> · <a href="https://map.geo.admin.ch/" target="_blank" rel="noopener">Karte des Bundes</a></p>
+    </details>
+`;
+  const mess = `
+    <div class="panel"><h3>Messwerte jetzt</h3>
+      ${stationCards(st)}
+    </div>`;
+  // ohne AFC Go: wie bisher «Flugtag» (Messwerte, Startcheck, Prognose-Güte), ohne Flugkarte und ohne Standort
+  el.innerHTML = on ? `
     <div class="panel go-hero">
       <div class="go-hero-h">${GO_SVG}<div><h2>AFC Go</h2><p class="fine">${P ? 'Zeichnet deinen Flug auf, auch mit dunklem Bildschirm. Nach der Landung ist er im Flugbuch.' : 'Die Karte für den Flug: Spur, Steigen, Landeplätze mit Gleitzahl, Lufträume und Kabel.'}</p></div></div>
       ${goSiteHtml(goNear())}
@@ -1302,17 +1328,15 @@ function renderGo() {
       <p class="fine go-sub">${P ? '' : 'Aufzeichnen geht in der iPhone-App, auch mit dunklem Bildschirm. Im Browser zeigt die Karte nur, wo du bist. '}<button type="button" class="linkbtn" data-act="godemo">So sieht es im Flug aus</button></p>
     </div>
     <div id="goPending">${goPendingHtml()}</div>
-    ${dayAskHtml()}
-    <details class="panel chk-box" ${all ? '' : 'open'}><summary><span class="chk-h"><b>Vor dem Start</b><span class="chk-n${all ? ' ok' : ''}">${all ? '✓ alles erledigt' : `${n} von ${CHECKS.length}`}</span></span><span class="chk-bar" aria-hidden="true"><i style="width:${Math.round(n / CHECKS.length * 100)}%"></i></span></summary>
-      ${CHECKS.map((c, i) => `<label class="chk"><input type="checkbox" data-act="check" data-i="${i}" ${done.includes(i) ? 'checked' : ''}><span>${esc(c)}</span></label>`).join('')}
-      <p class="fine">Die Liste gilt für heute und wird morgen zurückgesetzt. <a href="https://www.skybriefing.com/" target="_blank" rel="noopener">Skybriefing</a> · <a href="https://map.geo.admin.ch/" target="_blank" rel="noopener">Karte des Bundes</a></p>
-    </details>
-    <div class="panel"><h3>Messwerte jetzt</h3>
-      ${stationCards(st)}
-    </div>
+    ${dayAskHtml()}${chk}${mess}
     <details class="panel go-q"><summary><b>Wie gut war die Prognose?</b></summary>
-      ${q.length ? `<div class="tw"><table class="plain"><thead><tr><th>Station</th><th>Wind Ø-Fehler</th><th>Böen</th><th>Richtung</th><th>Messungen</th></tr></thead><tbody>${q.map(r => `<tr><td>${esc(r.name)}</td><td>${num(r.windMae) ? r.windMae.toFixed(1) + ' km/h' : '–'}${num(r.windBias) && Math.abs(r.windBias) >= 2 ? ` <span class="srow-sub">(${r.windBias > 0 ? 'zu schwach' : 'zu stark'} prognostiziert)</span>` : ''}</td><td>${num(r.gustMae) ? r.gustMae.toFixed(1) : '–'}</td><td>${num(r.dirMae) ? Math.round(r.dirMae) + '°' : '–'}</td><td>${r.n}</td></tr>`).join('')}</tbody></table></div><p class="fine">Prognose 3 Stunden im Voraus gegen die spätere Messung, letzte 7 Tage. Je kleiner der Fehler, desto verlässlicher die Prognose an dieser Station.</p>` : '<div class="empty">Die Auswertung braucht etwa einen Tag Laufzeit, bis genug Vergleiche vorliegen.</div>'}
-    </details>`;
+      ${qTab}
+    </details>`
+    : `
+    ${dayAskHtml()}${mess}${chk}
+    <div class="panel"><h3>Wie gut war die Prognose?</h3>
+      ${qTab}
+    </div>`;
   if (P) goPendingLoad();
 }
 function goLocate() {
@@ -5646,7 +5670,7 @@ matchMedia('(min-width: 900px)').addEventListener?.('change', () => { if (S.tab 
 
 /* ---------------------------------------------------------------- Konten (Testphase) */
 // Der Mac kennt die Piloten. Ohne Konto auf dem Mac (alter Betrieb) läuft alles wie bisher ohne Anmeldung.
-const ME = { state: null, user: store.get('me')?.user || null, profile: store.get('me')?.profile || {}, prefs: {}, stats: store.get('me')?.stats || null, survey: false, gate: null };
+const ME = { state: null, user: store.get('me')?.user || null, profile: store.get('me')?.profile || {}, prefs: {}, stats: store.get('me')?.stats || null, go: !!store.get('me')?.go, survey: false, gate: null };
 const isAdminMe = () => ME.user?.role === 'admin';
 const jsonPost = (url, body, method = 'POST') => rawFetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-AFC-Client': clientId }, body: body === undefined ? undefined : JSON.stringify(body) })
   .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || 'Fehler ' + r.status), { data: j }); return j; });
@@ -5660,13 +5684,14 @@ function renderMe() {
   const b = $('#meBtn');
   if (b) { b.innerHTML = avatarHtml(ME.user); b.setAttribute('aria-label', ME.user ? `Mein Profil (${ME.user.name})` : 'Mein Profil'); }
   const f = $('#fbBtn'); if (f) f.hidden = !ME.user;
+  goTab();
 }
 function setMe(j) {
   ME.user = j.user; ME.twofa = j.twofa || null; ME.profile = j.profile || {}; ME.prefs = j.prefs || {}; ME.stats = j.stats || null; ME.survey = !!j.survey; ME.test = j.test || null; ME.schule = j.schule || null; applySrc(j.src);
-  ME.goOk = j.goOk || null;
+  ME.goOk = j.goOk || null; ME.go = !!j.go;
   if (!ME.goOk && j.user && store.get('goOk')?.v === GO_OK_VER) setGoOk();   // ohne Empfang bestätigt: jetzt nachtragen
   if (j.terms?.due) termsPrompt(j.terms.v);
-  store.set('me', { user: ME.user, profile: ME.profile, stats: ME.stats });
+  store.set('me', { user: ME.user, profile: ME.profile, stats: ME.stats, go: ME.go });
   renderMe();
 }
 // Nutzungsbedingungen: wer die aktuelle Fassung noch nicht angenommen hat (bestehende Konten), sieht vor der App einmal diese Seite.
@@ -5717,7 +5742,7 @@ async function authInit() {
       if (st.auth && !st.user) { showGate('login', { msg: 'Dieser Link ist nicht mehr gültig oder wurde schon benutzt. Hast du schon ein Konto? Dann hier anmelden. Sonst bitte Lars um einen neuen Link.' }); return false; }
     }
     if (st.auth && !st.user) { for (const k of PERSONAL) store.del(k); ME.user = null; showGate('login'); return false; }
-    if (!st.auth) { ME.user = null; store.del('me'); renderMe(); return true; }
+    if (!st.auth) { ME.user = null; ME.go = true; store.del('me'); renderMe(); return true; }   // ohne Konten (eigener Server): alles an
     const j = await rawFetch('/api/me', { cache: 'no-store' }).then(x => x.json());
     setMe(j); applyServerPrefs(j);
     return true;
@@ -6123,7 +6148,7 @@ async function deleteAccount() {
 }
 
 /* ---- Testphase: Rückmeldungen, «heute nicht gestartet», Umfrage */
-const TAB_NAMES = { decide: 'Entscheid', map: 'Karte', learn: 'Lernen', lage: 'Lage', day: 'Flugtag', go: 'AFC Go', book: 'Flugbuch', profile: 'Profil' };
+const TAB_NAMES = { decide: 'Entscheid', map: 'Karte', learn: 'Lernen', lage: 'Lage', day: 'Flugtag', get go() { return goOn() ? 'AFC Go' : 'Flugtag'; }, book: 'Flugbuch', profile: 'Profil' };
 const FB_KINDS = { idea: ['Idee', 'Was fehlt dir, was würde AFC besser machen?'], bug: ['Fehler', 'Was ist passiert? Was hast du davor angetippt?'], forecast: ['Prognose', 'Wo lag AFC daneben? Startplatz, Tag, Uhrzeit, was war wirklich?'], praise: ['Lob', 'Was gefällt dir?'] };
 function feedbackForm(kind = 'idea') {
   const site = S.detailData?.site && $('#siteDlg').open ? S.detailData.site : null;

@@ -1,4 +1,5 @@
-// AFC Go auf dem Server: IGC-Datei zum Flug (hochladen, herunterladen, löschen) und «Verstanden» für den Hinweis.
+// AFC Go auf dem Server: IGC-Datei zum Flug (hochladen, herunterladen, löschen), «Verstanden» für den Hinweis
+// und wer AFC Go schon sieht (zuerst nur Admins und die iPhone-App, AFC_GO=1 für alle).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -96,5 +97,36 @@ test('AFC Go: IGC-Datei zum Flug, Löschen mit Flug und Konto, «Verstanden» f�
     child.kill();
     await mock.close();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** Server mit Mock-Daten starten; json(method, pfad, body, cookie) wie oben. */
+async function serve(port, env = {}) {
+  const mock = await startMock('good');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afc-go-'));
+  const base = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['server.js'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, PORT: String(port), AFC_DATA_DIR: dir, AFC_OPENMETEO_URL: mock.url, AFC_SMN_URL: mock.url, AFC_STATION_META_URL: mock.url + '/meta_stations.csv', AFC_UPDATE_CHECK: '0', AFC_AIRSPACE_URL: mock.url, AFC_OBSTACLE_URL: mock.url + '/ch.bazl.luftfahrthindernis/luftfahrthindernis/luftfahrthindernis_4326.kmz', AFC_BACKUP_DIR: '', XPC_SERVICE_NAME: '', AFC_AUTOSTART: '', AFC_GO: '', ...env }, stdio: 'ignore' });
+  const json = async (method, p, body, cookie) => {
+    const r = await fetch(base + p, { method, headers: { 'X-AFC-Client': 'testgeraet-12345', 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const set = r.headers.get('set-cookie');
+    return { status: r.status, json: await r.json().catch(() => null), cookie: set ? set.split(';')[0] : null };
+  };
+  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/plan')).status === 200) break; } catch {} await new Promise(r => setTimeout(r, 250)); }
+  return { json, stop: async () => { child.kill(); await mock.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test('AFC Go zuerst nur für Admins (und in der iPhone-App), Tester sehen weiter «Flugtag»; AFC_GO=1 schaltet es für alle ein', async () => {
+  for (const [port, env, pilot] of [[18862, {}, false], [18863, { AFC_GO: '1' }, true]]) {
+    const s = await serve(port, env);
+    try {
+      const ad = await s.json('POST', '/api/auth/setup', { name: 'Lars', email: 'lars@test.ch', password: 'Niesen-Soaring' });
+      assert.equal(ad.status, 200);
+      assert.equal((await s.json('GET', '/api/me', null, ad.cookie)).json.go, true, 'Admin sieht AFC Go');
+      const inv = await s.json('POST', '/api/admin/invite', { note: 'Beat' }, ad.cookie);
+      assert.equal(inv.status, 200);
+      const be = await s.json('POST', '/api/auth/register', { invite: inv.json.code, name: 'Beat', email: 'beat@test.ch', password: 'Grindelwald-1', terms: 'on' });
+      assert.equal(be.status, 200);
+      assert.equal((await s.json('GET', '/api/me', null, be.cookie)).json.go, pilot, env.AFC_GO ? 'mit AFC_GO=1 sehen es alle' : 'Tester sehen zuerst «Flugtag»');
+    } finally { await s.stop(); }
   }
 });

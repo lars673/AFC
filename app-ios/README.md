@@ -60,6 +60,11 @@ Das machst du nur einmal. Danach baut GitHub jede neue Version auf Knopfdruck.
    (deine Apple-ID) hinzufügen. Dann auf dem iPhone die App «TestFlight» laden,
    Einladung annehmen und AFC installieren.
 
+Die App lädt AFC vom Live-Server. AFC Go erscheint darin erst, wenn die Version mit
+AFC Go live ist. Bis zum ersten echten Testflug sehen AFC Go nur Admins und wer die
+iPhone-App hat, alle anderen sehen weiter «Flugtag». Für alle einschalten: Variable
+`AFC_GO=1` bei Railway, oder Claude stellt es in der nächsten Version um.
+
 Die Frage nach der Verschlüsselung (Exportbestimmungen) beantwortet die App selbst
 (`ITSAppUsesNonExemptEncryption = NO`, AFC benutzt nur das normale HTTPS).
 
