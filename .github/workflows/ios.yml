@@ -1,0 +1,29 @@
+# iPhone-App (app-ios/): Tests des Rekorder-Kerns auf einem Mac von GitHub.
+name: iPhone-App
+
+on:
+  push:
+    paths: ['app-ios/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['app-ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Rekorder-Kern (swift test)
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Werkzeuge
+        run: xcodebuild -version && swift --version
+      - name: Tests
+        working-directory: app-ios/AFCGoCore
+        run: swift test
