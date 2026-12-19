@@ -17,9 +17,9 @@ private struct Run {
             let w = wiggle == 0 ? 0 : (i % 2 == 0 ? wiggle : -wiggle)
             let v = vz + w
             alt += v
-            trk = (trk + turn).truncatingRemainder(dividingBy: 360)
+            self.trk = (self.trk + turn).truncatingRemainder(dividingBy: 360)
             let g = (spikeAt == i) ? 2.5 : gs
-            let s = FlightDetector.Sample(t: t * 1000, gs: g, vz: v, alt: alt, trk: trk, automotive: automotive)
+            let s = FlightDetector.Sample(t: t * 1000, gs: g, vz: v, alt: alt, trk: self.trk, automotive: automotive)
             for e in d.update(s) { events.append((t: t, e: e)) }
         }
     }
