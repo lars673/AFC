@@ -343,13 +343,16 @@ export class Welt3 {
    * je Durchgang eine Stufe tiefer, bis nichts mehr fehlt oder timeout (ms) abgelaufen ist. Danach bleiben die Kacheln
    * im Speicher (cap wird angehoben). onProgress(k 0..1). Ergebnis: Anzahl Kacheln.
    */
-  async warmPath(cams, { timeout = 25000, onProgress = () => {} } = {}) {
+  async warmPath(cams, { timeout = 25000, onProgress = () => {}, bg = false } = {}) {
+    // bg: Vorlauf während der Film läuft. Dann nur wenig Arbeit je Durchgang (höchstens 2 Netze, Häuser/Bäume für ein
+    // Bild), sonst stockt das laufende Bild. Die Kamera des Films wird nach jedem Durchgang zurückgesetzt.
     if (!this._inited) await this.ready;
     const keep = this.freeCam, t0 = performance.now(), AW = this.AW, capKeep = this.cap;
     this.cap = 1e9;                             // während des Vorlaufs nichts wegräumen
     let pass = 0;
     for (;;) {
       let miss = 0;
+      const cur = this.freeCam;                 // laufende Filmkamera (ändert sich zwischen den Durchgängen)
       for (const cm of cams) {
         this.freeCam = cm;
         const eye = this._camera(), c = this.cam;
@@ -357,7 +360,9 @@ export class Welt3 {
         const k = this.renderer.domElement.height / (2 * Math.tan(c.fov * D2R / 2));
         AW.select(this.w, this.sc, { eye, mvp, k }, { tau: this.tau, ready: nd => { const r = this._ready(nd); if (!r) miss++; return r; } });
       }
-      for (const [key, e] of this.tiles) { if (!e.bm || e.mesh) continue; const nd = this._node(key); if (nd) this._build(e, nd); else { e.bm.close?.(); this.tiles.delete(key); } }
+      if (bg) { this.freeCam = cur; this._camera(); }
+      let nb = 0;
+      for (const [key, e] of this.tiles) { if (!e.bm || e.mesh) continue; if (bg && nb++ >= 2) break; const nd = this._node(key); if (nd) this._build(e, nd); else { e.bm.close?.(); this.tiles.delete(key); } }
       for (const e of this.tiles.values()) e.used = this.frame;
       const busy = this.w.loading || this.w.queue.size, waitBm = [...this.tiles.values()].some(e => !e.mesh);
       pass++;
@@ -365,12 +370,14 @@ export class Welt3 {
       onProgress(Math.max(0, Math.min(0.9, done / Math.max(1, done + open))));
       if (!busy && !waitBm && !miss) break;
       if (this._dead || performance.now() - t0 > timeout) break;
-      await new Promise(r => setTimeout(r, busy || waitBm ? 40 : 0));
+      await new Promise(r => setTimeout(r, bg ? 60 : busy || waitBm ? 40 : 0));
     }
     // Häuser und Bäume für dieselben Bilder (je Aufruf baut _extras nur wenige, darum mehrere Durchgänge)
+    let ci = 0;
     for (;;) {
       let busy = false;
-      for (const cm of cams) {
+      const cur = this.freeCam;
+      for (const cm of bg ? [cams[ci++ % cams.length]] : cams) {
         this.freeCam = cm;
         const eye = this._camera(), c = this.cam;
         const mvp = Float32Array.from(new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).elements);
@@ -379,11 +386,12 @@ export class Welt3 {
         this._extras(list, eye);
         if (this.extrasBusy) busy = true;
       }
+      if (bg) { this.freeCam = cur; this._camera(); if (ci < cams.length) busy = true; }
       if (!busy || this._dead || performance.now() - t0 > timeout) break;
-      await new Promise(r => setTimeout(r, 30));
+      await new Promise(r => setTimeout(r, bg ? 60 : 30));
     }
     this.keepExtras = true;                     // bis zum Ende der Fahrt nichts davon wegräumen
-    this.freeCam = keep;
+    if (!bg) this.freeCam = keep;
     this.cap = Math.max(capKeep, this.tiles.size + 80);
     this.dirty = true;
     return this.tiles.size;
@@ -396,7 +404,7 @@ export class Welt3 {
     if (this._envDirty && this.pmrem) this._env();
     // fertig entpackte Luftbilder zu Netzen (höchstens 12 je Bild)
     let up = 0;
-    for (const [k, e] of this.tiles) { if (!e.bm || e.mesh) continue; if (up++ >= (this.cap < 400 ? 3 : 6)) break; const nd = this._node(k); if (nd) this._build(e, nd); else { e.bm.close?.(); this.tiles.delete(k); } }
+    for (const [k, e] of this.tiles) { if (!e.bm || e.mesh) continue; if (up++ >= (this.buildPerFrame || (this.cap < 400 ? 3 : 6))) break; const nd = this._node(k); if (nd) this._build(e, nd); else { e.bm.close?.(); this.tiles.delete(k); } }
     const mvp = new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).elements;
     const k = this.renderer.domElement.height / (2 * Math.tan(c.fov * D2R / 2));
     const list = AW.select(this.w, this.sc, { eye, mvp: Float32Array.from(mvp), k }, { tau: this.tau, ready: nd => this._ready(nd) });
