@@ -605,7 +605,7 @@ test('airAt rechnet Temperatur, Feuchte und Taupunkt auf Starthöhe', () => {
 test('Nebelmeer unter dem Start: trockene Luft am Start ist kein «Wolke am Startplatz»', () => {
   const fog = { cloudBase: 1600, cloudCover: 80, cloudCoverLow: 80 };
   assert.ok(assessHour(site, good(fog)).hard.some(x => /Wolke/.test(x)));   // ohne Feuchte auf Starthöhe wie bisher
-  const dry = assessHour(site, good({ ...fog, launchAir: airAt(lv(55, 40), 1500) }));
+  const dry = assessHour(site, good({ ...fog, launchAir: airAt(lv(45, 30), 1500) }));
   assert.ok(!dry.hard.some(x => /Wolke/.test(x)), dry.hard.join());
   assert.ok(dry.cloudMargin >= 700);
 });
@@ -617,8 +617,10 @@ test('gesättigte Luft auf Starthöhe ist «Start in der Wolke», auch wenn die 
   assert.ok(r.score <= 45);
 });
 
-test('fast gesättigt (90-95 %) gibt höchstens «geringe Reserve», kein K.-o.', () => {
-  const r = assessHour(site, good({ cloudBase: 1550, cloudCover: 80, cloudCoverLow: 60, launchAir: airAt(lv(93, 92), 1500) }));
-  assert.ok(!r.hard.some(x => /Wolke/.test(x)), r.hard.join());
-  assert.ok(r.reasons.some(x => /Reserve/.test(x)));
+test('feuchte, nicht gesättigte Luft (50-95 %) behält die bisherige Regel aus der Bodenbasis', () => {
+  const ko = assessHour(site, good({ cloudBase: 1550, cloudCover: 80, cloudCoverLow: 60, launchAir: airAt(lv(80, 70), 1500) }));
+  assert.ok(ko.hard.some(x => /Wolke/.test(x)), 'Bergstationen: Modelle zeigen in Wolken oft nur 80 %');
+  const res = assessHour(site, good({ cloudBase: 1800, cloudCover: 80, cloudCoverLow: 60, launchAir: airAt(lv(80, 70), 1500) }));
+  assert.ok(!res.hard.some(x => /Wolke/.test(x)));
+  assert.ok(res.reasons.some(x => /Reserve/.test(x)));
 });
