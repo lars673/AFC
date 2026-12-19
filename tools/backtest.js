@@ -23,7 +23,7 @@ import { CORE_STATIONS, parseCSVLine, loadStationList } from '../lib/stations.js
 import { SLF_STATIONS, slfHistory } from '../lib/slf.js';
 import { regionalFromObs } from '../lib/regional.js';
 import { biseLevel } from '../lib/scoring.js';
-import { PRESSURE_LEVELS } from '../lib/openmeteo.js';
+import { PL_VARS } from '../lib/openmeteo.js';
 import { stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS } from '../lib/learn.js';
 import { existsSync } from 'node:fs';
 import { omTimeToMs, zurichParts, haversineKm, isNum, repairGusts } from '../lib/util.js';
@@ -73,7 +73,7 @@ const LV_NAME = typeof LV === 'object' ? `persönlich (${arg('persoenlich')}, Ba
 
 /* ---------------------------------------------------------------- Prognose-Archiv */
 const SURFACE = ['wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'temperature_2m', 'relative_humidity_2m', 'pressure_msl', 'cloud_cover', 'cloud_cover_low', 'precipitation', 'shortwave_radiation', 'cape'];
-const PL = PRESSURE_LEVELS.flatMap(l => [`wind_speed_${l}hPa`, `wind_direction_${l}hPa`, `geopotential_height_${l}hPa`, `temperature_${l}hPa`]);
+const PL = PL_VARS;
 
 function normalize(d) {
   const h = d?.hourly;

@@ -589,3 +589,38 @@ test('Winterfront ohne Gewitterenergie ist Warnung statt K.-o.; mit CAPE oder au
   }
   assert.ok(run(1, 250).some(x => x.level === 'danger'), 'Winter mit Gewitterenergie: K.-o.');
 });
+
+// Wolke am Start: Feuchte auf Starthöhe (Druckflächen) statt nur Bodenfeuchte (Saison-Rückblick 2026: Nebelmeer-Tage am Niesen «zu streng»)
+import { airAt, RH_IN_CLOUD } from '../lib/scoring.js';
+const lv = (rh850, rh800) => [{ z: 1450, temp: 4, rh: rh850 }, { z: 1950, temp: 2, rh: rh800 }, { z: 3000, temp: -6, rh: 40 }];
+
+test('airAt rechnet Temperatur, Feuchte und Taupunkt auf Starthöhe', () => {
+  const a = airAt(lv(100, 60), 1700);
+  assert.equal(a.t, 3); assert.equal(a.rh, 80);
+  assert.ok(a.td < a.t && a.td > -1);
+  assert.equal(airAt(lv(100, 60), 900), null);            // unter der untersten Fläche: keine Verlängerung
+  assert.equal(airAt([{ z: 1450, temp: 4 }, { z: 1950, temp: 2 }], 1700), null);   // ohne Feuchte
+});
+
+test('Nebelmeer unter dem Start: trockene Luft am Start ist kein «Wolke am Startplatz»', () => {
+  const fog = { cloudBase: 1600, cloudCover: 80, cloudCoverLow: 80 };
+  assert.ok(assessHour(site, good(fog)).hard.some(x => /Wolke/.test(x)));   // ohne Feuchte auf Starthöhe wie bisher
+  const dry = assessHour(site, good({ ...fog, launchAir: airAt(lv(45, 30), 1500) }));
+  assert.ok(!dry.hard.some(x => /Wolke/.test(x)), dry.hard.join());
+  assert.ok(dry.cloudMargin >= 700);
+});
+
+test('gesättigte Luft auf Starthöhe ist «Start in der Wolke», auch wenn die Bodenbasis hoch liegt', () => {
+  const r = assessHour(site, good({ cloudBase: 3000, cloudCover: 90, cloudCoverLow: 60, launchAir: airAt(lv(98, 97), 1500) }));
+  assert.ok(r.launchRh >= RH_IN_CLOUD);
+  assert.ok(r.hard.some(x => /Wolke/.test(x)));
+  assert.ok(r.score <= 45);
+});
+
+test('feuchte, nicht gesättigte Luft (50-95 %) behält die bisherige Regel aus der Bodenbasis', () => {
+  const ko = assessHour(site, good({ cloudBase: 1550, cloudCover: 80, cloudCoverLow: 60, launchAir: airAt(lv(80, 70), 1500) }));
+  assert.ok(ko.hard.some(x => /Wolke/.test(x)), 'Bergstationen: Modelle zeigen in Wolken oft nur 80 %');
+  const res = assessHour(site, good({ cloudBase: 1800, cloudCover: 80, cloudCoverLow: 60, launchAir: airAt(lv(80, 70), 1500) }));
+  assert.ok(!res.hard.some(x => /Wolke/.test(x)));
+  assert.ok(res.reasons.some(x => /Reserve/.test(x)));
+});

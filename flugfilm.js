@@ -222,7 +222,7 @@ export class FlugFilm {
     const cams = this.plan.frames.map(fr => ({ eye: fr.eye, target: fr.target })).filter((_, i) => i % 3 === 0);
     const head = Math.ceil(3 * this.plan.FPS / 3);
     await w.warmPath(cams.slice(0, head), { timeout: this.o.warmTimeout ?? 15000, onProgress: k => prog('Welt laden', 0.35 + 0.63 * k) });
-    this.warming = (async () => { for (let i = head; i < cams.length && !this._dead; i += head) await w.warmPath(cams.slice(i, i + head), { timeout: 15000 }); })();
+    this.warming = (async () => { for (let i = head; i < cams.length && !this._dead; i += head) await w.warmPath(cams.slice(i, i + head), { timeout: 15000, bg: true }); })();
     prog('Bereit', 1);
     this.seek(0);
     return true;
@@ -278,6 +278,7 @@ export class FlugFilm {
   play() {
     if (this.playing || !this.plan) return;
     this.playing = true;
+    this.w.buildPerFrame = 2;                   // beim Abspielen wenige neue Netze je Bild, sonst stockt es
     let last = performance.now();
     const step = async now => {
       if (!this.playing) return;
@@ -288,7 +289,7 @@ export class FlugFilm {
     };
     this.raf = requestAnimationFrame(step);
   }
-  pause() { this.playing = false; cancelAnimationFrame(this.raf); }
+  pause() { this.playing = false; this.w.buildPerFrame = 0; cancelAnimationFrame(this.raf); }
   /**
    * Video Bild für Bild: jedes Bild wird erst gezeichnet, wenn das Gelände dafür geladen ist. MP4 (H.264) mit WebCodecs,
    * sonst Aufnahme in Echtzeit (MediaRecorder). Ergebnis: Blob.
