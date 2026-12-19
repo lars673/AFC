@@ -5,6 +5,7 @@
 //   node tools/backtest.js              letzte 45 Tage
 //   node tools/backtest.js --days 90
 //   node tools/backtest.js --from 2026-08-01 --to 2026-09-30
+//   node tools/backtest.js --slf        Wind am Berg zusätzlich gegen die SLF-Bergstationen prüfen
 //
 // Ergebnis: Zusammenfassung im Terminal und in data/backtest-<datum>.txt, Einzelwerte in data/backtest-<datum>.csv.
 //
@@ -19,6 +20,7 @@ import { httpGet, openMeteoUsage } from '../lib/http.js';
 process.on('exit', () => { const c = openMeteoUsage().calls; if (c) process.stderr.write(`\nAFC_OM_CALLS ${c}\n`); });
 import { PlanModel, areasOf, isRanked, REF_POINT, FOEHN_POINTS } from '../lib/plan.js';
 import { CORE_STATIONS, parseCSVLine, loadStationList } from '../lib/stations.js';
+import { SLF_STATIONS, slfHistory } from '../lib/slf.js';
 import { regionalFromObs } from '../lib/regional.js';
 import { biseLevel } from '../lib/scoring.js';
 import { PRESSURE_LEVELS } from '../lib/openmeteo.js';
@@ -202,8 +204,24 @@ else {
   prev.mountain = Object.fromEntries(Object.entries(mountain).map(([c, m]) => [c, { meta: { code: m.code, name: m.name, lat: m.lat, lon: m.lon, alt: m.alt }, rows: [...m.rows] }]));
   await fs.writeFile(cacheFile, JSON.stringify(prev));
 }
+// --slf: zusätzlich die SLF-Bergstationen als Messung (näher an den Startplätzen). Nur als Vergleich: die Korrektur der
+// Prognose und die automatischen Läufe (Selbstprüfung des Lernens) bleiben bei der MeteoSchweiz.
+const slfTruth = {};
+if (process.argv.includes('--slf')) {
+  let saved = cache?.slf;
+  if (!saved) {
+    process.stdout.write('SLF-Bergstationen laden ');
+    saved = {};
+    for (const code of Object.keys(SLF_STATIONS)) { try { saved[code] = [...await slfHistory(code, from - DAY, to + 2 * DAY)]; process.stdout.write('.'); } catch (e) { console.log(`\n  ${code}: ${e.message}`); } }
+    console.log(` ${Object.keys(saved).length} Stationen`);
+    const prev = JSON.parse(await fs.readFile(cacheFile, 'utf8'));
+    prev.slf = saved;
+    await fs.writeFile(cacheFile, JSON.stringify(prev));
+  }
+  for (const [c, r] of Object.entries(saved)) slfTruth[c] = { ...SLF_STATIONS[c], name: SLF_STATIONS[c].name + ', SLF', rows: new Map(r) };
+}
 /** Nächste Bergstation zu einem Startplatz: höchstens 20 km entfernt und 700 m Höhenunterschied. */
-const mountainFor = site => Object.values(mountain).map(m => ({ m, d: haversineKm(site.lat, site.lon, m.lat, m.lon), dz: Math.abs((site.alt ?? 0) - m.alt) }))
+const mountainFor = site => [...Object.values(mountain), ...Object.values(slfTruth)].map(m => ({ m, d: haversineKm(site.lat, site.lon, m.lat, m.lon), dz: Math.abs((site.alt ?? 0) - m.alt) }))
   .filter(x => x.d <= 20 && x.dz <= 700).sort((a, b) => a.d + a.dz / 100 - (b.d + b.dz / 100))[0]?.m || null;
 const mRows = [];
 
@@ -464,7 +482,7 @@ function mountainReport() {
   ];
 }
 console.log('\n' + report);
-const stamp = `${ymd(from)}-bis-${ymd(to)}${typeof LV === 'object' ? '-persoenlich-' + String(arg('persoenlich')).replace(/[^\w-]/g, '').slice(0, 20) + '-' + LV.base : LV !== 'normal' ? '-' + LV : ''}`;   // je Zeitraum eine Datei, damit Frühling und Winter sich nicht überschreiben
+const stamp = `${ymd(from)}-bis-${ymd(to)}${process.argv.includes('--slf') ? '-slf' : ''}${typeof LV === 'object' ? '-persoenlich-' + String(arg('persoenlich')).replace(/[^\w-]/g, '').slice(0, 20) + '-' + LV.base : LV !== 'normal' ? '-' + LV : ''}`;   // je Zeitraum eine Datei, damit Frühling und Winter sich nicht überschreiben
 await fs.mkdir(OUT, { recursive: true });
 await fs.writeFile(path.join(OUT, `backtest-${stamp}.txt`), report + '\n');
 const head = Object.keys(rows[0] || { date: 0 });
@@ -483,6 +501,7 @@ const summary = {
   faelle: rows.filter(r => r.verdict === 'GEFÄHRLICH').slice(0, 10).map(r => `${r.date} ${r.area}: Score ${r.best}, gemessen ${r.why}`),
   datei: `backtest-${stamp}.txt`
 };
+if (process.argv.includes('--slf')) { console.log('(Lauf mit SLF-Bergstationen: nicht im Verlauf gespeichert)'); process.exit(0); }
 // Vergleichslauf (ohne Lernen) für die Selbstprüfung des Servers: nicht in den Verlauf, Zwischenspeicher behalten
 if (process.argv.includes('--vergleich') || typeof LV === 'object' || LV !== 'normal') {
   if (typeof LV === 'object' || LV !== 'normal') { console.log('(Lauf mit anderer Stufe: nicht im Verlauf gespeichert)'); process.exit(0); }

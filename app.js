@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '13.0.9';
+const APP_VER = '13.0.10';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -1197,6 +1197,9 @@ function windArrow(dir, w, g) {
   return `<span class="wa live" style="--amp:${amp}deg;--sd:${sd}s;--del:${(-(now % (2 * sd))).toFixed(2)}s;--kick:${kick}deg;--kd:${kd}s;--kdel:${(-((now + dir) % kd)).toFixed(2)}s"><span class="wa-k">${arrow(dir)}</span></span>`;
 }
 
+/** SLF-Bergstationen messen nur alle 30 Minuten: ihr Wert gilt länger als aktuell. */
+const stOld = st => ageMin(st.time, st.age) > (st.maxAge ?? 40);
+const SLF_LINK = '<a href="https://www.slf.ch/" target="_blank" rel="noopener">WSL-Institut SLF</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)';
 function stationCards(list) {
   if (!list.length) return '<div class="empty">Keine aktuellen Messwerte. Wetterstationen liefern derzeit keine Daten.</div>';
   const favs = [...S.fav].map(siteById).filter(Boolean);
@@ -1213,16 +1216,16 @@ function stationCards(list) {
   const how = favs.length ? 'Nächste zu deinen Favoriten zuerst' : S.pos ? 'Nächste zu dir zuerst' : 'Hohe Stationen zuerst';
   const card = ({ x, n }) => {
       const g = num(x.gust) ? Math.round(x.gust) : null, w = num(x.wind) ? Math.round(x.wind) : null, top = Math.max(g ?? 0, w ?? 0);
-      const age = ageMin(x.time, x.age), lvl = top >= bad ? 'bad' : top >= warn ? 'warn' : 'ok', old = age > 40;
+      const age = ageMin(x.time, x.age), lvl = top >= bad ? 'bad' : top >= warn ? 'warn' : 'ok', old = stOld(x);
       return `<div class="stc stc-${lvl}${old ? ' old' : ''}"><div class="stc-h"><b>${esc(x.name)}</b><span>${x.alt ?? '–'} m${n && n.r.name !== 'dir' ? ` · ${Math.round(n.d)} km zu ${esc(n.r.name.split(' ')[0])}` : n ? ` · ${Math.round(n.d)} km` : ''}</span></div>
         <div class="stc-v"><span class="stc-w"><b>${w ?? '–'}</b><small>Wind</small></span><span class="stc-w"><b>${g ?? '–'}</b><small>Böen</small></span><span class="stc-d">${num(x.dir) ? windArrow(x.dir, w, g) + ' ' + dirLabel(x.dir) : '–'}</span></div>
-        <div class="stc-f">${num(x.temp) ? x.temp.toFixed(1) + '° · ' : ''}${old ? '<b>' + ageTxt(age) + '</b>' : ageTxt(age)}</div></div>`;
+        <div class="stc-f">${num(x.temp) ? x.temp.toFixed(1) + '° · ' : ''}${old ? '<b>' + ageTxt(age) + '</b>' : ageTxt(age)}${x.src ? ' · SLF' : ''}</div></div>`;
   };
   const first = rows.slice(0, 6), rest = rows.slice(6);
   return `<p class="fine" style="margin:0 0 8px">${how}. Farbig ab Böen ${warn} km/h, rot ab ${bad} km/h.</p>
     <div class="stc-grid">${first.map(card).join('')}</div>
     ${rest.length ? `<details class="stc-more"><summary>Alle ${rows.length} Stationen zeigen</summary><div class="stc-grid">${rest.map(card).join('')}</div></details>` : ''}
-    <p class="fine">Wind in km/h, 10-Minuten-Mittel der MeteoSchweiz (SwissMetNet).</p>`;
+    <p class="fine">Wind in km/h, 10-Minuten-Mittel der MeteoSchweiz (SwissMetNet).${list.some(x => x.src) ? ` Mit «SLF»: 30-Minuten-Mittel vom ${SLF_LINK}, nur zur Anzeige, zählt nicht zum Score.` : ''}</p>`;
 }
 /* ---- AFC Go: Vorbereiten. Startplatz in der Nähe mit Wind jetzt, «Flug aufzeichnen» (iPhone-App) oder «Flugkarte öffnen»
    (Browser, nur Anzeige), Startcheck und Messwerte. Die Flugkarte (go.js, go.css) lädt erst beim Öffnen. */
@@ -1274,14 +1277,14 @@ function goNear() {
   if (!s) { s = [...S.fav].map(siteById).find(Boolean) || null; d = null; }
   if (!s) return null;
   let st = null, sd = 15;
-  for (const x of S.plan.stations || []) { if (!num(x.lat)) continue; const k = haversineKm(s.lat, s.lon, x.lat, x.lon); if (k < sd) { sd = k; st = x; } }
+  for (const x of S.plan.stations || []) { if (!num(x.lat) || (x.src && stOld(x))) continue; const k = haversineKm(s.lat, s.lon, x.lat, x.lon); if (k < sd) { sd = k; st = x; } }
   const ti = S.plan.dates.indexOf(todayKey());
   return { s, d, st, best: ti >= 0 ? s.days?.[ti]?.best || null : null };
 }
 function goSiteHtml(n) {
   if (!n) return `<button type="button" class="go-site go-site-empty" data-act="golocate"${S.locating ? ' disabled' : ''}><span>${S.locating ? 'Standort wird gesucht …' : 'Startplatz in der Nähe zeigen'}</span></button>`;
   const { s, d, st, best } = n, w = num(st?.wind) ? Math.round(st.wind) : null, g = num(st?.gust) ? Math.round(st.gust) : null, age = st ? ageTxt(ageMin(st.time, st.age)) : '';
-  const wind = st ? `<span class="go-site-w"><span class="go-site-wv">${num(st.dir) ? windArrow(st.dir, w, g) : ''}<b>${w ?? '–'}${g != null ? `<i>|</i>${g}` : ''}</b></span><small>km/h · ${esc(st.name)}${age ? ', ' + age : ''}</small></span>` : '';
+  const wind = st ? `<span class="go-site-w"><span class="go-site-wv">${num(st.dir) ? windArrow(st.dir, w, g) : ''}<b>${w ?? '–'}${g != null ? `<i>|</i>${g}` : ''}</b></span><small>km/h · ${esc(st.name)}${st.src ? ' (SLF)' : ''}${age ? ', ' + age : ''}</small></span>` : '';
   return `<button type="button" class="go-site" data-act="site" data-id="${esc(s.id)}" aria-label="${esc(nmFull(s))} öffnen">
     <span class="go-site-n"><b>${esc(nmFull(s))}</b><small>${d != null ? (d < 1 ? 'hier' : Math.round(d) + ' km') : 'Favorit'} · ${s.alt} m · ${best ? winText(best) : 'heute kein Fenster'}</small></span>
     ${wind}<span class="mini-pill s-${cls(best?.score)}">${best?.score ?? '–'}</span></button>`;
@@ -1486,6 +1489,7 @@ function sourcesHtml() {
     ['Zweites Modell (ECMWF) für den Modellvergleich', s.ecmwf],
     ['Wettervarianten (Ensemble) für «wie sicher»', s.ensemble, s.ensemble?.members ? `${s.ensemble.members} Varianten, ${String(s.ensemble.model || '').replace(/_/g, ' ')}` : ''],
     ['Messwerte (SwissMetNet)', s.observations, s.observations?.source],
+    ['Wind in der Höhe (WSL-Institut SLF)', s.slf, s.slf?.note],
     ['Föhnindex (MeteoSchweiz)', s.foehn],
     ['Stationsliste', s.stations, s.stations?.note]
   ];
@@ -4037,9 +4041,9 @@ function drawStationsNow() { if (M.map && S.plan && onMap()) renderMap(); }
 const DARK_ON = new Set(['#d9b300', '#ef8a1f']);
 const wChip = (v, cls) => { if (!num(v)) return ''; const c = windColor(v); return `<b class="${cls}${DARK_ON.has(c) ? ' dk' : ''}" style="--c:${c}">${Math.round(v)}</b>`; };
 function stationIcon(st, compact) {
-  const w = num(st.wind) ? st.wind : 0, g = num(st.gust) ? st.gust : null, age = ageMin(st.time, st.age);
+  const w = num(st.wind) ? st.wind : 0, g = num(st.gust) ? st.gust : null;
   const m = stationNow(st), off = m && (Math.abs(m.wind - m.fcWind) >= 10 || (Math.max(m.wind, m.fcWind) >= 12 && Math.abs(((m.dir - m.fcDir + 540) % 360) - 180) >= 60));
-  const cls = (age > 40 ? ' old' : '') + (m ? ' meas' : '') + (off ? ' off' : '') + (compact ? ' cp' : '') + (DARK_ON.has(windColor(w)) ? ' dk' : '');
+  const cls = (stOld(st) ? ' old' : '') + (m ? ' meas' : '') + (off ? ' off' : '') + (compact ? ' cp' : '') + (DARK_ON.has(windColor(w)) ? ' dk' : '');
   const disc = `<i class="mk-wd" style="--c:${windColor(w)}">${w < 2 || !num(st.dir) ? '<i class="mk-calm"></i>' : windArrow(st.dir, w, g)}</i>`;
   const html = `<div class="mk-w${cls}">${disc}${compact ? '' : `<span class="mk-wn">${wChip(w, 'mk-wm')}${g != null ? wChip(g, 'mk-wg') : ''}</span>`}</div>`;
   return L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12], html });
@@ -4048,12 +4052,13 @@ function stationIcon(st, compact) {
 function drawStations() {
   if (!M.map || !S.plan) return;
   if (!M.st) M.st = L.layerGroup().addTo(M.map);
+  if (!M.slfAttr && (S.plan.stations || []).some(x => x.src)) { M.map.attributionControl?.addAttribution('Wind oben: <a href="https://www.slf.ch/" target="_blank" rel="noopener">WSL-Institut SLF</a>'); M.slfAttr = true; }
   M.st.clearLayers();
   const i = $('#layerPanel input[value="stations"]');
   if (i && !i.checked) return;
   const z = M.map.getZoom(), list = (S.plan.stations || []).filter(st => num(st.wind) && num(st.lat));
   // Wichtig zuerst: frische, windige Stationen; Modellstationen vor reinen Kartenstationen
-  list.sort((a, b) => (ageMin(a.time, a.age) > 40) - (ageMin(b.time, b.age) > 40) || !!a.map - !!b.map || (b.gust ?? b.wind) - (a.gust ?? a.wind));
+  list.sort((a, b) => stOld(a) - stOld(b) || !!a.map - !!b.map || (b.gust ?? b.wind) - (a.gust ?? a.wind));
   const placed = [], sites = S.plan.sites.map(s => M.map.project([s.lat, s.lon], z));
   for (const st of list) {
     const p = M.map.project([st.lat, st.lon], z);
@@ -5107,7 +5112,7 @@ function mapSheet(kind, id) {
     h = `<div class="sheet-top"><div><h3>${esc(t.title)}</h3><p class="fine" style="margin:0">${t.elev} m · ${T.data?.t ? new Date(T.data.t).getHours() : W.hour} Uhr · Schätzung</p></div></div><ul class="why-list">${t.why.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${airHere(id.lat, id.lng)}<div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   } else {
     const st = S.plan.stations.find(x => x.code === id);
-    h = `<div class="sheet-top"><div><h3>${esc(st.name)}</h3><p class="fine" style="margin:0">${st.alt ?? '–'} m · ${ageTxt(ageMin(st.time, st.age))} · MeteoSchweiz</p></div></div><div class="kv st-kv"><div><b>${wChip(st.wind, 'mk-wm')} ${arrow(st.dir)}</b><span>Wind km/h aus ${dirLabel(st.dir)}</span></div><div><b>${num(st.gust) ? wChip(st.gust, 'mk-wg') : '–'}</b><span>Böen km/h</span></div><div><b>${num(st.temp) ? st.temp.toFixed(1) + '°' : '–'}</b><span>Temperatur</span></div></div>${(m => m ? `<p class="fine" style="margin:8px 0 0">Prognose für jetzt: ${m.fcWind} km/h aus ${dirLabel(m.fcDir)}. Gemessen: ${m.wind} km/h aus ${dirLabel(m.dir)}${Math.abs(m.wind - m.fcWind) >= 10 ? `, also ${m.wind > m.fcWind ? 'deutlich mehr' : 'deutlich weniger'} als vorhergesagt` : ''}.</p>` : '')(stationNow(st))}<div class="st-hist" data-code="${esc(st.code)}"><p class="fine" style="margin:0">Verlauf wird geladen …</p></div><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
+    h = `<div class="sheet-top"><div><h3>${esc(st.name)}</h3><p class="fine" style="margin:0">${st.alt ?? '–'} m · ${ageTxt(ageMin(st.time, st.age))} · ${st.src ? SLF_LINK : 'MeteoSchweiz'}</p>${st.src ? '<p class="fine" style="margin:2px 0 0">30-Minuten-Mittel, zählt nicht zum Score.</p>' : ''}</div></div><div class="kv st-kv"><div><b>${wChip(st.wind, 'mk-wm')} ${arrow(st.dir)}</b><span>Wind km/h aus ${dirLabel(st.dir)}</span></div><div><b>${num(st.gust) ? wChip(st.gust, 'mk-wg') : '–'}</b><span>Böen km/h</span></div><div><b>${num(st.temp) ? st.temp.toFixed(1) + '°' : '–'}</b><span>Temperatur</span></div></div>${(m => m ? `<p class="fine" style="margin:8px 0 0">Prognose für jetzt: ${m.fcWind} km/h aus ${dirLabel(m.fcDir)}. Gemessen: ${m.wind} km/h aus ${dirLabel(m.dir)}${Math.abs(m.wind - m.fcWind) >= 10 ? `, also ${m.wind > m.fcWind ? 'deutlich mehr' : 'deutlich weniger'} als vorhergesagt` : ''}.</p>` : '')(stationNow(st))}<div class="st-hist" data-code="${esc(st.code)}"><p class="fine" style="margin:0">Verlauf wird geladen …</p></div><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   }
   el.innerHTML = h; el.hidden = false;
   if (kind === 'station') stationHist(id);

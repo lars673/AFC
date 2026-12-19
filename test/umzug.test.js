@@ -34,7 +34,7 @@ test('Umzug: Mac-Daten (Konto, Flugbuch, Push-Schlüssel) kommen auf den Server,
   const mock = await startMock('good');
   const mac = fs.mkdtempSync(path.join(os.tmpdir(), 'afc-mac-'));
   const srv = fs.mkdtempSync(path.join(os.tmpdir(), 'afc-srv-'));
-  const pA = 18811, pB = 18812, A = `http://127.0.0.1:${pA}`, B = `http://127.0.0.1:${pB}`;
+  const pA = 18891, pB = 18892, A = `http://127.0.0.1:${pA}`, B = `http://127.0.0.1:${pB}`;
   try {
     // 1. «Mac»: Konto und Flug anlegen, sauber beenden
     let m = run(pA, mac, mock); await up(A);

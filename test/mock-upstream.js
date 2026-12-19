@@ -185,6 +185,13 @@ export function startMock(scenario = 'good', port = 0) {
       });
       return json(out.length === 1 ? out[0] : out);
     }
+    // SLF-Bergstationen (IMIS): alle 30 Minuten, m/s; GUT1 vereist (immer 0), MAN1 fällt aus
+    const im = u.pathname.match(/\/public\/api\/imis\/station\/([A-Z0-9]+)\/measurements$/);
+    if (im) {
+      if (im[1] === 'MAN1') { res.writeHead(500); return res.end(); }
+      const t0 = Math.floor((Date.now() - 10 * 60000) / 1800000) * 1800000, v = im[1] === 'GUT1' ? 0 : 5;
+      return json(Array.from({ length: 12 }, (_, i) => ({ station_code: im[1], measure_date: new Date(t0 - (11 - i) * 1800000).toISOString().slice(0, 19) + 'Z', TA_30MIN_MEAN: -2.5, VW_30MIN_MEAN: v, VW_30MIN_MAX: v * 2, DW_30MIN_MEAN: 225 })));
+    }
     if (u.pathname.endsWith('VQHA80.csv')) {
       const wind = state.scenario === 'foehn' ? 38 : 12, dir = state.scenario === 'foehn' ? 185 : 200;
       const d = new Date(); d.setUTCMinutes(Math.floor(d.getUTCMinutes() / 10) * 10, 0, 0);

@@ -49,7 +49,7 @@ test('Zweiter Schritt: TOTP nach RFC 6238, Notfall-Codes, Verschlüsselung', () 
 test('Zweiter Schritt im Server: einschalten, Anmeldung in zwei Schritten, Notfall-Code, Geräte, Admin-Pflicht', async () => {
   const mock = await startMock('good');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afc-2fa-'));
-  const port = 18811, base = `http://127.0.0.1:${port}`;
+  const port = 18871, base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['server.js'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, PORT: String(port), AFC_DATA_DIR: dir, AFC_OPENMETEO_URL: mock.url, AFC_SMN_URL: mock.url, AFC_STATION_META_URL: mock.url + '/meta_stations.csv', AFC_UPDATE_CHECK: '0', AFC_AIRSPACE_URL: mock.url, AFC_OBSTACLE_URL: mock.url + '/ch.bazl.luftfahrthindernis/luftfahrthindernis/luftfahrthindernis_4326.kmz', AFC_BACKUP_DIR: '', XPC_SERVICE_NAME: '', AFC_AUTOSTART: '', AFC_ADMIN_2FA: '1' }, stdio: 'ignore' });
   const H = { 'X-AFC-Client': 'testgeraet-12345', 'Content-Type': 'application/json' };
   const call = async (method, p, body, cookie, ua) => {
