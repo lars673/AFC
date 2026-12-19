@@ -112,7 +112,7 @@ async function serve(port, env = {}) {
     return { status: r.status, json: await r.json().catch(() => null), cookie: set ? set.split(';')[0] : null };
   };
   for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/plan')).status === 200) break; } catch {} await new Promise(r => setTimeout(r, 250)); }
-  return { json, stop: async () => { child.kill(); await mock.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  return { json, stop: async () => { const gone = new Promise(r => child.once('exit', r)); child.kill(); await gone; await mock.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } };
 }
 
 test('AFC Go zuerst nur für Admins (und in der iPhone-App), Tester sehen weiter «Flugtag»; AFC_GO=1 schaltet es für alle ein', async () => {
