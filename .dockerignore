@@ -12,3 +12,4 @@ deploy
 tools/*.command
 tmp-*
 screenshots
+app-ios

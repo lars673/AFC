@@ -1,0 +1,14 @@
+{
+  "appId": "ch.advancedflightcheck.afc",
+  "appName": "AFC",
+  "webDir": "www",
+  "backgroundColor": "#0e7490",
+  "server": {
+    "url": "https://afc-production.up.railway.app",
+    "errorPath": "index.html"
+  },
+  "ios": {
+    "limitsNavigationsToAppBoundDomains": true,
+    "contentInset": "never"
+  }
+}

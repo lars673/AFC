@@ -24,7 +24,7 @@ import { biseLevel } from '../lib/scoring.js';
 import { PL_VARS } from '../lib/openmeteo.js';
 import { stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS } from '../lib/learn.js';
 import { existsSync } from 'node:fs';
-import { omTimeToMs, zurichParts, haversineKm, isNum } from '../lib/util.js';
+import { omTimeToMs, zurichParts, haversineKm, isNum, repairGusts } from '../lib/util.js';
 
 import * as WN from '../lib/wn.js';
 import { personalLevel, learnPersonal } from '../lib/personal.js';
@@ -159,14 +159,17 @@ else {
   await fs.writeFile(cacheFile, JSON.stringify({ sfcSites, sfcAreas, plAreas }));
 }
 
+// Böen 0 bei Wind (Open-Meteo, seit 2.12.2026) ergänzen wie live; auch bei älteren Zwischenspeichern
+if (!process.argv.includes('--rohe-boeen')) for (const x of [...Object.values(sfcSites), ...Object.values(sfcAreas)]) repairGusts(x);
+
 const obs = {};
-// Zusätzlich zu den Kernstationen: Brienz und Plaffeien (Bise im Bödeli und im Vorland), Druck in Lugano, Kloten, Genf
-const EXTRA_STATIONS = ['BRZ', 'PLF', 'LUG', 'KLO', 'GVE'];
+// Zusätzlich zu den Kernstationen: Plaffeien (Bise im Vorland), Druck in Lugano, Kloten, Genf
+const STATIONS = [...Object.keys(CORE_STATIONS), 'PLF', 'LUG', 'KLO', 'GVE'];
 if (cache?.obs) {
   for (const [c, rows] of Object.entries(cache.obs)) obs[c] = new Map(rows);
-  const missing = EXTRA_STATIONS.filter(c => !obs[c] && !(cache.missing || []).includes(c));
+  const missing = STATIONS.filter(c => !obs[c] && !(cache.missing || []).includes(c));
   if (missing.length) {
-    process.stdout.write('Bise- und Druckstationen nachladen ');
+    process.stdout.write('Neue Stationen nachladen ');
     const failed = [];
     for (const code of missing) { try { obs[code] = await stationHours(code); process.stdout.write('.'); } catch (e) { failed.push(code); console.log(`\n  ${e.message}`); } }
     console.log(' ok');
@@ -177,7 +180,7 @@ if (cache?.obs) {
   }
 } else {
   process.stdout.write('Messwerte MeteoSchweiz laden ');
-  for (const code of [...Object.keys(CORE_STATIONS), ...EXTRA_STATIONS]) {
+  for (const code of STATIONS) {
     try { obs[code] = await stationHours(code); process.stdout.write('.'); } catch (e) { console.log(`\n  ${e.message}`); }
   }
   console.log(' ok');

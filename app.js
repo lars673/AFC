@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '13.0.4';
+const APP_VER = '13.0.8';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -51,7 +51,12 @@ const whenTxt = t => { const d = new Date(t); return (d.toDateString() === new D
 const DIR16 = ['N', 'NNO', 'NO', 'ONO', 'O', 'OSO', 'SO', 'SSO', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 const dirLabel = d => (num(d) ? DIR16[Math.round(((d % 360) + 360) % 360 / 22.5) % 16] : '–');
 const cls = s => (!num(s) ? 'none' : s >= 85 ? 'go' : s >= 80 ? 'ready' : s >= 70 ? 'check' : s >= 55 ? 'wait' : 'no');
-const DECISION = { go: 'Starten', ready: 'Startbereit', check: 'Prüfen', wait: 'Abwarten', no: 'Nicht starten', none: '–' };
+// Häkchen bei Registrierung und bei neuer Fassung (Text wie /nutzung Ziffer 1.3; der Server prüft es ebenfalls)
+const TERMS_CHK = '<label class="chk gate-chk"><input type="checkbox" name="terms" required><span>Ich akzeptiere die <a href="/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen</a> und habe die <a href="/privacy" target="_blank" rel="noopener">Datenschutzerklärung</a> gelesen. Mir ist klar: AFC kann Fehler machen, jeden Start entscheide und verantworte ich selbst.</span></label>';
+// Immer sichtbar unter jeder Einschätzung (Nutzungsbedingungen Ziffer 2 und 3)
+const FEHLER_TXT = 'AFC kann Fehler machen. Den Startentscheid triffst du.';
+const fehlerLine = (cls = '') => `<a class="afc-fehler${cls ? ' ' + cls : ''}" href="/nutzung" target="_blank" rel="noopener">${FEHLER_TXT}</a>`;
+const DECISION = { go: 'Sehr gut', ready: 'Gut', check: 'Prüfen', wait: 'Abwarten', no: 'Nicht starten', none: '–' };
 // Pfeil zeigt, wohin der Wind weht (seit 12.36.1 überall gleich wie Windkarte und Messstationen)
 const arrow = dir => (num(dir) ? `<svg class="arr" viewBox="0 0 24 24" style="transform:rotate(${Math.round(dir)}deg)" aria-hidden="true"><path d="M12 3v17M5 13l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>` : '');
 const todayKey = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
@@ -318,14 +323,14 @@ function render() {
   document.body.classList.toggle('col-off', RUHIG() && !!store.get('colOff', false));
   $('#daybar').hidden = !S.plan || (RUHIG() ? !onMap() : !['decide', 'map'].includes(S.tab));
   if (S.plan) renderDaybar();
-  for (const t of ['decide', 'learn', 'day', 'book', 'group', 'profile']) $('#v-' + t).hidden = S.tab !== t;
+  for (const t of ['decide', 'learn', 'go', 'book', 'group', 'profile']) $('#v-' + t).hidden = S.tab !== t;
   $('#v-map').hidden = !onMap(); $('#homeTop').hidden = $('#homeSheet').hidden = !(RUHIG() && onMap());
   $$('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   tabMark();
   if (S.tab === 'decide') { renderDecide(); if (RUHIG()) { renderMap(); requestAnimationFrame(() => { if (SHEET.i > 0) topCompact(true); sheetApply(); }); } }
   else if (S.tab === 'map') renderMap();
   else if (S.tab === 'learn') window.AFCLearnUI?.render($('#v-learn'));
-  else if (S.tab === 'day') renderDay();
+  else if (S.tab === 'go') renderGo();
   else if (S.tab === 'profile') renderProfile();
   else if (S.tab === 'book') renderBook();
   else if (S.tab === 'group') renderGroup();
@@ -563,7 +568,7 @@ function headlineHtml(h, conf, sky) {
   const live = skyHeroHtml(h);
   const top = h.site || live ? `<div class="hl-hero k-${esc(k || 'few')}${live ? ' sky' : ''}">${hlSkyHtml(sky)}${h.site ? panoHtml(h.site) : ''}${live}<h2>${esc(h.title)}</h2></div>` : `<h2>${esc(h.title)}</h2>`;
   setTimeout(gwKick, 0);
-  return `<div class="headline ${h.tone}${h.site || live ? ' has-hero' : ''}">${top}${gwHtml(h.gw)}${best}${notes}${confHtml(conf)}${isToday() ? liveAllHtml() : ''}${h.next > 0 ? `<button type="button" class="btn sec hl-next" data-act="day" data-i="${h.next}">${h.nextScore ? `${h.nextScore >= 80 ? 'Nächster guter Tag' : 'Besser'}: ${esc(dayName(h.next))} <span class="mini-pill s-${cls(h.nextScore)}">${h.nextScore}</span>` : `${esc(dayName(h.next))} ansehen`}</button>` : ''}</div>`;
+  return `<div class="headline ${h.tone}${h.site || live ? ' has-hero' : ''}">${top}${gwHtml(h.gw)}${best}${fehlerLine('hl-fehler')}${notes}${confHtml(conf)}${isToday() ? liveAllHtml() : ''}${h.next > 0 ? `<button type="button" class="btn sec hl-next" data-act="day" data-i="${h.next}">${h.nextScore ? `${h.nextScore >= 80 ? 'Nächster guter Tag' : 'Besser'}: ${esc(dayName(h.next))} <span class="mini-pill s-${cls(h.nextScore)}">${h.nextScore}</span>` : `${esc(dayName(h.next))} ansehen`}</button>` : ''}</div>`;
 }
 
 /** Score-Ring für die besten Gebiete: füllt sich beim Öffnen und Tageswechsel (nur dann, siehe lively). */
@@ -651,7 +656,7 @@ function levelLine() {
   const src = !pl ? 'Profil noch nicht ausgefüllt' : pl.level === S.level ? 'aus deinem Profil' : 'von Hand gewählt';
   return `<div class="level"><span class="lbl">Erfahrung</span><b>${LEVEL_INFO[S.level][0]}</b><span class="lbl">${src}</span>${S.plan?.personal ? '<span class="pers-chip" title="AFC rechnet mit deinen persönlichen Grenzen aus deinen Flügen">für dich angepasst</span>' : ''}<button type="button" class="linkbtn" data-act="tab" data-tab="profile">${pl ? 'ändern' : 'Profil ausfüllen'}</button></div>`;
 }
-const CONF_WORD = { gut: 'sicher', mittel: 'eher unsicher', unsicher: 'unsicher' };
+const CONF_WORD = { gut: 'eindeutig', mittel: 'eher unsicher', unsicher: 'unsicher' };
 /** Wie sicher die Prognose für den gewählten Tag ist, mit Gründen (Vorlauf, ICON gegen ECMWF). */
 function confHtml(c) {
   if (!c) return '';
@@ -699,7 +704,7 @@ function renderDecide() {
     ${tops.length ? `<div class="tops">${tops.map(x => areaRow(x, true)).join('')}</div>` : ''}
     ${rest.length || shown.length < areas.length ? `<div class="card alist${tops.length ? ' compact' : ''}">${rest.map(x => areaRow(x)).join('')}${shown.length < areas.length ? `<button type="button" class="alist-more" data-act="allareas">Alle ${areas.length} Gebiete zeigen</button>` : ''}</div>` : ''}
     <div class="folds lage-in">${fold('lage', 'Lage der Region', 'Stunde für Stunde: Föhn, Bise, Front, Wind, Basis', '<div id="lageBox"></div>')}</div>
-    <p class="fine">Der Score ist eine Entscheidungshilfe, keine Freigabe. K.-o.-Kriterien (Kaltfront, Gewitter, Föhn, zu starker Wind, Regen, Wolke am Start, Rückenwind) deckeln den Score. Die Entscheidung trifft immer die Pilotin oder der Pilot vor Ort.</p>`;
+    <p class="fine">Der Score ist eine Einschätzung, keine Freigabe, und AFC kann Fehler machen. K.-o.-Kriterien (Kaltfront, Gewitter, Föhn, zu starker Wind, Regen, Wolke am Start, Rückenwind) deckeln den Score. Den Startentscheid triffst immer du vor Ort. <a href="/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen</a></p>`;
   renderLage();
   skyMount(h);
 }
@@ -747,6 +752,7 @@ function homePanelHtml(h, conf, sky) {
     ${keep.length ? `<p class="hp-note">${esc(keep[0].charAt(0).toUpperCase() + keep[0].slice(1).replace(/\.$/, ''))}</p>` : ''}
     ${isToday() ? liveAllHtml() : ''}
     ${h.next > 0 ? `<button type="button" class="hp-next" data-act="day" data-i="${h.next}">${h.nextScore ? `${h.nextScore >= 80 ? 'Nächster guter Tag' : 'Besser'}: ${esc(dayName(h.next))} <span class="mini-pill s-${cls(h.nextScore)}">${h.nextScore}</span>` : `${esc(dayName(h.next))} ansehen`}</button>` : ''}
+    ${fehlerLine('hp-fehler')}
   </div>`;
 }
 
@@ -1218,25 +1224,180 @@ function stationCards(list) {
     ${rest.length ? `<details class="stc-more"><summary>Alle ${rows.length} Stationen zeigen</summary><div class="stc-grid">${rest.map(card).join('')}</div></details>` : ''}
     <p class="fine">Wind in km/h, 10-Minuten-Mittel der MeteoSchweiz (SwissMetNet).</p>`;
 }
-function renderDay() {
-  const el = $('#v-day');
-  const key = 'check.' + todayKey();
-  const done = store.get(key, []);
-  const st = S.plan?.stations || [];
-  const q = S.plan?.quality?.stations || [];
-  const n = done.length, all = n >= CHECKS.length;
-  el.innerHTML = `
-    ${dayAskHtml()}
-    <div class="panel"><h3>Messwerte jetzt</h3>
-      ${stationCards(st)}
-    </div>
+/* ---- AFC Go: Vorbereiten. Startplatz in der Nähe mit Wind jetzt, «Flug aufzeichnen» (iPhone-App) oder «Flugkarte öffnen»
+   (Browser, nur Anzeige), Startcheck und Messwerte. Die Flugkarte (go.js, go.css) lädt erst beim Öffnen. */
+const GO_OK_VER = '2026-12';   // Fassung des Hinweises «AFC Go ist kein Fluginstrument», wie auf dem Server
+const GO = { mod: null, pending: null, busy: false, rec: false };
+const GO_SVG = '<svg class="go-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5C5.6 6.2 8.6 4.6 12 4.6s6.4 1.6 9 4.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4.6 9.6L12 17.4l7.4-7.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="19.3" r="1.7" fill="currentColor"/></svg>';
+/** Das Aufzeichnungs-Plugin der iPhone-App (Capacitor), im Browser null. */
+const goPlugin = () => (window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.AFCGo) || null;
+const goCanSave = () => ME.state?.auth === false || !!ME.user;
+/** Konto, dem ein Flug auf dem iPhone gehört (null: AFC ohne Konten). Flüge eines anderen Kontos bleiben auf dem iPhone. */
+const goAccount = () => ME.user?.id || null;
+// Wer sieht AFC Go (Flugkarte, Aufzeichnen)? Zuerst nur Admins und die iPhone-App, bis der erste echte Testflug geklappt hat
+// (Lars, 19.12.2026); der Server sagt es mit «go» in /api/me (AFC_GO=1: alle). Alle anderen sehen wie bisher «Flugtag»: gleicher Inhalt ohne Flugkarte.
+const goOn = () => !!goPlugin() || !!ME.go || isAdminMe();
+const GO_TAB = {
+  true: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5C5.6 6.2 8.6 4.6 12 4.6s6.4 1.6 9 4.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4.6 9.6L12 17.4l7.4-7.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="19.3" r="1.8" fill="currentColor"/></svg><span>AFC Go</span>',
+  false: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4 4 10-10M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Flugtag</span>'
+};
+function goTab() {
+  const b = document.querySelector('[role="tab"][data-tab="go"]'); if (!b) return;
+  const on = String(goOn()), was = b.dataset.on;
+  if (was === on) return;
+  b.dataset.on = on; b.innerHTML = GO_TAB[on];
+  if (was !== undefined && S.tab === 'go') renderGo();   // erst nach dem Anmelden klar: Ansicht neu
+}
+const goOk = () => ME.goOk?.v === GO_OK_VER || store.get('goOk')?.v === GO_OK_VER;
+async function setGoOk() {
+  store.set('goOk', { v: GO_OK_VER, at: new Date().toISOString() });
+  if (ME.user) { try { ME.goOk = (await jsonPost('/api/me/go-ok', { v: GO_OK_VER })).goOk; } catch { /* ohne Empfang: auf dem Gerät gemerkt, geht beim nächsten Start an den Server */ } }
+}
+/** Vor der ersten Nutzung im Flug (fixer Wortlaut, abgestimmt mit den Nutzungsbedingungen 4.5). true = «Verstanden». */
+function goNotice() {
+  return new Promise(res => {
+    const d = dlg('#msgDlg', `<div class="dlg-in go-notice"><h2 id="msgDlgT" style="font:700 24px var(--f-num)">AFC Go ist kein Fluginstrument</h2>
+      <p>Position, Lufträume, Kabel und Gleitzahl können ungenau oder veraltet sein. Verbindlich sind die amtlichen Karten. Du bist im Flug allein verantwortlich: Schau nach draussen, nicht aufs Handy. Deine Live-Position sehen nur die Gruppen, die du auswählst.</p>
+      <div class="btn-row"><a class="btn sec" href="/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen</a><button class="btn" type="button" data-r="1" autofocus>Verstanden</button></div></div>`);
+    const done = v => { d.removeEventListener('click', on); d.removeEventListener('close', onc); if (v) closeDlg(d); res(v); };
+    const on = e => { if (e.target.closest('[data-r="1"]')) { setGoOk(); done(true); } };
+    const onc = () => done(false);
+    d.addEventListener('click', on); d.addEventListener('close', onc, { once: true });
+  });
+}
+/** Startplatz in der Nähe (nach Standort, sonst der erste Favorit), dazu die nächste Messstation bis 15 km. */
+function goNear() {
+  if (!S.plan) return null;
+  const sites = S.plan.sites || [];
+  let s = null, d = null;
+  if (S.pos) for (const x of sites) { const k = haversineKm(S.pos[0], S.pos[1], x.lat, x.lon); if (d == null || k < d) { d = k; s = x; } }
+  if (!s) { s = [...S.fav].map(siteById).find(Boolean) || null; d = null; }
+  if (!s) return null;
+  let st = null, sd = 15;
+  for (const x of S.plan.stations || []) { if (!num(x.lat)) continue; const k = haversineKm(s.lat, s.lon, x.lat, x.lon); if (k < sd) { sd = k; st = x; } }
+  const ti = S.plan.dates.indexOf(todayKey());
+  return { s, d, st, best: ti >= 0 ? s.days?.[ti]?.best || null : null };
+}
+function goSiteHtml(n) {
+  if (!n) return `<button type="button" class="go-site go-site-empty" data-act="golocate"${S.locating ? ' disabled' : ''}><span>${S.locating ? 'Standort wird gesucht …' : 'Startplatz in der Nähe zeigen'}</span></button>`;
+  const { s, d, st, best } = n, w = num(st?.wind) ? Math.round(st.wind) : null, g = num(st?.gust) ? Math.round(st.gust) : null, age = st ? ageTxt(ageMin(st.time, st.age)) : '';
+  const wind = st ? `<span class="go-site-w"><span class="go-site-wv">${num(st.dir) ? windArrow(st.dir, w, g) : ''}<b>${w ?? '–'}${g != null ? `<i>|</i>${g}` : ''}</b></span><small>km/h · ${esc(st.name)}${age ? ', ' + age : ''}</small></span>` : '';
+  return `<button type="button" class="go-site" data-act="site" data-id="${esc(s.id)}" aria-label="${esc(nmFull(s))} öffnen">
+    <span class="go-site-n"><b>${esc(nmFull(s))}</b><small>${d != null ? (d < 1 ? 'hier' : Math.round(d) + ' km') : 'Favorit'} · ${s.alt} m · ${best ? winText(best) : 'heute kein Fenster'}</small></span>
+    ${wind}<span class="mini-pill s-${cls(best?.score)}">${best?.score ?? '–'}</span></button>`;
+}
+function goPendingHtml() {
+  const n = GO.pending;
+  if (!goPlugin() || !n) return '';
+  const can = goCanSave();
+  return `<div class="panel go-pend"><b>${n === 1 ? 'Ein Flug wartet' : n + ' Flüge warten'} auf dem iPhone</b>
+    <p class="fine">${can ? 'Sie kommen ins Flugbuch, sobald du Empfang hast.' : 'Melde dich an, dann kommen sie ins Flugbuch. Auf dem iPhone geht nichts verloren.'}</p>
+    ${can ? `<button type="button" class="btn sec" data-act="goupload"${GO.busy ? ' disabled' : ''}>${GO.busy ? 'Lädt hoch …' : 'Jetzt hochladen'}</button>` : ''}</div>`;
+}
+async function goPendingLoad() {
+  const P = goPlugin();
+  if (!P) return;
+  try { const [r, { mine }] = await Promise.all([P.flights(), import('/go-upload.js')]); GO.pending = (r?.flights || []).filter(f => !f.uploaded && mine(f, goAccount())).length; } catch { GO.pending = null; }
+  try { GO.rec = !!(await P.status())?.recording; } catch { GO.rec = false; }
+  const box = $('#goPending');
+  if (box) box.innerHTML = goPendingHtml();
+  const b = $('#v-go [data-act="goopen"]');
+  if (b) b.textContent = GO.rec ? 'Aufnahme läuft: Karte öffnen' : 'Flug aufzeichnen';
+}
+function renderGo() {
+  const el = $('#v-go'), P = goPlugin(), on = goOn();
+  const key = 'check.' + todayKey(), done = store.get(key, []), n = done.length, all = n >= CHECKS.length;
+  const st = S.plan?.stations || [], q = S.plan?.quality?.stations || [];
+  const qTab = `${q.length ? `<div class="tw"><table class="plain"><thead><tr><th>Station</th><th>Wind Ø-Fehler</th><th>Böen</th><th>Richtung</th><th>Messungen</th></tr></thead><tbody>${q.map(r => `<tr><td>${esc(r.name)}</td><td>${num(r.windMae) ? r.windMae.toFixed(1) + ' km/h' : '–'}${num(r.windBias) && Math.abs(r.windBias) >= 2 ? ` <span class="srow-sub">(${r.windBias > 0 ? 'zu schwach' : 'zu stark'} prognostiziert)</span>` : ''}</td><td>${num(r.gustMae) ? r.gustMae.toFixed(1) : '–'}</td><td>${num(r.dirMae) ? Math.round(r.dirMae) + '°' : '–'}</td><td>${r.n}</td></tr>`).join('')}</tbody></table></div><p class="fine">Prognose 3 Stunden im Voraus gegen die spätere Messung, letzte 7 Tage. Je kleiner der Fehler, desto verlässlicher die Prognose an dieser Station.</p>` : '<div class="empty">Die Auswertung braucht etwa einen Tag Laufzeit, bis genug Vergleiche vorliegen.</div>'}`;
+  const chk = `
     <details class="panel chk-box" ${all ? '' : 'open'}><summary><span class="chk-h"><b>Vor dem Start</b><span class="chk-n${all ? ' ok' : ''}">${all ? '✓ alles erledigt' : `${n} von ${CHECKS.length}`}</span></span><span class="chk-bar" aria-hidden="true"><i style="width:${Math.round(n / CHECKS.length * 100)}%"></i></span></summary>
       ${CHECKS.map((c, i) => `<label class="chk"><input type="checkbox" data-act="check" data-i="${i}" ${done.includes(i) ? 'checked' : ''}><span>${esc(c)}</span></label>`).join('')}
       <p class="fine">Die Liste gilt für heute und wird morgen zurückgesetzt. <a href="https://www.skybriefing.com/" target="_blank" rel="noopener">Skybriefing</a> · <a href="https://map.geo.admin.ch/" target="_blank" rel="noopener">Karte des Bundes</a></p>
     </details>
-    <div class="panel"><h3>Wie gut war die Prognose?</h3>
-      ${q.length ? `<div class="tw"><table class="plain"><thead><tr><th>Station</th><th>Wind Ø-Fehler</th><th>Böen</th><th>Richtung</th><th>Messungen</th></tr></thead><tbody>${q.map(r => `<tr><td>${esc(r.name)}</td><td>${num(r.windMae) ? r.windMae.toFixed(1) + ' km/h' : '–'}${num(r.windBias) && Math.abs(r.windBias) >= 2 ? ` <span class="srow-sub">(${r.windBias > 0 ? 'zu schwach' : 'zu stark'} prognostiziert)</span>` : ''}</td><td>${num(r.gustMae) ? r.gustMae.toFixed(1) : '–'}</td><td>${num(r.dirMae) ? Math.round(r.dirMae) + '°' : '–'}</td><td>${r.n}</td></tr>`).join('')}</tbody></table></div><p class="fine">Prognose 3 Stunden im Voraus gegen die spätere Messung, letzte 7 Tage. Je kleiner der Fehler, desto verlässlicher die Prognose an dieser Station.</p>` : '<div class="empty">Die Auswertung braucht etwa einen Tag Laufzeit, bis genug Vergleiche vorliegen.</div>'}
+`;
+  const mess = `
+    <div class="panel"><h3>Messwerte jetzt</h3>
+      ${stationCards(st)}
     </div>`;
+  // ohne AFC Go: wie bisher «Flugtag» (Messwerte, Startcheck, Prognose-Güte), ohne Flugkarte und ohne Standort
+  el.innerHTML = on ? `
+    <div class="panel go-hero">
+      <div class="go-hero-h">${GO_SVG}<div><h2>AFC Go</h2><p class="fine">${P ? 'Zeichnet deinen Flug auf, auch mit dunklem Bildschirm. Nach der Landung ist er im Flugbuch.' : 'Die Karte für den Flug: Spur, Steigen, Landeplätze mit Gleitzahl, Lufträume und Kabel.'}</p></div></div>
+      ${goSiteHtml(goNear())}
+      <button type="button" class="btn go-big" data-act="goopen">${P ? 'Flug aufzeichnen' : 'Flugkarte öffnen'}</button>
+      <p class="fine go-sub">${P ? '' : 'Aufzeichnen geht in der iPhone-App, auch mit dunklem Bildschirm. Im Browser zeigt die Karte nur, wo du bist. '}<button type="button" class="linkbtn" data-act="godemo">So sieht es im Flug aus</button></p>
+    </div>
+    <div id="goPending">${goPendingHtml()}</div>
+    ${dayAskHtml()}${chk}${mess}
+    <details class="panel go-q"><summary><b>Wie gut war die Prognose?</b></summary>
+      ${qTab}
+    </details>`
+    : `
+    ${dayAskHtml()}${mess}${chk}
+    <div class="panel"><h3>Wie gut war die Prognose?</h3>
+      ${qTab}
+    </div>`;
+  if (P) goPendingLoad();
+}
+function goLocate() {
+  if (!navigator.geolocation) { toast('Dieses Gerät gibt keinen Standort an.'); return; }
+  S.locating = true; if (S.tab === 'go') renderGo();
+  navigator.geolocation.getCurrentPosition(p => { S.pos = [p.coords.latitude, p.coords.longitude]; S.locating = false; if (S.tab === 'go') renderGo(); },
+    () => { S.locating = false; if (S.tab === 'go') renderGo(); toast('Standort nicht freigegeben.'); }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 15 * 60000 });
+}
+const goCss = () => new Promise(res => {
+  if (document.querySelector('link[data-go]')) return res();
+  const l = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/go.css' });
+  l.dataset.go = '1'; l.onload = l.onerror = () => res(); document.head.append(l);
+});
+const goMod = async () => (GO.mod ??= await import('/go.js'));
+/** Was die Flugkarte (go.js) von der App braucht. */
+function goHost() {
+  return {
+    plan: () => S.plan,
+    sites: () => [...(S.plan?.sites || []), ...(S.plan?.unrated || [])],
+    landings: () => S.plan?.landings || [],
+    perf: () => gliderPerf(),
+    pilot: () => { const g = LB.data?.gear?.find(x => x.id === LB.data?.settings?.defaults?.glider); return { name: ME.user?.name || '', glider: g ? [g.brand, g.model].filter(Boolean).join(' ') : '' }; },
+    canSave: goCanSave, account: goAccount, plugin: goPlugin, grid: thermalGrid, near: () => goNear()?.s || null,
+    api: lbFetch, lbLoad, lbSave, flightFromIgc, igcKeep, toast, errTxt,
+    haptic: k => haptic(k),
+    openFlight: (id, how) => { if (how === 'film' && ffCan()) { ffOpen(id); return; } setTab('book'); lbLoad().then(() => flightForm(id)).catch(() => {}); },
+    done: () => { if (S.tab === 'go') renderGo(); if (S.tab === 'book') renderBook(); }
+  };
+}
+async function goOpen(mode) {
+  if (mode !== 'demo' && !goOk() && !(await goNotice())) return;
+  try {
+    const [m] = await Promise.all([goMod(), goCss()]);
+    m.openGo(goHost(), { mode: mode === 'demo' ? 'demo' : goPlugin() ? 'native' : 'web' });
+  } catch (e) { toast(errTxt(e)); }
+}
+/** Flüge, die auf dem iPhone warten, ins Flugbuch laden (beim Start der App, beim Zurückkommen und per Knopf). */
+async function goUpload(quiet = false) {
+  if (GO.busy || !goPlugin()) return;
+  GO.busy = true;
+  { const box = $('#goPending'); if (box) box.innerHTML = goPendingHtml(); }
+  try {
+    const r = await (await import('/go-upload.js')).uploadPending(goPlugin(), goHost());
+    if (r.done || !quiet) toast(r.done ? `${r.done === 1 ? 'Ein Flug' : r.done + ' Flüge'} jetzt im Flugbuch` : r.failed ? 'Hochladen hat nicht geklappt. AFC versucht es später nochmals.' : 'Alles schon im Flugbuch');
+    if (r.done && S.tab === 'book') renderBook();
+  } catch (e) { if (!quiet) toast(errTxt(e)); }
+  GO.busy = false;
+  await goPendingLoad();
+}
+async function goAutoUpload() {
+  const P = goPlugin();
+  if (!P || GO.busy || !goCanSave()) return;
+  try { const [r, { mine }] = await Promise.all([P.flights(), import('/go-upload.js')]); if ((r?.flights || []).some(f => !f.uploaded && mine(f, goAccount()))) goUpload(true); } catch { /* Plugin noch nicht bereit */ }
+}
+/** Die Original-IGC zum Flug auf dem Server ablegen (Download im Flugbuch). false = hat nicht geklappt. */
+async function igcKeep(id, text, name) {
+  try {
+    const r = await lbFetch(`/api/logbook/igc/${encodeURIComponent(id)}?name=${encodeURIComponent(name || '')}`, { method: 'PUT', body: text, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    if (r.ok) { const f = LB.data?.flights.find(x => x.id === id); if (f) f.igc = true; }
+    return r.ok;
+  } catch { return false; }
 }
 
 /* ---- MyAFC: die kleine KI in AFC (lib/myafc.js). Fragen wie «Soll ich morgen fliegen?»; sie schaut in Prognose,
@@ -1547,7 +1708,7 @@ function renderProfile() {
       ${log.length ? `<div class="tw"><table class="plain"><thead><tr><th>Datum</th><th>Startplatz</th><th>Flug</th><th>Score</th><th></th></tr></thead><tbody>${log.slice().reverse().map((r, i) => `<tr><td>${new Date(r.launchTime).toLocaleDateString('de-CH')}</td><td>${esc(r.name)}</td><td>${r.launched ? '★'.repeat(r.quality) : 'nicht geflogen'}</td><td>${num(r.afcScore) ? r.afcScore : '–'}${flightMatch(r) && flightMatch(r) !== 'passt' ? ` <span class="fine" title="${flightMatch(r)}">(${flightMatch(r)})</span>` : ''}</td><td><button type="button" class="star" data-act="logdel" data-i="${log.length - 1 - i}" aria-label="Eintrag entfernen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="fine" style="margin:0">Noch keine Einträge. Nach einem Flug über die Startplatz-Ansicht melden.</p>'}
       <p class="fine">Gemeldete Flüge werden anonym gespeichert (ohne Namen, mit zufälliger Gerätekennung).</p></div>
     <div class="panel"><h3>Datenschutz</h3>
-      <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="button" data-act="export">Meine Daten exportieren</button><button class="btn sec" type="button" data-act="wipe">Meine Daten löschen</button><a class="btn sec" href="/privacy">Datenschutzerklärung</a></div></div>
+      <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="button" data-act="export">Meine Daten exportieren</button><button class="btn sec" type="button" data-act="wipe">Meine Daten löschen</button><a class="btn sec" href="/privacy">Datenschutzerklärung</a><a class="btn sec" href="/nutzung">Nutzungsbedingungen</a><a class="btn sec" href="/impressum">Impressum</a></div></div>
     </details>
     <p class="fine">AFC ${esc(S.plan?.version || APP_VER)} · ${S.plan?.siteCount ?? ''} Startplätze (DHV-Geländedatenbank) · Prognose: MeteoSchweiz, DWD, ECMWF über Open-Meteo · Messwerte: MeteoSchweiz · Karte: swisstopo. Keine Gewähr. Der Startentscheid liegt immer bei der Pilotin oder beim Piloten. <a href="/genau" target="_blank" rel="noopener">So genau war AFC</a> · <a href="/quellen" target="_blank" rel="noopener">Alle Datenquellen</a></p>`;
   el.querySelector('.prof-tech')?.addEventListener('toggle', e => { S.techOpen = e.target.open; });
@@ -2001,7 +2162,7 @@ function pushHtml() {
 function applyDeepLink(url) {
   let q;
   try { q = new URL(url, location.href).searchParams; } catch { return; }
-  const tab = q.get('tab'), site = q.get('site'), flight = q.get('flight'), brief = q.get('brief');
+  const tab = q.get('tab') === 'day' ? 'go' : q.get('tab'), site = q.get('site'), flight = q.get('flight'), brief = q.get('brief');
   if (/^\d{1,12}$/.test(brief || '')) { setTab('group'); schoolBrief(brief); }
   if (/^\d{1,9}$/.test(q.get('grp') || '')) grpGo(q.get('grp'));
   if (q.get('quick')) { const go = (n = 0) => (S.plan && LB.data ? quickRate() : n < 30 && setTimeout(() => go(n + 1), 400)); go(); }
@@ -2078,32 +2239,44 @@ function lbPrint() {
 
 /* ---- IGC-Import (lib/igc.js): Spur lesen, Start- und Landeplatz zuordnen, als Flug speichern */
 const toMin = hm => (hm ? Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5)) : NaN);
-async function importIgc(files) {
+/**
+ * Eine IGC-Datei zu einem Flugbuch-Eintrag, gleich für den Import und für AFC Go: Start- und Landeplatz in der Nähe,
+ * Höhen, Art des Flugs, Ausrüstung, AFC-Wert und Prognose von damals. null = nicht lesbar, { dup } = schon im Flugbuch.
+ */
+async function flightFromIgc(text, file, d) {
   const I = window.AFCIgc, L = LG();
-  if (!I || !L || !files?.length) return;
-  const d = await lbLoad().catch(err => { toast(errTxt(err)); return null; });
-  if (!d) return;
+  const a = I && L ? I.analyzeIgc(text, file) : null;
+  if (!a) return null;
+  const dup = d.flights.find(f => f.track?.file === file && f.date === a.date || (f.date === a.date && Math.abs(toMin(f.start) - toMin(a.start)) <= 5));
+  if (dup) return { dup };
   const starts = [...(S.plan?.sites || []), ...(S.plan?.unrated || [])], lands = S.plan?.landings || [];
   const def = d.settings.defaults || {};
+  const site = I.nearestPlace(starts, a.takeoff, 800), land = I.nearestPlace(lands, a.landing, 1000);
+  const item = {
+    id: L.newId(), date: a.date, start: a.start, durMin: a.durMin, maxAlt: a.maxAlt, km: a.km,
+    siteId: site?.id || null, siteName: site?.name || '', landingId: land?.id || null, landingName: land?.name || '',
+    startAlt: num(site?.alt) ? Math.round(site.alt) : num(a.track?.line?.[0]?.[2]) ? a.track.line[0][2] : null,
+    landAlt: num(land?.alt) ? Math.round(land.alt) : num(a.track?.line?.at(-1)?.[2]) ? a.track.line.at(-1)[2] : null,
+    kind: a.km >= 15 ? 'xc' : a.track.thermals.length ? 'thermik' : a.durMin <= 20 ? 'abgleiter' : '',
+    gliderId: def.glider || null, harnessId: def.harness || null, reserveId: def.reserve || null,
+    track: { ...a.track, takeoff: a.takeoff, landing: a.landing }
+  };
+  item.afcScore = afcScoreAt(item.siteId, a.date, a.start);
+  item.afcFc = await afcFcAt(item.siteId, a.date, a.start);
+  return { item };
+}
+async function importIgc(files) {
+  if (!window.AFCIgc || !LG() || !files?.length) return;
+  const d = await lbLoad().catch(err => { toast(errTxt(err)); return null; });
+  if (!d) return;
   let added = 0, dup = 0, bad = 0, lastId = null;
   for (const file of files) {
-    let a = null;
-    try { a = file.size < 20e6 ? I.analyzeIgc(await file.text(), file.name) : null; } catch {}
-    if (!a) { bad++; continue; }
-    if (d.flights.some(f => f.track?.file === file.name && f.date === a.date || (f.date === a.date && Math.abs(toMin(f.start) - toMin(a.start)) <= 5))) { dup++; continue; }
-    const site = I.nearestPlace(starts, a.takeoff, 800), land = I.nearestPlace(lands, a.landing, 1000);
-    const item = {
-      id: L.newId(), date: a.date, start: a.start, durMin: a.durMin, maxAlt: a.maxAlt, km: a.km,
-      siteId: site?.id || null, siteName: site?.name || '', landingId: land?.id || null, landingName: land?.name || '',
-      startAlt: num(site?.alt) ? Math.round(site.alt) : num(a.track?.line?.[0]?.[2]) ? a.track.line[0][2] : null,
-      landAlt: num(land?.alt) ? Math.round(land.alt) : num(a.track?.line?.at(-1)?.[2]) ? a.track.line.at(-1)[2] : null,
-      kind: a.km >= 15 ? 'xc' : a.track.thermals.length ? 'thermik' : a.durMin <= 20 ? 'abgleiter' : '',
-      gliderId: def.glider || null, harnessId: def.harness || null, reserveId: def.reserve || null,
-      track: { ...a.track, takeoff: a.takeoff, landing: a.landing }
-    };
-    item.afcScore = afcScoreAt(item.siteId, a.date, a.start);
-    item.afcFc = await afcFcAt(item.siteId, a.date, a.start);
-    try { lastId = (await lbSave('flight', item, true)).id; added++; } catch { bad++; }
+    let r = null, text = null;
+    try { if (file.size < 20e6) { text = await file.text(); r = await flightFromIgc(text, file.name, d); } } catch {}
+    if (!r) { bad++; continue; }
+    if (r.dup) { dup++; continue; }
+    try { lastId = (await lbSave('flight', r.item, true)).id; added++; } catch { bad++; continue; }
+    await igcKeep(lastId, text, file.name);   // Original dazu (Download im Flugbuch); klappt es nicht, bleibt der Flug trotzdem
   }
   if (S.tab === 'book') renderBook();
   toast([added && `${added} ${added === 1 ? 'Flug' : 'Flüge'} importiert`, dup && `${dup} schon im Flugbuch`, bad && `${bad} nicht lesbar`].filter(Boolean).join(', ') || 'Nichts importiert');
@@ -2131,7 +2304,7 @@ function trackHtml(t, id) {
   }
   const th = (t.thermals || []).slice().sort((a, b) => b.gain - a.gain).slice(0, 4);
   return `<div class="lb-wide lb-track"><span class="lb-type">Spur${t.file ? ' · ' + esc(t.file) : ''}</span>${svg}${prof}
-    ${id && line.length > 2 ? `<div class="btn-row">${ffCan() ? `<button class="btn replay-btn" type="button" data-act="ffopen" data-id="${esc(id)}">${PLAY_SVG} Flugfilm</button>` : ''}<button class="btn ${ffCan() ? 'sec ' : ''}replay-btn" type="button" data-act="replay" data-id="${esc(id)}">${PLAY_SVG} Flug in 3D ansehen</button></div>` : ''}
+    ${id && line.length > 2 ? `<div class="btn-row">${ffCan() ? `<button class="btn replay-btn" type="button" data-act="ffopen" data-id="${esc(id)}">${PLAY_SVG} Flugfilm</button>` : ''}<button class="btn ${ffCan() ? 'sec ' : ''}replay-btn" type="button" data-act="replay" data-id="${esc(id)}">${PLAY_SVG} Flug in 3D ansehen</button>${LB.data?.flights.find(x => x.id === id)?.igc ? `<button class="btn sec" type="button" data-act="igcdl" data-id="${esc(id)}">IGC-Datei</button>` : ''}</div>` : ''}
     <p class="fine" style="margin:4px 0 0">${(t.thermals || []).length} Thermiken · bestes Steigen ${t.climbMax ?? '–'} m/s${num(t.maxDistKm) ? ` · bis ${t.maxDistKm} km vom Start` : ''}</p>
     ${th.length ? `<p class="fine" style="margin:2px 0 0">${th.map(h => `${h.at}: ${h.base} → ${h.alt} m (${h.rate} m/s)`).join(' · ')}</p>` : ''}
     ${id && (t.thermals || []).length ? `<div class="fcvs" id="fcVs" aria-live="polite"></div>` : ''}</div>`;
@@ -2357,7 +2530,7 @@ function persHtml() {
   const km = k => (/gustEx/.test(k) ? ' km/h über dem Mittelwind' : ' km/h');
   const ch = d.changes.length ? `<ul class="pers-list">${d.changes.map(c => `<li class="pers-${c.dir}"><b>${esc(c.label)} ${c.to}${km(c.k)}</b><span class="fine">statt ${c.from} nach Stufe «${esc(LEVEL_INFO[d.level][0])}», weil ${esc(c.why)}</span></li>`).join('')}</ul>` : '';
   const st = d.style ? `<div class="pers-style">${d.style.text.map(x => `<div><span>${esc(x.t)}</span><i style="--w:${Math.round(x.share * 100)}%"></i><b>${Math.round(x.share * 100)} %</b></div>`).join('')}</div>
-    <p class="fine" style="margin:4px 0 0">${d.pref.calm > 0 ? 'Du fliegst meist Abgleiter: ruhige Luft zählt für dich mehr (nur an ruhigen Wetterlagen, höchstens «Startbereit»).' : d.pref.calm < 0 ? 'Du fliegst meist Thermik: ruhige Luft ohne Thermik zählt für dich etwas weniger.' : 'Dein Flugstil ist gemischt: AFC wertet Thermik und ruhige Luft wie für alle.'}${d.pref.soar > 0 ? ' Hangwind zum Soaren zählt für dich mehr.' : ''}</p>` : '';
+    <p class="fine" style="margin:4px 0 0">${d.pref.calm > 0 ? 'Du fliegst meist Abgleiter: ruhige Luft zählt für dich mehr (nur an ruhigen Wetterlagen, höchstens «Gut»).' : d.pref.calm < 0 ? 'Du fliegst meist Thermik: ruhige Luft ohne Thermik zählt für dich etwas weniger.' : 'Dein Flugstil ist gemischt: AFC wertet Thermik und ruhige Luft wie für alle.'}${d.pref.soar > 0 ? ' Hangwind zum Soaren zählt für dich mehr.' : ''}</p>` : '';
   const cl = d.climb ? `<p class="fine" style="margin:6px 0 0">Thermik: in deinen ${d.climb.n} Flügen mit IGC-Thermiken bist du bis ${d.climb.exp.toFixed(1)} m/s gestiegen (zweitbester Flug). Ist deutlich kräftigere Thermik angesagt, sagt AFC es dir.</p>` : '';
   const paused = d.paused ? `<p class="pers-note">${esc(d.paused)}.</p>` : '';
   const next = d.next?.length ? `<ul class="fine pers-next">${d.next.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
@@ -2365,7 +2538,7 @@ function persHtml() {
     : d.active ? `<p style="margin:0 0 6px">AFC rechnet mit deinen eigenen Grenzen. Bei jedem Startplatz steht unter «Warum dieser Score», was für dich anders ist.</p>${ch}${st}${cl}`
       : `<p style="margin:0 0 6px">AFC kennt dich noch zu wenig, um den Score anzupassen. Es rechnet nach deiner Stufe «${esc(LEVEL_INFO[d.level][0])}».</p>${st}${cl}`;
   return `${head}${sw}${cnt}${paused}${body}${next}
-    <details class="pers-safe"><summary>Was nie angepasst wird</summary><p class="fine">Front, Gewitter, Föhn, Bise, Regen, Nebel, Wolke am Start und Rückenwind bleiben für alle gleich. Lockerer wird es nur nach vielen guten Flügen an mehreren Tagen, nie über «Erfahren» hinaus, nie für Schüler und nicht, wenn du länger als 6 Wochen nicht geflogen bist. An Startplätzen, wo du noch nie warst, zählt Gelockertes nur halb. «Startbereit» zeigt AFC nur, wenn es auch nach deiner Stufe allein startbereit wäre: Persönliches hebt sonst höchstens bis 79 («Prüfen»), weil Prognosen den Wind manchmal unterschätzen. Deine eigenen Grenzen im Profil sind harte Grenzen. Gelernt wird aus dem Wetter, das AFC zur Startzeit gerechnet hat, für ältere Flüge aus dem Prognose-Archiv.</p></details>`;
+    <details class="pers-safe"><summary>Was nie angepasst wird</summary><p class="fine">Front, Gewitter, Föhn, Bise, Regen, Nebel, Wolke am Start und Rückenwind bleiben für alle gleich. Lockerer wird es nur nach vielen guten Flügen an mehreren Tagen, nie über «Erfahren» hinaus, nie für Schüler und nicht, wenn du länger als 6 Wochen nicht geflogen bist. An Startplätzen, wo du noch nie warst, zählt Gelockertes nur halb. «Gut» zeigt AFC nur, wenn es auch nach deiner Stufe allein «Gut» wäre: Persönliches hebt sonst höchstens bis 79 («Prüfen»), weil Prognosen den Wind manchmal unterschätzen. Deine eigenen Grenzen im Profil sind harte Grenzen. Gelernt wird aus dem Wetter, das AFC zur Startzeit gerechnet hat, für ältere Flüge aus dem Prognose-Archiv.</p></details>`;
 }
 
 /** Vergleich AFC-Score mit der eigenen Bewertung: lag AFC richtig? */
@@ -2453,6 +2626,7 @@ const INTRO_FIRST = [
   ['Deine Rückmeldung zählt', 'Nach jedem Flug fragt AFC kurz, ob die Prognose gestimmt hat. AFC ersetzt nie deine eigene Beurteilung am Startplatz.', 'test']
 ];
 function showIntro(i = 0, list = INTRO) {
+  if (ME.gate === 'terms') { setTimeout(() => showIntro(i, list), 1500); return; }   // erst nach Annahme der Nutzungsbedingungen
   const L = list, last = i === L.length - 1, [t, x, art] = L[i];
   if (L === INTRO_FIRST) useAdd('flow', 'intro' + (i + 1));
   const needProfile = store.get('pilot')?.flights == null;
@@ -3150,7 +3324,7 @@ function renderSite(fresh = false) {
   const headLine = hr ? (hr.cap != null ? `Gedeckelt auf ${hr.cap}: ${worst ? esc(worst.k) : 'K.-o.-Kriterium'}` : worst ? `Beachten: ${esc(worst.k)}${nWarn > 1 ? ` und ${nWarn - 1} weitere${nWarn > 2 ? '' : 's'}` : ''}` : 'Alles im grünen Bereich') : '';
   const detailHtml = hr ? `
     <div class="hr-detail">
-      <div class="hr-head">${ringHtml(hr.score, ringFrom)}<div><h3>${hr.h}–${hr.h + 1} Uhr: ${DECISION[c]}</h3><p class="fine hr-line${worst ? ' warn' : ''}" style="margin:0">${headLine}</p>${persLine(d, hr)}</div></div>
+      <div class="hr-head">${ringHtml(hr.score, ringFrom)}<div><h3>${hr.h}–${hr.h + 1} Uhr: ${DECISION[c]}</h3><p class="fine hr-line${worst ? ' warn' : ''}" style="margin:0">${headLine}</p>${persLine(d, hr)}${fehlerLine()}</div></div>
       <div class="kv-mini">
         <span><b><span data-cu="k:speed">${hr.speed ?? '–'}</span> ${arrow(hr.dir)}</b><small>Wind ${dirLabel(hr.dir)}</small></span>
         <span><b data-cu="k:gust">${hr.gust ?? '–'}</b><small>Böen</small></span>
@@ -4987,7 +5161,8 @@ const FEATS = {
   showmap: 'Auf Karte zeigen', day: 'Anderer Tag', hour: 'Stunde gewählt', sort: 'Sortieren', fav: 'Favorit', watch: 'Flugtag-Wächter', cambig: 'Webcam gross',
   landpick: 'Landeplatz gewählt', check: 'Checkliste', lbflight: 'Flug eintragen', fb: 'Flug bewertet', nofly: 'Nicht gestartet', report: 'Flugbericht',
   lbcsv: 'Flugbuch-Export', lbprint: 'Flugbuch drucken', lbgear: 'Ausrüstung', feedback: 'Rückmeldung', myafc: 'MyAFC', grplike: 'Gruppe: Like', grpshare: 'Gruppe: Beitrag',
-  refshare: 'Freund eingeladen', wgnew: 'iPhone-Widget', pushon: 'Push eingeschaltet', sun: 'Sonnenmodus', photo: 'Profilbild'
+  refshare: 'Freund eingeladen', wgnew: 'iPhone-Widget', pushon: 'Push eingeschaltet', sun: 'Sonnenmodus', photo: 'Profilbild',
+  goopen: 'AFC Go Flugkarte', godemo: 'AFC Go Demo', goupload: 'AFC Go hochladen', igcdl: 'IGC-Datei geladen'
 };
 const USE = { ev: new Map(), tab: null, at: 0, secs: 0, hidAt: 0 };
 function useAdd(k, key, n = 1, s = 0) {
@@ -5090,6 +5265,7 @@ document.addEventListener('click', async e => {
     case 'setup': showGate('setup'); break;
     case 'gate': showGate(b.dataset.v); break;
     case 'gateclose': closeGate(); break;
+    case 'gatelogout': jsonPost('/api/auth/logout').catch(() => {}).then(() => { for (const k of PERSONAL) store.del(k); location.replace('/'); }); break;
     case 'pweye': { const i = b.parentElement.querySelector('input'); i.type = i.type === 'password' ? 'text' : 'password'; b.setAttribute('aria-label', i.type === 'password' ? 'Passwort zeigen' : 'Passwort verbergen'); break; }
     case 'photo': photoMenu(); break;
     case 'profedit': profileEdit(); break;
@@ -5204,6 +5380,18 @@ document.addEventListener('click', async e => {
       // Fortschritt nachführen, ohne die Liste neu zu zeichnen (sonst springt der Fokus)
       const box = b.closest('.chk-box'), all = cur.size >= CHECKS.length;
       if (box) { const t = box.querySelector('.chk-n'); t.textContent = all ? '✓ alles erledigt' : `${cur.size} von ${CHECKS.length}`; t.classList.toggle('ok', all); box.querySelector('.chk-bar i').style.width = Math.round(cur.size / CHECKS.length * 100) + '%'; }
+      break;
+    }
+    case 'goopen': goOpen('fly'); break;
+    case 'godemo': goOpen('demo'); break;
+    case 'goupload': goUpload(); break;
+    case 'golocate': goLocate(); break;
+    case 'igcdl': {
+      try {
+        const r = await lbFetch('/api/logbook/igc/' + encodeURIComponent(id));
+        if (!r.ok) throw new Error('Zu diesem Flug gibt es keine IGC-Datei');
+        await saveFile(`AFC-${LB.data?.flights.find(x => x.id === id)?.date || 'Flug'}-${id}.igc`, await r.blob());
+      } catch (err) { toast(errTxt(err)); }
       break;
     }
     case 'report': closeDlg($('#siteDlg')); reportForm(id); break;
@@ -5500,11 +5688,11 @@ matchMedia('(min-width: 900px)').addEventListener?.('change', () => { if (S.tab 
 
 /* ---------------------------------------------------------------- Konten (Testphase) */
 // Der Mac kennt die Piloten. Ohne Konto auf dem Mac (alter Betrieb) läuft alles wie bisher ohne Anmeldung.
-const ME = { state: null, user: store.get('me')?.user || null, profile: store.get('me')?.profile || {}, prefs: {}, stats: store.get('me')?.stats || null, survey: false, gate: null };
+const ME = { state: null, user: store.get('me')?.user || null, profile: store.get('me')?.profile || {}, prefs: {}, stats: store.get('me')?.stats || null, go: !!store.get('me')?.go, survey: false, gate: null };
 const isAdminMe = () => ME.user?.role === 'admin';
 const jsonPost = (url, body, method = 'POST') => rawFetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-AFC-Client': clientId }, body: body === undefined ? undefined : JSON.stringify(body) })
   .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || 'Fehler ' + r.status), { data: j }); return j; });
-const PERSONAL = ['fav', 'level', 'levelManual', 'pilot', 'det', 'log', 'fbSkip', 'me', 'cmp', 'pushSig', 'logMigrated', 'open', 'grpForm', 'grpSeen'];
+const PERSONAL = ['fav', 'level', 'levelManual', 'pilot', 'det', 'log', 'fbSkip', 'me', 'cmp', 'pushSig', 'logMigrated', 'open', 'grpForm', 'grpSeen', 'goOk'];
 const initials = n => String(n || '').trim().split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
 const PERSON_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="9" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 20c1-3.5 3.7-5 7-5s6 1.5 7 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 function avatarHtml(u, cls = '') {
@@ -5514,11 +5702,22 @@ function renderMe() {
   const b = $('#meBtn');
   if (b) { b.innerHTML = avatarHtml(ME.user); b.setAttribute('aria-label', ME.user ? `Mein Profil (${ME.user.name})` : 'Mein Profil'); }
   const f = $('#fbBtn'); if (f) f.hidden = !ME.user;
+  goTab();
 }
 function setMe(j) {
   ME.user = j.user; ME.twofa = j.twofa || null; ME.profile = j.profile || {}; ME.prefs = j.prefs || {}; ME.stats = j.stats || null; ME.survey = !!j.survey; ME.test = j.test || null; ME.schule = j.schule || null; applySrc(j.src);
-  store.set('me', { user: ME.user, profile: ME.profile, stats: ME.stats });
+  ME.goOk = j.goOk || null; ME.go = !!j.go;
+  if (!ME.goOk && j.user && store.get('goOk')?.v === GO_OK_VER) setGoOk();   // ohne Empfang bestätigt: jetzt nachtragen
+  if (j.terms?.due) termsPrompt(j.terms.v);
+  store.set('me', { user: ME.user, profile: ME.profile, stats: ME.stats, go: ME.go });
   renderMe();
+}
+// Nutzungsbedingungen: wer die aktuelle Fassung noch nicht angenommen hat (bestehende Konten), sieht vor der App einmal diese Seite.
+// Ohne «Akzeptieren» geht es nicht weiter; Lesen öffnet die Bedingungen in einem neuen Fenster, Abmelden bleibt möglich.
+function termsPrompt(v) {
+  if (ME.gate) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();   // nichts liegt über der Annahme
+  showGate('terms', { v });
 }
 const prefsLocal = () => ({ fav: [...S.fav], level: S.level, levelManual: !!store.get('levelManual'), pilot: store.get('pilot', null) });
 let prefT = null;
@@ -5561,7 +5760,7 @@ async function authInit() {
       if (st.auth && !st.user) { showGate('login', { msg: 'Dieser Link ist nicht mehr gültig oder wurde schon benutzt. Hast du schon ein Konto? Dann hier anmelden. Sonst bitte Lars um einen neuen Link.' }); return false; }
     }
     if (st.auth && !st.user) { for (const k of PERSONAL) store.del(k); ME.user = null; showGate('login'); return false; }
-    if (!st.auth) { ME.user = null; store.del('me'); renderMe(); return true; }
+    if (!st.auth) { ME.user = null; ME.go = true; store.del('me'); renderMe(); return true; }   // ohne Konten (eigener Server): alles an
     const j = await rawFetch('/api/me', { cache: 'no-store' }).then(x => x.json());
     setMe(j); applyServerPrefs(j);
     return true;
@@ -5578,12 +5777,14 @@ function gateHtml(mode, o) {
     login: ['Anmelden', 'Willkommen zurück. Melde dich mit deiner E-Mail und deinem Passwort an.', `${email}${pw('password', 'current-password')}`, 'Anmelden',
       '<p class="fine">Passwort vergessen? Schreib Lars kurz, er schickt dir einen Link für ein neues Passwort.</p><p class="fine">Noch kein Konto? AFC ist in der Testphase. <a href="/start">Auf die Warteliste</a></p>'],
     register: ['Willkommen bei AFC', o?.klasse ? `${esc(o.name || 'Dein Fluglehrer')}${o.school ? ' (' + esc(o.school) + ')' : ''} hat dich in die Klasse «${esc(o.klasseName || '')}» eingeladen. Erstelle dein Konto, das dauert eine Minute. Schon ein Konto? Dann unten anmelden, danach bist du in der Klasse.` : `${esc(o?.name || 'Lars')} hat dich zur Testphase eingeladen. Erstelle dein Konto, das dauert eine Minute.`, `${name}${email}${pw('password', 'new-password', 'Passwort (mindestens 8 Zeichen)')}
-      <label class="chk gate-chk"><input type="checkbox" name="privacy" required><span>Ich habe die <a href="/privacy" target="_blank" rel="noopener">Datenschutzerklärung</a> gelesen. Deine Daten liegen auf dem AFC-Server und werden nie verkauft.</span></label>`, 'Konto erstellen',
+      ${TERMS_CHK}`, 'Konto erstellen',
       '<p class="fine">Schon ein Konto? <button type="button" class="linkbtn" data-act="gate" data-v="login">Hier anmelden</button></p>'],
     reset: ['Neues Passwort', `${o.name ? esc(o.name) + ', w' : 'W'}ähle ein neues Passwort. Danach bist du gleich angemeldet.`, pw('password', 'new-password', 'Neues Passwort (mindestens 8 Zeichen)'), 'Passwort speichern', ''],
     twofa: ['Zweiter Schritt', 'Gib den 6-stelligen Code aus deiner Authenticator-App ein. Handy verloren? Dann geht auch einer deiner Notfall-Codes.',
       `<label class="fld"><span>Code</span><input type="text" name="code" autocomplete="one-time-code" inputmode="numeric" autocapitalize="off" spellcheck="false" maxlength="12" required></label>`, 'Anmelden',
       '<p class="fine"><button type="button" class="linkbtn" data-act="gate" data-v="login">Zurück zur Anmeldung</button></p>'],
+    terms: ['Nutzungsbedingungen', 'Bevor es weitergeht: AFC hat jetzt Nutzungsbedingungen. Kurz gesagt:', `<ul class="gate-terms"><li><b>AFC kann Fehler machen</b> und gibt nur Einschätzungen, keine Freigaben.</li><li><b>Jeden Start entscheidest und verantwortest du selbst.</b></li><li>Für Unfälle aus deinem Startentscheid haftet AFC nicht.</li><li>Deine Daten werden nie verkauft.</li></ul>${TERMS_CHK}`, 'Akzeptieren und weiter',
+      '<p class="fine"><a href="/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen ganz lesen</a> · <button type="button" class="linkbtn" data-act="gatelogout">Abmelden</button></p>'],
     setup: ['Dein Konto einrichten', 'Du wirst Admin von AFC. Dein Flugbuch, deine Favoriten und deine Einstellungen gehören danach zu diesem Konto. Erst danach kannst du Freunde einladen.', `${name}${email}${pw('password', 'new-password', 'Passwort (mindestens 8 Zeichen)')}`, 'Konto erstellen',
       '<p class="fine"><button type="button" class="linkbtn" data-act="gateclose">Später</button></p>']
   }[mode];
@@ -5591,11 +5792,11 @@ function gateHtml(mode, o) {
     <div class="gate-brand"><img src="/icon-192.png" alt="" width="56" height="56"><div><b>AFC</b><span>Flugwetter Berner Oberland · Testphase</span></div></div>
     <h1 id="gateT">${T[0]}</h1><p class="gate-lead">${T[1]}</p>
     ${o.msg ? `<p class="gate-msg">${esc(o.msg)}</p>` : ''}
-    <form id="gateForm" data-mode="${mode}" data-code="${esc(o.code || '')}" data-klasse="${esc(o.klasse || '')}" data-ticket="${esc(o.ticket || '')}" novalidate>${T[2]}
+    <form id="gateForm" data-mode="${mode}" data-code="${esc(o.code || '')}" data-klasse="${esc(o.klasse || '')}" data-ticket="${esc(o.ticket || '')}" data-v="${esc(o.v || '')}" novalidate>${T[2]}
       <p class="gate-err" role="alert"></p>
       <button class="btn gate-go" type="submit">${T[3]}</button></form>
     ${T[4]}
-    <p class="fine gate-links"><a href="/genau">So genau war AFC</a> · <a href="/privacy">Datenschutz</a> · <a href="/quellen">Datenquellen</a></p></div>`;
+    <p class="fine gate-links"><a href="/genau">So genau war AFC</a> · <a href="/nutzung">Nutzungsbedingungen</a> · <a href="/privacy">Datenschutz</a> · <a href="/impressum">Impressum</a> · <a href="/quellen">Datenquellen</a></p></div>`;
 }
 function showGate(mode, o = {}) {
   let g = $('#gate');
@@ -5610,9 +5811,10 @@ async function gateSubmit(form) {
   err.textContent = '';
   if ((mode === 'register' || mode === 'setup') && (f.name || '').trim().length < 2) { err.textContent = 'Bitte deinen Namen eingeben.'; return; }
   if (mode === 'twofa') return twofaSubmit(form, f, err, btn);
+  if (mode === 'terms') return termsSubmit(form, f, err, btn);
   if (mode !== 'reset' && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test((f.email || '').trim())) { err.textContent = 'Bitte eine gültige E-Mail-Adresse eingeben.'; return; }
   if (mode !== 'login' && (f.password || '').length < 8) { err.textContent = 'Das Passwort braucht mindestens 8 Zeichen.'; return; }
-  if (mode === 'register' && !f.privacy) { err.textContent = 'Bitte bestätige, dass du die Datenschutzerklärung gelesen hast.'; return; }
+  if (mode === 'register' && !f.terms) { err.textContent = 'Bitte setze das Häkchen: Ohne Nutzungsbedingungen kann AFC kein Konto erstellen.'; return; }
   btn.disabled = true; btn.textContent = 'Einen Moment …';
   try {
     const j = await jsonPost({ login: '/api/auth/login', register: '/api/auth/register', reset: '/api/auth/reset', setup: '/api/auth/setup' }[mode], { ...f, email: f.email?.trim(), invite: form.dataset.code || undefined, klasse: mode === 'register' && form.dataset.klasse ? form.dataset.klasse : undefined, prefs: mode === 'setup' ? prefsLocal() : undefined });
@@ -5622,6 +5824,12 @@ async function gateSubmit(form) {
     if (mode === 'register' && form.dataset.klasse) { store.del('klasse'); location.replace('/?tab=group'); return; }
     location.replace(mode === 'register' || mode === 'setup' ? '/?tab=profile' : '/');
   } catch (e) { err.textContent = errTxt(e); btn.disabled = false; btn.textContent = { login: 'Anmelden', register: 'Konto erstellen', reset: 'Passwort speichern', setup: 'Konto erstellen' }[mode]; }
+}
+async function termsSubmit(form, f, err, btn) {
+  if (!f.terms) { err.textContent = 'Bitte setze das Häkchen, damit es weitergeht.'; return; }
+  btn.disabled = true; btn.textContent = 'Einen Moment …';
+  try { const j = await jsonPost('/api/me/terms', { v: form.dataset.v }); closeGate(); setMe(j); toast('Danke, gespeichert'); }
+  catch (e) { err.textContent = errTxt(e); btn.disabled = false; btn.textContent = 'Akzeptieren und weiter'; }
 }
 async function twofaSubmit(form, f, err, btn) {
   const code = String(f.code || '').trim();
@@ -5713,6 +5921,7 @@ function pilotCard() {
 /** Schnellstart nach der Anmeldung: nur was AFC für deine Grenzen braucht (Ausbildung, Erfahrung, Hausgebiete).
  *  Alles andere kann später im ganzen Profil ergänzt werden. */
 function quickStart() {
+  if (ME.gate === 'terms') { setTimeout(quickStart, 1500); return; }
   if (!ME.user) return;
   useAdd('flow', 'quick-open');
   const p = ME.profile || {}, pi = store.get('pilot', {});
@@ -5957,7 +6166,7 @@ async function deleteAccount() {
 }
 
 /* ---- Testphase: Rückmeldungen, «heute nicht gestartet», Umfrage */
-const TAB_NAMES = { decide: 'Entscheid', map: 'Karte', learn: 'Lernen', lage: 'Lage', day: 'Flugtag', book: 'Flugbuch', profile: 'Profil' };
+const TAB_NAMES = { decide: 'Entscheid', map: 'Karte', learn: 'Lernen', lage: 'Lage', day: 'Flugtag', get go() { return goOn() ? 'AFC Go' : 'Flugtag'; }, book: 'Flugbuch', profile: 'Profil' };
 const FB_KINDS = { idea: ['Idee', 'Was fehlt dir, was würde AFC besser machen?'], bug: ['Fehler', 'Was ist passiert? Was hast du davor angetippt?'], forecast: ['Prognose', 'Wo lag AFC daneben? Startplatz, Tag, Uhrzeit, was war wirklich?'], praise: ['Lob', 'Was gefällt dir?'] };
 function feedbackForm(kind = 'idea') {
   const site = S.detailData?.site && $('#siteDlg').open ? S.detailData.site : null;
@@ -8035,7 +8244,7 @@ async function briefLoad(k) {
     for (const h of hours) scores[h.h - S.plan.h0] = h.score;
     const face = num(s.aspects?.[0]) ? s.aspects[0] : 180;
     const D = BR.data = { s, day, date: S.plan.dates[day], best, hr, scores, score: best?.score ?? hr?.score ?? null, az0: face + 135, why: (hr?.why || []).slice().sort((a, b) => (WHY_ORDER[a.lvl] ?? 3) - (WHY_ORDER[b.lvl] ?? 3)).slice(0, 3), saved: det._savedAt || null };
-    $('#briefNote').textContent = briefText(D) + (D.saved ? ' Gespeicherter Stand ohne Empfang, nicht für den Startentscheid verwenden.' : '') + ' Der Entscheid fällt vor Ort.';
+    $('#briefNote').textContent = briefText(D) + (D.saved ? ' Gespeicherter Stand ohne Empfang, nicht für den Startentscheid verwenden.' : '') + ' AFC kann Fehler machen, der Entscheid fällt vor Ort.';
     // 3D-Hintergrund: der Startplatz dreht sich langsam, Sonne und Wind zur besten Stunde
     let sc = null;
     if (g && window.AFC3D?.supported()) {
@@ -8173,7 +8382,7 @@ function briefDraw(dt) {
     text('Der Entscheid fällt vor Ort', W / 2, 588 + (1 - a) * 12, `700 50px ${NUM}`, '#fff', 'center', a);
     text('Wind, Wolken und Schirme am Start anschauen', W / 2, 636, `500 25px ${TXT}`, '#c9d6cc', 'center', a);
   }
-  text(`AFC · Prognose von ${whenTxt(D.saved || S.plan.fetchedAt)}${sc?.draped ? ' · Luftbild © swisstopo' : ''}`, W / 2, 1262, `500 18px ${TXT}`, '#8fa095', 'center', 1);
+  text(`AFC · Prognose von ${whenTxt(D.saved || S.plan.fetchedAt)}${sc?.draped ? ' · Luftbild © swisstopo' : ''} · AFC kann Fehler machen`, W / 2, 1262, `500 18px ${TXT}`, '#8fa095', 'center', 1);
 }
 /* ---- Video aufnehmen (so lange wie der Film) und danach teilen oder sichern */
 function briefRecord() {
@@ -8385,7 +8594,7 @@ function dayClipDraw(dt) {
     text('Der Entscheid fällt vor Ort', W / 2, 1060, `700 44px ${NUM}`, '#fff', 'center', u);
     text('Wind, Wolken und Schirme am Start anschauen', W / 2, 1104, `500 24px ${TXT}`, SOFT, 'center', u);
   }
-  text(`AFC · Prognose von ${whenTxt(S.plan.fetchedAt)}${sc?.dem ? ' · Gelände © swisstopo' : ''}`, W / 2, 1262, `500 18px ${TXT}`, '#8fa095', 'center', 1);
+  text(`AFC · Prognose von ${whenTxt(S.plan.fetchedAt)}${sc?.dem ? ' · Gelände © swisstopo' : ''} · AFC kann Fehler machen`, W / 2, 1262, `500 18px ${TXT}`, '#8fa095', 'center', 1);
 }
 
 /* ------------------------------------------------------------------ Saison-Rückblick: das Flugjahr als kurzer Film (läuft im Rahmen des Briefings) */
@@ -9285,8 +9494,8 @@ async function introFlight() {
 
 (async function init() {
   opener();
-  const t = store.get('tab');
-  if (['decide', 'map', 'learn', 'day', 'book', 'group', 'profile'].includes(t)) { S.tab = t === 'map' && RUHIG() ? 'decide' : t; if (t === 'map' && RUHIG()) sheetSnap(0, true); }   // «lage» gibt es nicht mehr: dann Entscheid
+  const t = store.get('tab') === 'day' ? 'go' : store.get('tab');   // «Flugtag» heisst jetzt «AFC Go»
+  if (['decide', 'map', 'learn', 'go', 'book', 'group', 'profile'].includes(t)) { S.tab = t === 'map' && RUHIG() ? 'decide' : t; if (t === 'map' && RUHIG()) sheetSnap(0, true); }   // «lage» gibt es nicht mehr: dann Entscheid
   applyTheme();
   renderMe();
   // Konten: zuerst klären, wer da ist (ohne Empfang mit dem gespeicherten Stand weiter)
@@ -9307,6 +9516,7 @@ async function introFlight() {
   lbLoad().then(async () => { if (await lbAlignBefore()) toast('Deine Flüge aus dem Profil stehen jetzt auch im Flugbuch.'); lbSyncProfile(); if (S.tab === 'decide') renderDecide(); }).catch(() => {});
   loadStatus(); setInterval(() => { if (!document.hidden) loadStatus(); }, 15 * 60000);
   myLoad(); useInit();
+  if (goPlugin()) { setTimeout(goAutoUpload, 2500); document.addEventListener('visibilitychange', () => { if (!document.hidden) goAutoUpload(); }); }   // AFC Go: Flüge vom iPhone ins Flugbuch
   if (new URLSearchParams(location.search).has('anflug')) INTRO3D.want = true;   // zum Ansehen: /?anflug=1 zeigt den Anflug jedes Mal
   if ((store.get('intro') ?? 0) < INTRO_VER) { INTRO3D.after = INTRO3D.want; INTRO3D.want = false; setTimeout(() => { if (!$('#msgDlg').open && !$('#siteDlg').open) showIntro(0, INTRO_FIRST); }, Math.max(600, openerUntil - performance.now() + 150)); }
   setInterval(() => { if (!document.hidden) { loadPlan(); loadWatch(); } }, 5 * 60000);

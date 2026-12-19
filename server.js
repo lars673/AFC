@@ -204,6 +204,7 @@ CREATE TABLE IF NOT EXISTS user_days (uid TEXT NOT NULL, day TEXT NOT NULL, PRIM
 CREATE TABLE IF NOT EXISTS waitlist (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, area TEXT, ref TEXT, school INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS wl_codes (uid TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS widget_keys (hash TEXT PRIMARY KEY, uid TEXT NOT NULL UNIQUE, created TEXT NOT NULL, last_used TEXT);
+CREATE TABLE IF NOT EXISTS igc_files (uid TEXT NOT NULL DEFAULT '', flight_id TEXT NOT NULL, name TEXT, size INTEGER NOT NULL, gz BLOB NOT NULL, created TEXT NOT NULL, PRIMARY KEY(uid, flight_id));
 CREATE TABLE IF NOT EXISTS usage_ev (uid TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, secs INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(uid, day, kind, key));
 CREATE INDEX IF NOT EXISTS idx_sessions_uid ON sessions(uid);
 CREATE INDEX IF NOT EXISTS idx_feedback_at ON feedback(at);`);
@@ -1399,6 +1400,14 @@ async function readBody(req, max = MAX_BODY) {
   try { const j = JSON.parse(s); if (!j || typeof j !== 'object' || Array.isArray(j)) throw 0; return j; }
   catch { throw Object.assign(new Error('invalid json'), { code: 400 }); }
 }
+/** Rohdaten lesen (IGC). Zu gross: den Rest noch lesen, sonst reisst die Verbindung ab, bevor die Antwort 413 ankommt. */
+async function readRaw(req, max) {
+  const parts = []; let n = 0;
+  for await (const c of req) { n += c.length; if (n <= max) parts.push(c); else if (n > max * 4) break; }
+  if (n > max) throw Object.assign(new Error('zu gross'), { code: 413 });
+  return Buffer.concat(parts);
+}
+const IGC_MAX = 5 * 1024 * 1024, IGC_B = /^B\d{13}[NS]\d{8}[EW][AV]/m;
 const hashClient = v => crypto.createHash('sha256').update(String(v || 'anonymous')).digest('hex').slice(0, 32);
 const clientId = req => {
   const v = String(req.headers['x-afc-client'] || '');
@@ -1427,6 +1436,22 @@ const has2fa = u => !!u?.totp;
 const pendingLogins = new Map();   // Ticket -> { uid, until, tries } für den zweiten Schritt der Anmeldung
 setInterval(() => { const n = Date.now(); for (const [k, v] of pendingLogins) if (v.until < n) pendingLogins.delete(k); }, 60000).unref();
 const sessionId = tokenHashed => String(tokenHashed).slice(0, 12);
+// Zustimmung zu Nutzungsbedingungen und Datenschutz: {v, at} – welche Fassung, wann (Beweis bei Streit)
+if (!dbAll('PRAGMA table_info(users)').some(c => c.name === 'terms')) db.exec('ALTER TABLE users ADD COLUMN terms TEXT;');
+const TERMS_VER = '1.0';   // Fassung der Nutzungsbedingungen (/nutzung); bei jeder wesentlichen Änderung erhöhen, dann nimmt jedes Konto sie neu an
+// Wer die aktuelle Fassung noch nicht angenommen hat, muss sie beim nächsten Öffnen annehmen (AFC_TERMS_PROMPT=0 schaltet das ab, z. B. auf dem eigenen Mac).
+// Der Admin ist der Anbieter selbst und wird nicht gefragt.
+const TERMS_PROMPT = process.env.AFC_TERMS_PROMPT !== '0';
+const termsYes = v => v === true || v === 'on' || v === '1';
+const termsOf = u => { try { return JSON.parse(u?.terms || 'null'); } catch { return null; } };
+const acceptTerms = uid => dbRun('UPDATE users SET terms=? WHERE id=?', [JSON.stringify({ v: TERMS_VER, at: nowIso() }), uid]);
+// AFC Go: Hinweis «AFC Go ist kein Fluginstrument» vor der ersten Nutzung, «Verstanden» pro Konto mit Datum
+if (!dbAll('PRAGMA table_info(users)').some(c => c.name === 'go_ok')) db.exec('ALTER TABLE users ADD COLUMN go_ok TEXT;');
+const GO_OK_VER = '2026-12';   // Fassung des Hinweises; bei einer Änderung erhöhen, dann wird er neu gezeigt
+// AFC Go (Flugkarte und Aufzeichnung im Flug) sehen zuerst nur Admins und wer die iPhone-App hat, bis der erste echte
+// Testflug geklappt hat (Lars, 19.12.2026). Alle anderen sehen weiter «Flugtag». AFC_GO=1 schaltet es für alle ein.
+const GO_ALL = () => process.env.AFC_GO === '1';
+const goOkOf = u => { try { const g = JSON.parse(u.go_ok || 'null'); return g?.v === GO_OK_VER ? { v: g.v, at: g.at } : null; } catch { return null; } };
 const REF_MAX = 5, REF_DAYS = 30;   // persönlicher Einladungslink jedes Piloten: 5 Kollegen, 30 Tage, dann neu
 const GROUP_MAX = 50;
 // Flugschul-Modus (12.24, lib/schule.js): Fluglehrer (vom Admin freigeschaltet), Klassen mit Beitrittslink,
@@ -1609,7 +1634,8 @@ const sharedCams = () => { try { const o = JSON.parse(kvGet('cams') || '{}'); re
 function meResponse(u) {
   // Abschluss-Umfrage: sobald der Admin sie freischaltet, bis der Pilot sie beantwortet hat
   const survey = !!kvGet('survey') && !dbGet("SELECT 1 x FROM feedback WHERE uid=? AND kind='survey'", [u.id]);
-  return { ok: true, auth: true, twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
+  const tm = termsOf(u);
+  return { ok: true, auth: true, terms: { v: TERMS_VER, ok: tm?.v === TERMS_VER, due: TERMS_PROMPT && u.role !== 'admin' && tm?.v !== TERMS_VER }, goOk: goOkOf(u), go: GO_ALL() || u.role === 'admin', twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
 }
 /* ------------------------------------------------------------------ Flugschul-Modus (lib/schule.js) */
 function dropClass(id) {
@@ -1827,7 +1853,7 @@ async function schoolRoute(req, res, p, u, me, body) {
 function deleteUserData(uid) {
   db.exec('BEGIN');
   try {
-    for (const sql of ['DELETE FROM logbook WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM widget_keys WHERE uid=?', 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
+    for (const sql of ['DELETE FROM logbook WHERE uid=?', 'DELETE FROM igc_files WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM widget_keys WHERE uid=?', 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
     // Klassen ohne Fluglehrer gibt es nicht: mit dem letzten Fluglehrer verschwinden sie samt Briefings
     for (const c of dbAll("SELECT id FROM classes WHERE id NOT IN (SELECT class_id FROM class_members WHERE role='teacher')")) dropClass(c.id);
     for (const r of dbAll('SELECT endpoint FROM push_subs WHERE uid=?', [uid])) { dbRun('DELETE FROM push_sent WHERE endpoint=?', [r.endpoint]); dbRun('DELETE FROM push_subs WHERE endpoint=?', [r.endpoint]); }
@@ -1897,7 +1923,7 @@ async function accountRoute(req, res, p, u) {
     await backup(db, path.join(backupsDir, `afc-vor-erstem-konto-${nowIso().replace(/[:.]/g, '-')}.sqlite`)).catch(e => console.warn('Sicherung vor dem ersten Konto', errMsg(e)));
     const user = createUser({ email, name, pw: b.password, role: 'admin' });
     // bisherige Daten gehören dem ersten Konto
-    for (const t of ['logbook', 'watch', 'push_subs']) dbRun(`UPDATE ${t} SET uid=? WHERE uid=''`, [user.id]);
+    for (const t of ['logbook', 'igc_files', 'watch', 'push_subs']) dbRun(`UPDATE ${t} SET uid=? WHERE uid=''`, [user.id]);
     if (b.prefs) dbRun('UPDATE users SET prefs=? WHERE id=?', [JSON.stringify(cleanUserPrefs(b.prefs)), user.id]);
     setSession(req, res, user.id);
     return sendJson(req, res, 200, meResponse(dbGet('SELECT * FROM users WHERE id=?', [user.id])));
@@ -1913,6 +1939,7 @@ async function accountRoute(req, res, p, u) {
     if (!name) return sendJson(req, res, 400, { error: 'Bitte deinen Namen eingeben' });
     if (!email) return sendJson(req, res, 400, { error: 'Bitte eine gültige E-Mail-Adresse eingeben' });
     if (bad) return sendJson(req, res, 400, { error: bad });
+    if (!termsYes(b.terms)) return sendJson(req, res, 400, { error: 'Bitte akzeptiere die Nutzungsbedingungen. Ohne sie kann AFC kein Konto erstellen.', terms: true });
     if (dbGet('SELECT 1 x FROM users WHERE email=?', [email])) return sendJson(req, res, 409, { error: 'Mit dieser E-Mail gibt es schon ein Konto. Bitte anmelden.' });
     const user = createUser({ email, name, pw: b.password, role: 'pilot' });
     if (inv.kind === 'klasse') {
@@ -1921,6 +1948,7 @@ async function accountRoute(req, res, p, u) {
     } else if (inv.kind === 'group' || inv.kind === 'ref') dbRun('UPDATE invites SET uses=uses+1, used_at=? WHERE code=?', [nowIso(), inv.code]);
     else dbRun('UPDATE invites SET used_by=?, used_at=? WHERE code=?', [user.id, nowIso(), inv.code]);
     dbRun('UPDATE users SET invited_via=? WHERE id=?', [inv.code, user.id]);
+    acceptTerms(user.id);
     if (b.prefs) dbRun('UPDATE users SET prefs=? WHERE id=?', [JSON.stringify(cleanUserPrefs(b.prefs)), user.id]);
     setSession(req, res, user.id);
     return sendJson(req, res, 200, meResponse(dbGet('SELECT * FROM users WHERE id=?', [user.id])));
@@ -1982,6 +2010,18 @@ async function accountRoute(req, res, p, u) {
   // ab hier nur angemeldet
   if (!me) return sendJson(req, res, 401, { error: 'Bitte anmelden', login: true });
   if (p === '/api/me' && req.method === 'GET') return sendJson(req, res, 200, meResponse(me));
+  if (p === '/api/me/terms' && req.method === 'POST') {
+    const b = await body();
+    if (b.v !== TERMS_VER) return sendJson(req, res, 409, { error: 'Die Bedingungen wurden inzwischen geändert. Bitte lade die Seite neu.' });
+    acceptTerms(me.id);
+    return sendJson(req, res, 200, meResponse(dbGet('SELECT * FROM users WHERE id=?', [me.id])));
+  }
+  if (p === '/api/me/go-ok' && req.method === 'POST') {
+    const b = await body();
+    if (b.v !== GO_OK_VER) return sendJson(req, res, 409, { error: 'Der Hinweis wurde inzwischen geändert. Bitte lade die Seite neu.' });
+    dbRun('UPDATE users SET go_ok=? WHERE id=?', [JSON.stringify({ v: GO_OK_VER, at: nowIso() }), me.id]);
+    return sendJson(req, res, 200, meResponse(dbGet('SELECT * FROM users WHERE id=?', [me.id])));
+  }
   if (p === '/api/me' && req.method === 'PUT') {
     const b = await body(32 * 1024);
     if (b.name !== undefined) { const n = cleanName(b.name); if (!n) return sendJson(req, res, 400, { error: 'Bitte deinen Namen eingeben' }); dbRun('UPDATE users SET name=? WHERE id=?', [n, me.id]); }
@@ -2073,7 +2113,7 @@ async function accountRoute(req, res, p, u) {
     return sendJson(req, res, 200, { ok: true });
   }
   if (p === '/api/me/export' && req.method === 'GET') {
-    const data = { app: 'AFC', type: 'meine-daten', exportedAt: nowIso(), konto: { ...publicUser(me), lastSeen: me.last_seen, zweiterSchritt: has2fa(me) }, profil: cleanProfile(JSON.parse(me.profile || '{}')), einstellungen: cleanUserPrefs(JSON.parse(me.prefs || '{}')), flugbuch: logbookData(me.id), waechter: dbAll('SELECT site_id, date, level FROM watch WHERE uid=?', [me.id]), rueckmeldungen: dbAll('SELECT at, kind, data FROM feedback WHERE uid=?', [me.id]).map(r => ({ at: r.at, kind: r.kind, ...JSON.parse(r.data) })), beitraege: dbAll('SELECT at, parent, data FROM posts WHERE uid=?', [me.id]).map(r => ({ at: r.at, antwortAuf: r.parent, ...JSON.parse(r.data) })), klassen: dbAll('SELECT c.name, c.school, m.role, m.joined FROM class_members m JOIN classes c ON c.id=m.class_id WHERE m.uid=?', [me.id]), briefings: dbAll('SELECT b.date, b.site_id, v.first_at, v.quiz FROM brief_views v JOIN briefs b ON b.id=v.brief_id WHERE v.uid=?', [me.id]).map(r => ({ tag: r.date, startplatz: siteNameOf(r.site_id), gesehen: r.first_at, quiz: r.quiz ? (({ right, total, at }) => ({ richtig: right, von: total, am: at }))(JSON.parse(r.quiz)) : null })), geraete: dbAll('SELECT created, expires, device FROM sessions WHERE uid=?', [me.id]) };
+    const data = { app: 'AFC', type: 'meine-daten', exportedAt: nowIso(), konto: { ...publicUser(me), lastSeen: me.last_seen, zweiterSchritt: has2fa(me) }, profil: cleanProfile(JSON.parse(me.profile || '{}')), einstellungen: cleanUserPrefs(JSON.parse(me.prefs || '{}')), flugbuch: logbookData(me.id), igcDateien: dbAll('SELECT flight_id flug, name, size, created FROM igc_files WHERE uid=?', [me.id]), hinweisAfcGo: goOkOf(me), waechter: dbAll('SELECT site_id, date, level FROM watch WHERE uid=?', [me.id]), rueckmeldungen: dbAll('SELECT at, kind, data FROM feedback WHERE uid=?', [me.id]).map(r => ({ at: r.at, kind: r.kind, ...JSON.parse(r.data) })), beitraege: dbAll('SELECT at, parent, data FROM posts WHERE uid=?', [me.id]).map(r => ({ at: r.at, antwortAuf: r.parent, ...JSON.parse(r.data) })), klassen: dbAll('SELECT c.name, c.school, m.role, m.joined FROM class_members m JOIN classes c ON c.id=m.class_id WHERE m.uid=?', [me.id]), briefings: dbAll('SELECT b.date, b.site_id, v.first_at, v.quiz FROM brief_views v JOIN briefs b ON b.id=v.brief_id WHERE v.uid=?', [me.id]).map(r => ({ tag: r.date, startplatz: siteNameOf(r.site_id), gesehen: r.first_at, quiz: r.quiz ? (({ right, total, at }) => ({ richtig: right, von: total, am: at }))(JSON.parse(r.quiz)) : null })), geraete: dbAll('SELECT created, expires, device FROM sessions WHERE uid=?', [me.id]) };
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="AFC-meine-Daten-${nowIso().slice(0, 10)}.json"`, 'Cache-Control': 'no-store', ...SEC });
     return res.end(JSON.stringify(data, null, 1));
   }
@@ -2303,12 +2343,16 @@ const STATIC = new Map([
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8', true]], ['/sw_7.2.js', ['sw.js', 'text/javascript; charset=utf-8', true]],
   ['/manifest.json', ['manifest.json', 'application/manifest+json; charset=utf-8']],
   ['/seite.css', ['seite.css', 'text/css; charset=utf-8']],
-  ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
+  ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/nutzung', ['nutzung.html', 'text/html; charset=utf-8']], ['/impressum', ['impressum.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
   ['/pilot.js', ['lib/pilot.js', 'text/javascript; charset=utf-8']],
   ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']],
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']],
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],
   ['/igc.js', ['lib/igc.js', 'text/javascript; charset=utf-8']],
+  // AFC Go: Flugkarte (lädt erst beim Öffnen), Flug-Logik, Gelände, Demo-Flug, Hochladen vom iPhone
+  ['/go.js', ['go.js', 'text/javascript; charset=utf-8']], ['/go.css', ['go.css', 'text/css; charset=utf-8']],
+  ['/go-lib.js', ['lib/go.js', 'text/javascript; charset=utf-8']], ['/pano.js', ['lib/pano.js', 'text/javascript; charset=utf-8']],
+  ['/go-demo.js', ['lib/go-demo.js', 'text/javascript; charset=utf-8']], ['/go-upload.js', ['lib/go-upload.js', 'text/javascript; charset=utf-8']],
   ['/lernen.js', ['lib/lernen.js', 'text/javascript; charset=utf-8']], ['/lernen-ui.js', ['lernen-ui.js', 'text/javascript; charset=utf-8']], ['/lernen-3d.js', ['lernen-3d.js', 'text/javascript; charset=utf-8']], ['/lernen-3d-szenen.js', ['lernen-3d-szenen.js', 'text/javascript; charset=utf-8']],
   // Realistische Lern-Szenen (Three.js, MIT) mit Gelände und Wind
   ['/lernen-real.js', ['lernen-real.js', 'text/javascript; charset=utf-8']], ['/lernen-real-szenen.js', ['lernen-real-szenen.js', 'text/javascript; charset=utf-8']], ['/lernen-schirm.js', ['lernen-schirm.js', 'text/javascript; charset=utf-8']], ['/schirm-modell.js', ['schirm-modell.js', 'text/javascript; charset=utf-8']], ['/lernen-real-helfer.js', ['lernen-real-helfer.js', 'text/javascript; charset=utf-8']], ['/lernen-real-manoever.js', ['lernen-real-manoever.js', 'text/javascript; charset=utf-8']],
@@ -2818,11 +2862,35 @@ const server = http.createServer(async (req, res) => {
           backupLogbookSoon(); collectFlightWxSoon();
           return sendJson(req, res, 200, { ok: true, ...n });
         }
+        // Originale IGC-Datei zum Flug (AFC Go, Import): gepackt gespeichert, als Datei herunterladbar, geht mit dem Flug
+        const im = p.match(/^\/api\/logbook\/igc\/([\w-]{1,40})$/);
+        if (im) {
+          const fid = im[1], fl = dbGet("SELECT data FROM logbook WHERE uid=? AND kind='flight' AND id=?", [uid, fid]);
+          if (req.method === 'GET') {
+            const f = dbGet('SELECT gz FROM igc_files WHERE uid=? AND flight_id=?', [uid, fid]);
+            if (!f) return sendJson(req, res, 404, { error: 'Zu diesem Flug gibt es keine IGC-Datei' });
+            let date = null; try { date = JSON.parse(fl?.data || '{}').date; } catch {}
+            res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="AFC-${/^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : 'Flug'}-${fid}.igc"`, 'Cache-Control': 'no-store', ...SEC, ...corsHeaders(req) });
+            return res.end(zlib.gunzipSync(f.gz));
+          }
+          if (limited(req, 'post', 120)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
+          if (req.method === 'DELETE') { dbRun('DELETE FROM igc_files WHERE uid=? AND flight_id=?', [uid, fid]); return sendJson(req, res, 200, { ok: true }); }
+          if (req.method === 'PUT') {
+            if (!fl) return sendJson(req, res, 404, { error: 'Flug nicht gefunden' });
+            let raw;
+            try { raw = await readRaw(req, IGC_MAX); } catch (e) { if (e.code === 413) return sendJson(req, res, 413, { error: 'Die IGC-Datei ist zu gross (höchstens 5 MB).' }); throw e; }
+            if (!IGC_B.test(raw.toString('latin1'))) return sendJson(req, res, 400, { error: 'Das ist keine IGC-Datei (keine Positionen).' });
+            const nm = cleanText(u.searchParams.get('name'), 80);
+            dbRun('INSERT INTO igc_files(uid,flight_id,name,size,gz,created) VALUES(?,?,?,?,?,?) ON CONFLICT(uid,flight_id) DO UPDATE SET name=excluded.name, size=excluded.size, gz=excluded.gz, created=excluded.created', [uid, fid, /\.igc$/i.test(nm) ? nm : null, raw.length, zlib.gzipSync(raw), nowIso()]);
+            return sendJson(req, res, 200, { ok: true, size: raw.length });
+          }
+          return sendJson(req, res, 405, { error: 'Methode nicht erlaubt' });
+        }
         const lm = p.match(/^\/api\/logbook\/(flight|gear|settings)\/([\w-]{1,40})$/);
         if (!lm) return sendJson(req, res, 404, { error: 'unbekannt' });
         if (limited(req, 'post', 120)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
         const [, kind, lid] = lm;
-        if (req.method === 'DELETE') { dbRun('DELETE FROM logbook WHERE uid=? AND kind=? AND id=?', [uid, kind, lid]); backupLogbookSoon(); return sendJson(req, res, 200, { ok: true }); }
+        if (req.method === 'DELETE') { dbRun('DELETE FROM logbook WHERE uid=? AND kind=? AND id=?', [uid, kind, lid]); if (kind === 'flight') dbRun('DELETE FROM igc_files WHERE uid=? AND flight_id=?', [uid, lid]); backupLogbookSoon(); return sendJson(req, res, 200, { ok: true }); }
         if (req.method === 'PUT') {
           const body = await readBody(req, 64 * 1024);   // Flug mit vereinfachter IGC-Spur
           const item = kind === 'flight' ? cleanFlight({ ...body, id: lid }) : kind === 'gear' ? cleanGear({ ...body, id: lid }) : cleanSettings(body);
@@ -3265,7 +3333,8 @@ try {
 } catch { /* ohne Vorgeschichte weiter */ }
 function logbookData(uid = '') {
   const pick = k => dbAll('SELECT data FROM logbook WHERE uid=? AND kind=?', [uid, k]).map(r => JSON.parse(r.data));
-  return { flights: pick('flight').sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start)), gear: pick('gear'), settings: cleanSettings(pick('settings')[0] || {}) };
+  const igc = new Set(dbAll('SELECT flight_id FROM igc_files WHERE uid=?', [uid]).map(r => r.flight_id));   // Flüge mit Original-IGC (Download)
+  return { flights: pick('flight').map(f => (igc.has(f.id) ? { ...f, igc: true } : f)).sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start)), gear: pick('gear'), settings: cleanSettings(pick('settings')[0] || {}) };
 }
 const allFlights = () => dbAll("SELECT data FROM logbook WHERE kind='flight'").map(r => JSON.parse(r.data));
 const logbookFile = (uid = adminUid()) => ({ app: 'AFC', type: 'flugbuch', version: 1, exportedAt: nowIso(), ...logbookData(uid) });

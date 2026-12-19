@@ -53,3 +53,11 @@ h2{margin-top:0}
 .dots i{display:block;width:100%;max-width:18px;aspect-ratio:1;border-radius:50%;background:currentColor}
 .dots li span{color:var(--muted)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;margin:4px 0 14px}
+/* Rechtstexte (Nutzungsbedingungen, Datenschutz, Impressum) */
+.page blockquote{margin:16px 0 18px;padding:14px 16px 4px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px}
+.page blockquote p{margin:0 0 10px}
+.page blockquote ol{margin:0 0 10px;padding-left:20px}
+.page h3{font:700 18px/1.25 'Barlow Condensed','Barlow',system-ui,sans-serif;margin:18px 0 4px}
+.page table{width:100%;border-collapse:collapse;font-size:14.5px;margin:6px 0 14px}
+.page th,.page td{border-bottom:1px solid var(--line);padding:6px 8px 6px 0;text-align:left;vertical-align:top}
+.page .doc-meta{color:var(--muted);font-size:14.5px}
