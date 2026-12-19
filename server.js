@@ -2327,6 +2327,7 @@ const STATIC = new Map([
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']],
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],
   ['/igc.js', ['lib/igc.js', 'text/javascript; charset=utf-8']],
+  ['/go-lib.js', ['lib/go.js', 'text/javascript; charset=utf-8']], ['/pano.js', ['lib/pano.js', 'text/javascript; charset=utf-8']],
   ['/lernen.js', ['lib/lernen.js', 'text/javascript; charset=utf-8']], ['/lernen-ui.js', ['lernen-ui.js', 'text/javascript; charset=utf-8']], ['/lernen-3d.js', ['lernen-3d.js', 'text/javascript; charset=utf-8']], ['/lernen-3d-szenen.js', ['lernen-3d-szenen.js', 'text/javascript; charset=utf-8']],
   // Realistische Lern-Szenen (Three.js, MIT) mit Gelände und Wind
   ['/lernen-real.js', ['lernen-real.js', 'text/javascript; charset=utf-8']], ['/lernen-real-szenen.js', ['lernen-real-szenen.js', 'text/javascript; charset=utf-8']], ['/lernen-schirm.js', ['lernen-schirm.js', 'text/javascript; charset=utf-8']], ['/schirm-modell.js', ['schirm-modell.js', 'text/javascript; charset=utf-8']], ['/lernen-real-helfer.js', ['lernen-real-helfer.js', 'text/javascript; charset=utf-8']], ['/lernen-real-manoever.js', ['lernen-real-manoever.js', 'text/javascript; charset=utf-8']],
