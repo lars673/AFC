@@ -3327,7 +3327,8 @@ try {
 } catch { /* ohne Vorgeschichte weiter */ }
 function logbookData(uid = '') {
   const pick = k => dbAll('SELECT data FROM logbook WHERE uid=? AND kind=?', [uid, k]).map(r => JSON.parse(r.data));
-  return { flights: pick('flight').sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start)), gear: pick('gear'), settings: cleanSettings(pick('settings')[0] || {}) };
+  const igc = new Set(dbAll('SELECT flight_id FROM igc_files WHERE uid=?', [uid]).map(r => r.flight_id));   // Flüge mit Original-IGC (Download)
+  return { flights: pick('flight').map(f => (igc.has(f.id) ? { ...f, igc: true } : f)).sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start)), gear: pick('gear'), settings: cleanSettings(pick('settings')[0] || {}) };
 }
 const allFlights = () => dbAll("SELECT data FROM logbook WHERE kind='flight'").map(r => JSON.parse(r.data));
 const logbookFile = (uid = adminUid()) => ({ app: 'AFC', type: 'flugbuch', version: 1, exportedAt: nowIso(), ...logbookData(uid) });

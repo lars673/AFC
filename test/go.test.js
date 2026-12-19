@@ -182,3 +182,21 @@ test('Zahlenformat für die Flugkarte', () => {
   assert.equal(fmtDur(65 * 60000), '1:05');
   assert.equal(fmtDur(0), '0:00');
 });
+
+test('Reiter «AFC Go» ersetzt «Flugtag», alter Reiter und alte Links führen zu AFC Go, Hinweis wörtlich', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(html, /data-tab="go"[^>]*>.*<span>AFC Go<\/span>/);
+  assert.doesNotMatch(html, /data-tab="day"/);
+  assert.match(html, /<section id="v-go" class="view"/);
+  assert.match(app, /store\.get\('tab'\) === 'day' \? 'go'/);
+  assert.match(app, /q\.get\('tab'\) === 'day' \? 'go'/);
+  // Wortlaut aus dem AGB-Faden, darf nur zusammen mit den Nutzungsbedingungen geändert werden (dann GO_OK_VER erhöhen)
+  assert.ok(app.includes('AFC Go ist kein Fluginstrument'));
+  assert.ok(app.includes('Position, Lufträume, Kabel und Gleitzahl können ungenau oder veraltet sein. Verbindlich sind die amtlichen Karten. Du bist im Flug allein verantwortlich: Schau nach draussen, nicht aufs Handy. Deine Live-Position sehen nur die Gruppen, die du auswählst.'));
+  assert.match(app, />Verstanden</);
+  assert.match(app, /href="\/nutzung"[^>]*>Nutzungsbedingungen</);
+  // die Flugkarte lädt erst beim Öffnen
+  assert.doesNotMatch(html, /src="\/go\.js"|href="\/go\.css"/);
+  assert.match(app, /import\('\/go\.js'\)/);
+});

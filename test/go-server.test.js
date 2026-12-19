@@ -44,6 +44,7 @@ test('AFC Go: IGC-Datei zum Flug, Löschen mit Flug und Konto, «Verstanden» f�
     assert.equal(r.status, 200);
     assert.equal(await r.text(), IGC);
     assert.match(r.headers.get('content-disposition'), /attachment; filename="AFC-2026-12-18-g1\.igc"/);
+    assert.equal((await json('GET', '/api/logbook')).json.flights.find(f => f.id === 'g1').igc, true, 'Flugbuch weiss, dass es die Datei gibt');
     // nochmals hochladen ersetzt die Datei
     const IGC2 = IGC + 'B1200034638666N00738958EA0228302282\r\n';
     assert.equal((await igc('PUT', 'g1', IGC2)).status, 200);
@@ -64,7 +65,7 @@ test('AFC Go: IGC-Datei zum Flug, Löschen mit Flug und Konto, «Verstanden» f�
     assert.equal((await igc('PUT', 'g2', IGC)).status, 200);
     assert.equal((await igc('DELETE', 'g2')).status, 200);
     assert.equal((await igc('GET', 'g2')).status, 404);
-    assert.equal((await json('GET', '/api/logbook')).json.flights.some(f => f.id === 'g2'), true, 'Flug bleibt');
+    { const g2 = (await json('GET', '/api/logbook')).json.flights.find(f => f.id === 'g2'); assert.ok(g2, 'Flug bleibt'); assert.equal(g2.igc, undefined); }
     assert.equal((await json('DELETE', '/api/logbook/flight/g1')).status, 200);
     assert.equal((await igc('GET', 'g1')).status, 404, 'Datei geht mit dem Flug');
 

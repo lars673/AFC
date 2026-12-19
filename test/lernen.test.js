@@ -31,7 +31,7 @@ test('Lernen: Reiter ersetzt Lage, Lage-Tabelle steckt aufklappbar im Entscheid'
   assert.doesNotMatch(html, /data-tab="lage"/);
   assert.match(html, /src="\/lernen\.js"/);
   assert.match(app, /fold\('lage', 'Lage der Region'/);
-  assert.match(app, /'learn', 'day', 'book', 'group', 'profile'\]\.includes\(t\)/);
+  assert.match(app, /'learn', 'go', 'book', 'group', 'profile'\]\.includes\(t\)/);   // «Flugtag» heisst seit AFC Go «go»
 });
 
 test('Lernen 3D: jede Szene gehört zu einer Seite, Abläufe fest, Vorwärtsstart wie geprüft, Auslieferung', async () => {
