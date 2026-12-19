@@ -27,11 +27,12 @@ test('AFC Go: IGC-Datei zum Flug, Löschen mit Flug und Konto, «Verstanden» f�
     for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/plan')).status === 200) break; } catch {} await new Promise(r => setTimeout(r, 250)); }
 
     // Module der Flugkarte werden ausgeliefert
-    for (const f of ['/go-lib.js', '/pano.js']) {
+    for (const f of ['/go.js', '/go-lib.js', '/pano.js', '/go-demo.js', '/go-upload.js']) {
       const r = await fetch(base + f);
       assert.equal(r.status, 200, f);
       assert.match(r.headers.get('content-type'), /javascript/);
     }
+    { const r = await fetch(base + '/go.css'); assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /text\/css/); }
 
     // IGC zum Flug: hochladen, gleicher Text zurück, als Datei mit Datum und Flug-Nummer
     assert.equal((await json('PUT', '/api/logbook/flight/g1', { date: '2026-12-18', siteName: 'Niesen', durMin: 42 })).status, 200);

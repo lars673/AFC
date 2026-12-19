@@ -1227,11 +1227,13 @@ function stationCards(list) {
 /* ---- AFC Go: Vorbereiten. Startplatz in der Nähe mit Wind jetzt, «Flug aufzeichnen» (iPhone-App) oder «Flugkarte öffnen»
    (Browser, nur Anzeige), Startcheck und Messwerte. Die Flugkarte (go.js, go.css) lädt erst beim Öffnen. */
 const GO_OK_VER = '2026-12';   // Fassung des Hinweises «AFC Go ist kein Fluginstrument», wie auf dem Server
-const GO = { mod: null, pending: null, busy: false };
+const GO = { mod: null, pending: null, busy: false, rec: false };
 const GO_SVG = '<svg class="go-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5C5.6 6.2 8.6 4.6 12 4.6s6.4 1.6 9 4.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4.6 9.6L12 17.4l7.4-7.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="19.3" r="1.7" fill="currentColor"/></svg>';
 /** Das Aufzeichnungs-Plugin der iPhone-App (Capacitor), im Browser null. */
 const goPlugin = () => (window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.AFCGo) || null;
 const goCanSave = () => ME.state?.auth === false || !!ME.user;
+/** Konto, dem ein Flug auf dem iPhone gehört (null: AFC ohne Konten). Flüge eines anderen Kontos bleiben auf dem iPhone. */
+const goAccount = () => ME.user?.id || null;
 const goOk = () => ME.goOk?.v === GO_OK_VER || store.get('goOk')?.v === GO_OK_VER;
 async function setGoOk() {
   store.set('goOk', { v: GO_OK_VER, at: new Date().toISOString() });
@@ -1281,9 +1283,12 @@ function goPendingHtml() {
 async function goPendingLoad() {
   const P = goPlugin();
   if (!P) return;
-  try { const r = await P.flights(); GO.pending = (r?.flights || []).filter(f => !f.uploaded).length; } catch { GO.pending = null; }
+  try { const [r, { mine }] = await Promise.all([P.flights(), import('/go-upload.js')]); GO.pending = (r?.flights || []).filter(f => !f.uploaded && mine(f, goAccount())).length; } catch { GO.pending = null; }
+  try { GO.rec = !!(await P.status())?.recording; } catch { GO.rec = false; }
   const box = $('#goPending');
   if (box) box.innerHTML = goPendingHtml();
+  const b = $('#v-go [data-act="goopen"]');
+  if (b) b.textContent = GO.rec ? 'Aufnahme läuft: Karte öffnen' : 'Flug aufzeichnen';
 }
 function renderGo() {
   const el = $('#v-go'), P = goPlugin();
@@ -1330,8 +1335,8 @@ function goHost() {
     landings: () => S.plan?.landings || [],
     perf: () => gliderPerf(),
     pilot: () => { const g = LB.data?.gear?.find(x => x.id === LB.data?.settings?.defaults?.glider); return { name: ME.user?.name || '', glider: g ? [g.brand, g.model].filter(Boolean).join(' ') : '' }; },
-    canSave: goCanSave,
-    api: lbFetch, lbLoad, lbSave, flightFromIgc, toast, errTxt,
+    canSave: goCanSave, account: goAccount, plugin: goPlugin, grid: thermalGrid, near: () => goNear()?.s || null,
+    api: lbFetch, lbLoad, lbSave, flightFromIgc, igcKeep, toast, errTxt,
     haptic: k => haptic(k),
     openFlight: (id, how) => { if (how === 'film' && ffCan()) { ffOpen(id); return; } setTab('book'); lbLoad().then(() => flightForm(id)).catch(() => {}); },
     done: () => { if (S.tab === 'go') renderGo(); if (S.tab === 'book') renderBook(); }
@@ -1350,7 +1355,7 @@ async function goUpload(quiet = false) {
   GO.busy = true;
   { const box = $('#goPending'); if (box) box.innerHTML = goPendingHtml(); }
   try {
-    const r = await (await goMod()).uploadPending(goHost());
+    const r = await (await import('/go-upload.js')).uploadPending(goPlugin(), goHost());
     if (r.done || !quiet) toast(r.done ? `${r.done === 1 ? 'Ein Flug' : r.done + ' Flüge'} jetzt im Flugbuch` : r.failed ? 'Hochladen hat nicht geklappt. AFC versucht es später nochmals.' : 'Alles schon im Flugbuch');
     if (r.done && S.tab === 'book') renderBook();
   } catch (e) { if (!quiet) toast(errTxt(e)); }
@@ -1360,7 +1365,7 @@ async function goUpload(quiet = false) {
 async function goAutoUpload() {
   const P = goPlugin();
   if (!P || GO.busy || !goCanSave()) return;
-  try { const r = await P.flights(); if ((r?.flights || []).some(f => !f.uploaded)) goUpload(true); } catch { /* Plugin noch nicht bereit */ }
+  try { const [r, { mine }] = await Promise.all([P.flights(), import('/go-upload.js')]); if ((r?.flights || []).some(f => !f.uploaded && mine(f, goAccount()))) goUpload(true); } catch { /* Plugin noch nicht bereit */ }
 }
 /** Die Original-IGC zum Flug auf dem Server ablegen (Download im Flugbuch). false = hat nicht geklappt. */
 async function igcKeep(id, text, name) {

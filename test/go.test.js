@@ -2,7 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readGrid } from '../lib/pano.js';
+import { readGrid, elevAt } from '../lib/pano.js';
+import { estimateWind } from '../lib/igc.js';
+import { demoFlight } from '../lib/go-demo.js';
 import {
   varioBin, VARIO_COLORS, turnRate, isCircling, vzFromAlt, bearing, distM, glideNeed, glideCan, glideVerdict,
   terrainBlocked, landingsGlide, airspaceState, cablesAhead, trackSegments, fmtAlt, fmtVz, fmtDur
@@ -176,9 +178,9 @@ test('trackSegments gruppiert gleiche Farben und verbindet die Stücke', () => {
 test('Zahlenformat für die Flugkarte', () => {
   assert.equal(fmtAlt(1234.4), '1234'); // wie überall in AFC ohne Tausender-Zeichen
   assert.equal(fmtAlt(null), '–');
-  assert.equal(fmtVz(1.24), '+1.2');
-  assert.equal(fmtVz(-0.86), '−0.9');
-  assert.equal(fmtVz(0.04), '0.0');
+  assert.equal(fmtVz(1.24), '+1,2');   // Komma wie bei den Live-Piloten
+  assert.equal(fmtVz(-0.86), '−0,9');
+  assert.equal(fmtVz(0.04), '0,0');
   assert.equal(fmtDur(65 * 60000), '1:05');
   assert.equal(fmtDur(0), '0:00');
 });
@@ -199,4 +201,31 @@ test('Reiter «AFC Go» ersetzt «Flugtag», alter Reiter und alte Links führen
   // die Flugkarte lädt erst beim Öffnen
   assert.doesNotMatch(html, /src="\/go\.js"|href="\/go\.css"/);
   assert.match(app, /import\('\/go\.js'\)/);
+});
+
+test('demoFlight: vom Startplatz zum Landeplatz, immer über dem Gelände, mit Kreisen, 1 Hz, gleich bei gleichem Samen', () => {
+  for (const [s, l] of [['niederhorn-2', 'niederhorn-land-2'], ['niesen', 'niesen-land-1'], ['first', 'first-grund']]) {
+    const S = site(s), Lp = site(l), fx = demoFlight(grid, S, Lp, 7);
+    assert.ok(fx.length > 600 && fx.length < 3600, `${s}: ${fx.length} s`);
+    assert.ok(distM(fx[0], S) < 30, `${s}: Start ${Math.round(distM(fx[0], S))} m daneben`);
+    assert.ok(distM(fx.at(-1), Lp) < 60, `${s}: Landung ${Math.round(distM(fx.at(-1), Lp))} m daneben`);
+    for (let i = 1; i < fx.length; i++) assert.equal(fx[i].t - fx[i - 1].t, 1000);
+    for (let i = 30; i < fx.length - 60; i++) {
+      const agl = fx[i].alt - elevAt(grid, fx[i].lat, fx[i].lon);
+      assert.ok(agl >= 20, `${s} nach ${i} s: nur ${Math.round(agl)} m über Grund`);
+    }
+    let circ = false;
+    for (let i = 30; i < fx.length && !circ; i += 5) circ = isCircling(fx.slice(0, i + 1));
+    assert.ok(circ, `${s}: keine Kreise`);
+    for (const f of fx) assert.ok(Number.isFinite(f.vz) && Number.isFinite(f.gs) && Number.isFinite(f.trk) && Number.isFinite(f.alt));
+    assert.deepEqual(demoFlight(grid, S, Lp, 7), fx);
+  }
+});
+
+test('demoFlight: Wind aus den Kreisen stimmt mit dem Demo-Wind überein', () => {
+  const fx = demoFlight(grid, site('niederhorn-2'), site('niederhorn-land-2'), 3, { wind: { speed: 12, dir: 250 } });
+  const w = estimateWind(fx);
+  assert.ok(w, 'Wind erkannt');
+  assert.ok(Math.abs(w.speed - 12) <= 4, `Wind ${w.speed} km/h`);
+  assert.ok(Math.abs(((w.dir - 250 + 540) % 360) - 180) <= 25, `Richtung ${w.dir}`);
 });
