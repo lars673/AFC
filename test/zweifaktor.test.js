@@ -39,7 +39,7 @@ test('Zweiter Schritt: TOTP nach RFC 6238, Notfall-Codes, Verschlüsselung', () 
   assert.ok(!box.includes(sec));
   assert.equal(unseal(box, k), sec);
   assert.equal(unseal(box, crypto.randomBytes(32)), null);
-  assert.equal(unseal(box.slice(0, -2) + 'AA', k), null);
+  assert.equal(unseal(box.slice(0, -2) + (box.endsWith('AA') ? 'BB' : 'AA'), k), null);   // immer wirklich verändert (sonst 1:4096 gleich)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afc-key-')), f = path.join(dir, 'geheim.key');
   const k1 = loadKey('', f, fs), k2 = loadKey('', f, fs);
   assert.deepEqual(k1, k2); assert.equal(k1.length, 32);
