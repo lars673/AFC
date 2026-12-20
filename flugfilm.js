@@ -221,7 +221,7 @@ export class FlugFilm {
     const cams = this.plan.frames.map(fr => ({ eye: fr.eye, target: fr.target })).filter((_, i) => i % 3 === 0);
     const head = Math.ceil(3 * this.plan.FPS / 3);
     await w.warmPath(cams.slice(0, head), { timeout: this.o.warmTimeout ?? 15000, onProgress: k => prog('Welt laden', 0.35 + 0.63 * k) });
-    this.warming = (async () => { for (let i = head; i < cams.length && !this._dead; i += head) await w.warmPath(cams.slice(i, i + head), { timeout: 15000, bg: true }); })();
+    this.warming = (async () => { for (let i = head; i < cams.length && !this._dead && !w.warmFull && !this._exporting; i += head) await w.warmPath(cams.slice(i, i + head), { timeout: 15000, bg: true }); })();
     prog('Bereit', 1);
     this.seek(0);
     return true;
@@ -296,7 +296,12 @@ export class FlugFilm {
    */
   async exportVideo({ width = 1080, height = 1920, onProgress = () => {}, maxWait = 2500 } = {}) {
     this.pause();
+    // Speicher: Vorlauf beenden, alte Kacheln, Häuser und Bäume wieder wegräumen lassen (sonst beendet das iPhone die Seite)
+    this._exporting = true;
     await this.warming;
+    const W3 = this.w, capKeep = W3.cap, keepX = W3.keepExtras;
+    W3.keepExtras = false; W3.cap = W3.phone ? 320 : 600;
+    if (W3.phone && width * height > 720 * 1280) { width = 720; height = 1280; }
     const P = this.plan, r = this.w.renderer, cv = r.domElement;
     const keep = { pr: r.getPixelRatio(), w: this.host.clientWidth, h: this.host.clientHeight };
     const out = document.createElement('canvas'); out.width = width; out.height = height;
@@ -307,7 +312,7 @@ export class FlugFilm {
     const adaptKeep = this.w._adapt; this.w._adapt = () => {};
     r.setPixelRatio(1); r.setSize(width, height, false); this.w.cam.aspect = width / height; this.w.cam.updateProjectionMatrix();
     cv.style.width = '100%'; cv.style.height = '100%'; cv.style.objectFit = 'contain';
-    const tauKeep = this.w.tau; this.w.tau = Math.min(tauKeep, 1.0);
+    const tauKeep = this.w.tau; this.w.tau = W3.phone ? tauKeep : Math.min(tauKeep, 1.0);
     const fps = P.FPS, N = P.N;
     const useWC = typeof VideoEncoder === 'function' && await VideoEncoder.isConfigSupported?.({ codec: 'avc1.640028', width, height, bitrate: 12e6, framerate: fps }).then(s => s.supported).catch(() => false);
     let blob;
@@ -352,6 +357,7 @@ export class FlugFilm {
         blob = new Blob(parts, { type: type.split(';')[0] || 'video/webm' });
       }
     } finally {
+      this._exporting = false; W3.cap = capKeep; W3.keepExtras = keepX;
       this.w.tau = tauKeep; this.w._adapt = adaptKeep; r.setPixelRatio(keep.pr); this.w.resize(); cv.style.objectFit = '';
       this.seek(this.t); this.renderFrame();
     }

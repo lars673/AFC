@@ -45,6 +45,9 @@ export class Welt3 {
       const nt = new THREE.DataTexture(d, N, N); nt.wrapS = nt.wrapT = THREE.RepeatWrapping; nt.magFilter = nt.minFilter = THREE.LinearFilter; nt.needsUpdate = true;
       this._noiseN = texture(nt); }
     this.tiles = new Map(); this.frame = 0; this.up = 0; this.cap = o.maxTiles || ((innerWidth < 700) ? 320 : 600);
+    // Obergrenze für den Grafikspeicher, auch beim Vorladen (iPhone: zu viele Kacheln beendet Safari, die Seite lädt neu)
+    this.phone = innerWidth < 700 || /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+    this.capMax = o.maxTiles ? o.maxTiles * 2 : (this.phone ? 480 : 900);
 
     const r = this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: !!o.webgl });
     // Auflösung: Handy etwas tiefer starten; danach regelt _adapt() nach der echten Bildzeit nach
@@ -356,7 +359,8 @@ export class Welt3 {
     // Bild), sonst stockt das laufende Bild. Die Kamera des Films wird nach jedem Durchgang zurückgesetzt.
     if (!this._inited) await this.ready;
     const keep = this.freeCam, t0 = performance.now(), AW = this.AW, capKeep = this.cap;
-    this.cap = 1e9;                             // während des Vorlaufs nichts wegräumen
+    this.cap = this.capMax;                     // während des Vorlaufs nichts wegräumen, aber nie über die Speichergrenze
+    let full = false;
     let pass = 0;
     for (;;) {
       let miss = 0;
@@ -376,13 +380,14 @@ export class Welt3 {
       pass++;
       const open = miss + this.w.queue.size + this.w.loading, done = [...this.tiles.values()].filter(e => e.mesh).length;
       onProgress(Math.max(0, Math.min(0.9, done / Math.max(1, done + open))));
+      if (this.tiles.size >= this.capMax) { full = true; break; }   // Speicher voll: Rest lädt beim Abspielen
       if (!busy && !waitBm && !miss) break;
       if (this._dead || performance.now() - t0 > timeout) break;
       await new Promise(r => setTimeout(r, bg ? 60 : busy || waitBm ? 40 : 0));
     }
     // Häuser und Bäume für dieselben Bilder (je Aufruf baut _extras nur wenige, darum mehrere Durchgänge)
     let ci = 0;
-    for (;;) {
+    for (; !full;) {
       let busy = false;
       const cur = this.freeCam;
       for (const cm of bg ? [cams[ci++ % cams.length]] : cams) {
@@ -398,9 +403,10 @@ export class Welt3 {
       if (!busy || this._dead || performance.now() - t0 > timeout) break;
       await new Promise(r => setTimeout(r, bg ? 60 : 30));
     }
-    this.keepExtras = true;                     // bis zum Ende der Fahrt nichts davon wegräumen
+    this.keepExtras = !this.phone;              // bis zum Ende der Fahrt nichts davon wegräumen (auf dem iPhone zu viel Speicher)
     if (!bg) this.freeCam = keep;
-    this.cap = Math.max(capKeep, this.tiles.size + 80);
+    this.cap = Math.min(this.capMax, Math.max(capKeep, this.tiles.size + 80));
+    this.warmFull = full;
     this.dirty = true;
     return this.tiles.size;
   }

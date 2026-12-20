@@ -9613,7 +9613,7 @@ async function ffSave() {
   const ex = $('#ffExp'), bar = $('#ffExpBar'), tx = $('#ffExpT'), ctl = $('#ffCtl');
   ex.hidden = false; ctl.hidden = true;
   try {
-    const small = (navigator.deviceMemory || 4) < 4;
+    const small = (navigator.deviceMemory || 4) < 4 || /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)) || innerWidth < 700;
     FFM.blob = await film.exportVideo({ width: small ? 720 : 1080, height: small ? 1280 : 1920, onProgress: k => { bar.style.width = Math.round(k * 100) + '%'; tx.textContent = `Video wird erstellt … ${Math.round(k * 100)} %`; } });
     FFM.name = `AFC-Flugfilm-${f?.date || 'flug'}${f?.start ? '-' + f.start.replace(':', '') : ''}.${FFM.blob.type.includes('mp4') ? 'mp4' : 'webm'}`;
     const b = $('#ffSave'); if (b) b.textContent = navigator.canShare ? 'Video teilen' : 'Video sichern';
