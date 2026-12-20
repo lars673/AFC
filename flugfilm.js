@@ -8,15 +8,14 @@ import { planFilm, varioRGB, FILM } from './flugfilm-regie.js';
 
 const D2R = Math.PI / 180;
 /** Bildschirmgrösse des Punkts (Anteil der Bildhöhe). */
-const DOT_SIZE = 0.034;
-/** Punkt mit weissem Rand und weichem Schein, immer gleich gross auf dem Bildschirm, nie vom Gelände verdeckt. */
+const DOT_SIZE = 0.018;
+/** Einfacher Punkt mit weissem Rand, immer gleich gross auf dem Bildschirm, nie vom Gelände verdeckt. */
 function dotSprite(color) {
   const S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S;
   const c = cv.getContext('2d'), m = S / 2;
-  const glow = c.createRadialGradient(m, m, S * 0.18, m, m, m); glow.addColorStop(0, color + 'aa'); glow.addColorStop(1, color + '00');
-  c.fillStyle = glow; c.beginPath(); c.arc(m, m, m, 0, 7); c.fill();
-  c.fillStyle = '#ffffff'; c.beginPath(); c.arc(m, m, S * 0.22, 0, 7); c.fill();
-  c.fillStyle = color; c.beginPath(); c.arc(m, m, S * 0.16, 0, 7); c.fill();
+  // ganz einfacher Punkt mit dünnem weissem Rand, ohne Schein (Wunsch Lars)
+  c.fillStyle = '#ffffff'; c.beginPath(); c.arc(m, m, S * 0.5, 0, 7); c.fill();
+  c.fillStyle = color; c.beginPath(); c.arc(m, m, S * 0.4, 0, 7); c.fill();
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, sizeAttenuation: false, depthTest: false, transparent: true }));
   sp.renderOrder = 10; sp.frustumCulled = false; sp.scale.setScalar(DOT_SIZE);
@@ -53,7 +52,7 @@ function trackMeshes(plan, ground) {
     // Band: Dicke wächst mit dem Abstand zur Kamera (bleibt auf dem Bildschirm etwa gleich dünn)
     if (!wallMode && !shadow) mat.positionNode = positionLocal.sub(vec3(0, k.mul(clamp(positionLocal.sub(cameraPosition).length().mul(0.0032), 1.2, 60)), 0));
     // vorne (beim Schirm) sanft auslaufen, nichts hinter dem Schirm zeigen
-    const head = smoothstep(uUpto, uUpto.sub(0.6), s);
+    const head = float(1);   // wie weit die Spur reicht, regelt drawRange in seek() (zuverlässiger als ein Vergleich im Shader)
     mat.colorNode = wallMode ? mix(c, vec3(0.85, 0.92, 1), 0.55) : shadow ? c : c.mul(1.15);
     // nah an der Kamera durchsichtig, damit der Vorhang nie das Bild verdeckt
     const near = smoothstep(40, 220, positionWorld.sub(cameraPosition).length());
@@ -64,7 +63,7 @@ function trackMeshes(plan, ground) {
   };
   const group = new THREE.Group();
   group.add(mk(wall, wcol, ws, wk, widx, true, false, wc), mk(pos, col, sA, band, idx, false), mk(gp, gc, ws, wk, widx, false, true));
-  return { group, uUpto, uBand, uFade, uWall };
+  return { group, uUpto, uBand, uFade, uWall, SUB };
 }
 
 /* ---- Thermik-Säulen: weiche, leuchtende Schläuche vom Boden der Thermik bis zum Gipfel, Farbe nach Stärke. */
@@ -79,7 +78,7 @@ function columnMeshes(plan) {
     const vDir = normalize(cameraPosition.sub(positionWorld)), rim = float(1).sub(abs(dot(normalWorld, vDir))), y = positionLocal.y.div(h);
     const breathe = sin(time.mul(1.6).add(positionLocal.y.mul(0.02))).mul(0.12).add(0.88);
     m.colorNode = vec3(...col);
-    m.opacityNode = pow(rim, float(2.0)).mul(0.38).add(0.03).mul(smoothstep(0, 0.15, y)).mul(smoothstep(1, 0.75, y)).mul(k).mul(near).mul(breathe);
+    m.opacityNode = pow(rim, float(2.0)).mul(0.38).add(0.03).mul(smoothstep(0, 0.15, y)).mul(float(1).sub(smoothstep(0.75, 1, y))).mul(k).mul(near).mul(breathe);
     const mesh = new THREE.Mesh(geo, m); mesh.position.set(c.c[0], c.base, c.c[2]); mesh.renderOrder = 4; mesh.frustumCulled = false;
     group.add(mesh); list.push({ c, k, near, r, mesh });
   }
@@ -248,9 +247,10 @@ export class FlugFilm {
     // Schirm
     const g = this.glider, gs = fr.g;
     g.position.set(gs.p[0], gs.p[1], gs.p[2]); g.visible = gs.vis > 0.02;
-    { const pulse = 0.5 + 0.5 * Math.sin(this.t * 5); g.scale.setScalar(DOT_SIZE * (1 + 0.08 * pulse)); }
+    g.scale.setScalar(DOT_SIZE);
     // Spur, Bärte
     this.trk.uUpto.value = fr.upto + 0.0001;
+    { const cnt = Math.max(0, Math.round(fr.upto * this.trk.SUB)) * 6; for (const m of this.trk.group.children) m.geometry.setDrawRange(0, cnt); }
     const d = Math.hypot(fr.eye[0] - gs.p[0], fr.eye[1] - gs.p[1], fr.eye[2] - gs.p[2]);
     const camD = Math.hypot(fr.eye[0] - fr.target[0], fr.eye[1] - fr.target[1], fr.eye[2] - fr.target[2]);
     this.trk.uWall.value = Math.max(0, Math.min(1, (2600 - camD) / 1400));      // Vorhang nur aus der Nähe, in der Übersicht nur die Linie

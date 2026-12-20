@@ -195,8 +195,8 @@ export function planFilm(f, o = {}) {
     const kF = ease((sp - 25) / 60), vi = V[clamp(Math.round(Sa[i]), 0, n - 1)];
     const circ = kF * ease((vi - 0.4) / 0.6);                                        // nur wo es stieg (Kreisen im Bart)
     phase += (2 * Math.PI / 1.7) / FPS * circ;
-    const base = v3.mix(Gr[i], anchor[i], kF), R = 38 * circ;
-    Gd.push([base[0] + Math.sin(phase) * R, base[1], base[2] - Math.cos(phase) * R]);
+    // Punkt immer auf der echten Spur (Wunsch Lars: die Linie muss bis zum Punkt reichen); ruhig bleibt die Kamera über anchor
+    Gd.push(Gr[i]);
     Bk.push({ circ, kF, phase });
   }
   for (let i = 0; i < N; i++) {
@@ -217,7 +217,9 @@ export function planFilm(f, o = {}) {
     shots.push({ w: ease((t - B0 + 0.2) / 0.8) * (1 - ease((t - C0 + 0.3) / 1.0)), eye: v3.add(v3.add(g, v3.mul(fwd, -55)), [0, 13, 0]), tgt: v3.add(g, v3.add(v3.mul(fwd, 45), [0, 3, 0])), focus: 1 });
     // C Flug: Drohne, die langsam um den Schirm wandert
     const azC = hd + Math.PI * 0.75 + (t - C0) * 0.22;
-    shots.push({ w: ease((t - C0 + 0.3) / 1.0) * (1 - ease((t - D0 + 0.2) / 1.1)), eye: orbitEye(azC, 17 * D2R, 240, g), tgt: g, focus: 1 });
+    // im schnellen Zeitraffer weiter weg und auf die geglättete Lage gerichtet: der Punkt läuft die echten Kreise ab und bleibt im Bild
+    const ga = anchor[i], spread = v3.len(v3.sub(g, ga));
+    shots.push({ w: ease((t - C0 + 0.3) / 1.0) * (1 - ease((t - D0 + 0.2) / 1.1)), eye: orbitEye(azC, 17 * D2R, 240 + 5 * spread, ga), tgt: ga, focus: 1 });
     // C' Thermik: Kreisfahrt um den Bart
     if (thFilm) {
       const kT = ease((t - thFilm.t0 + 0.5) / 0.7) * (1 - ease((t - thFilm.t1 + 0.3) / 0.7));
@@ -294,6 +296,7 @@ export function planFilm(f, o = {}) {
     maxAlt: Math.round(Number.isFinite(f.maxAlt) ? f.maxAlt : P[iMax][1]), climb: Number.isFinite(f.climbMax) ? f.climbMax : Math.round(Math.max(0, ...V) * 10) / 10,
     gain: Math.round(P[iMax][1] - P[0][1]), start: Math.round(P[0][1])
   };
+  // Der Punkt sitzt immer genau auf der echten Spur (die Linie endet bei ihm); die Kamera folgt der geglätteten Bahn, damit sie ruhig bleibt
   const out = [];
   for (let i = 0; i < N; i++) {
     const fr = frames[i], t = fr.t, d = v3.len(v3.sub(fr.g, E[i]));
