@@ -246,16 +246,24 @@ export class Welt3 {
     const day = THREE.MathUtils.smoothstep(s.elev, -8, 6); this._day = day;
     this.hemi.intensity = 0.1 + 0.35 * day + 0.45 * k;   // Schatten nicht schwarz: Himmelslicht hellt auf
     this.hazeCol.value.setRGB(0.62 + 0.1 * k, 0.66 + 0.14 * k, 0.72 + 0.16 * k);
-    this._envDirty = true; this.dirty = true;
+    // Umgebungslicht nur neu, wenn die Sonne spürbar weiter ist (der Flugfilm stellt sie in jedem Bild;
+    // ein neues Umgebungslicht je Bild liess den Film stocken)
+    const last = this._envSun;
+    if (!last || Math.abs(last.elev - elev) > 1.5 || Math.abs(((last.az - az + 540) % 360) - 180) > 3) this._envDirty = true;
+    this.dirty = true;
   }
   _env() {
     // Umgebungslicht und Spiegelung aus dem Himmel (vorgefiltert)
-    const env = new THREE.Scene(), sky = new SkyMesh(); sky.scale.setScalar(1000);
+    // Himmel und Szene nur einmal anlegen (ein neuer Himmel braucht ein neues Shaderprogramm), altes Bild freigeben
+    if (!this._envScene) { this._envScene = new THREE.Scene(); this._envSky = new SkyMesh(); this._envSky.scale.setScalar(1000); this._envScene.add(this._envSky); }
+    const sky = this._envSky;
     for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) sky[k].value = this.sky[k].value;
-    sky.sunPosition.value.copy(this.sunDir); env.add(sky);
+    sky.sunPosition.value.copy(this.sunDir);
     this.pmrem ||= new THREE.PMREMGenerator(this.renderer);
-    const rt = this.pmrem.fromScene(env, 0, 1, 2000);
+    const rt = this.pmrem.fromScene(this._envScene, 0, 1, 2000);
     this.scene.environment = rt.texture; this.scene.environmentIntensity = 0.12 + 0.3 * (this._day ?? 1);
+    this._envRT?.dispose(); this._envRT = rt;
+    this._envSun = { ...this.sunDeg };
     this._envDirty = false;
   }
 
