@@ -13,6 +13,11 @@ test('Quellenseite nennt jede Bibliothek aus vendor/', () => {
   }
 });
 
+test('Quellenseite nennt das SLF mit Link und Lizenz', () => {
+  const li = html.split('<li>').find(x => x.includes('WSL-Institut SLF'));
+  assert.ok(li && li.includes('https://www.slf.ch/') && li.includes('CC BY 4.0'));
+});
+
 test('Quellenseite nennt jede Schriftfamilie', () => {
   const css = readFileSync(new URL('../vendor/fonts/fonts.css', import.meta.url), 'utf8');
   const fams = new Set([...css.matchAll(/font-family:\s*['"]?([^;'"]+)/g)].map(m => m[1].trim()));

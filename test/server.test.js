@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 
 async function boot(scenario, port, extraEnv = {}) {
   const mock = await startMock(scenario);
+  extraEnv = { AFC_SLF_URL: mock.url, ...extraEnv };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afc-test-'));
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(import.meta.dirname, '..'),
@@ -54,6 +55,14 @@ test('Server liefert Plan, Detail, Health – guter Tag', async () => {
     assert.ok(p.stations.filter(x => !x.map).length >= 5);
     const hist = await (await fetch(s.base + '/api/station?code=PIX')).json();
     assert.ok(hist.hist.length >= 1 && Number.isFinite(hist.hist[0].w) && Number.isFinite(hist.hist[0].g));
+    // SLF-Bergstation: mit Quelle in km/h auf Karte und Messkarten, Verlauf abrufbar; vereiste und ausgefallene fehlen
+    const els = p.stations.find(x => x.code === 'ELS1');
+    assert.ok(els && els.src === 'SLF' && els.wind === 18 && els.gust === 36 && els.dir === 225, JSON.stringify(els));
+    assert.ok(!p.stations.some(x => x.code === 'GUT1' || x.code === 'MAN1'));
+    assert.match(p.sources.slf.error, /Männlichen/);
+    assert.ok((await (await fetch(s.base + '/api/station?code=ELS1')).json()).hist.length >= 4);
+    // nie im Score: kein Startplatz nimmt eine SLF-Station für den Morgen-Abgleich
+    assert.ok(!p.sites.some(x => /^[A-Z]{3}[0-9]$/.test(x.nowcast?.station || '')));
     assert.equal((await fetch(s.base + '/api/station?code=ZZZ')).status, 404);
     assert.equal((await fetch(s.base + '/api/station?code=../x')).status, 404);
     assert.ok(p.region.days[0].hours.length > 0);

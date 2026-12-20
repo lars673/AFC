@@ -15,6 +15,7 @@ import { spawn, execFile } from 'node:child_process';
 import { LEVELS, DEFAULT_LEVEL } from './lib/scoring.js';
 import * as WN from './lib/wn.js';
 import { fetchForecast, fetchPressureLevels, fetchSecondModel } from './lib/openmeteo.js';
+import { SLF_STATIONS, SLF_MAX_AGE, slfOn, fetchSlf } from './lib/slf.js';
 import { loadStationList, fetchObservations, fetchFoehnIndex, PRESSURE_STATIONS, CORE_STATIONS } from './lib/stations.js';
 import { regionalFromObs } from './lib/regional.js';
 import { PlanModel, areasOf, isRanked, REF_POINT, FOEHN_POINTS, MOUNTAIN_ALT, LEARN_DAYS, LEARN_MIN_N, LEARN_WEIGHT } from './lib/plan.js';
@@ -156,6 +157,8 @@ CREATE TABLE IF NOT EXISTS site_fc (site_id TEXT NOT NULL, date TEXT NOT NULL, h
 CREATE TABLE IF NOT EXISTS logbook (kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated TEXT, PRIMARY KEY(kind,id));
 CREATE TABLE IF NOT EXISTS fc_pred (id INTEGER PRIMARY KEY, code TEXT NOT NULL, target TEXT NOT NULL, issued TEXT NOT NULL, lead REAL, wind REAL, gust REAL, dir REAL, temp REAL, UNIQUE(code,target));
 CREATE INDEX IF NOT EXISTS idx_obs_code_time ON observations(code,time);
+-- SLF-Bergstationen: eigene Tabelle, damit sie nie in Score, Föhnerkennung oder Lernen geraten
+CREATE TABLE IF NOT EXISTS slf_obs (code TEXT NOT NULL, time TEXT NOT NULL, wind REAL, gust REAL, dir REAL, temp REAL, PRIMARY KEY(code,time)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_obs_time ON observations(time);
 CREATE INDEX IF NOT EXISTS idx_flight_client ON flight_reports(client_hash,reported_at);
 CREATE INDEX IF NOT EXISTS idx_pred_target ON fc_pred(target);`);
@@ -269,6 +272,7 @@ const ingest = {
   ecmwf: { ok: false, at: null, error: null },
   ensemble: { ok: false, at: null, error: null, model: null, members: 0 },
   foehn: { ok: false, at: null, error: null },
+  slf: { ok: false, at: null, error: null, note: null },
   stations: { ok: false, at: null, error: null, note: null },
   windgrid: { ok: false, at: null, error: null },
   msdirect: { ok: false, at: null, error: null, ch1: null, ch2: null, secs: null },
@@ -281,7 +285,7 @@ const ingest = {
   bahnen: { ok: false, at: null, error: null, live: 0 }
 };
 const state = {
-  raw: null, windgrid: null, obs: {}, foehnIndex: {}, regional: null, trend: null,
+  raw: null, windgrid: null, obs: {}, slf: {}, foehnIndex: {}, regional: null, trend: null,
   stationMeta: {}, stationList: {}, mapStations: {}, version: 0, model: null, modelAt: 0, payloads: new Map(), quality: null, qualityAt: 0
 };
 
@@ -342,6 +346,29 @@ async function collectObservations() {
   }
   try { storeNowcastChecks(); } catch (e) { console.warn('Morgen-Abgleich prüfen', errMsg(e)); }
   invalidate();
+}
+
+/**
+ * SLF-Bergstationen (lib/slf.js): nur Anzeige und «Wind jetzt», nie der Score. Das SLF misst alle 30 Minuten; gefragt
+ * werden nur Stationen, bei denen ein neuer Wert fällig ist, und höchstens alle 20 Minuten.
+ */
+let slfTry = 0;
+const loadSlf = () => { state.slf = Object.fromEntries(dbAll('SELECT s.* FROM slf_obs s JOIN (SELECT code, MAX(time) t FROM slf_obs GROUP BY code) m ON s.code=m.code AND s.time=m.t').map(r => [r.code, r])); };
+async function collectSlf(now = Date.now()) {
+  if (!slfOn()) return;
+  const due = Object.keys(SLF_STATIONS).filter(c => !state.slf[c] || now - Date.parse(state.slf[c].time) >= 40 * 60000);
+  if (!due.length || now - slfTry < 19 * 60000) return;
+  slfTry = now;
+  try {
+    const { rows } = await fetchSlf(due);
+    const up = db.prepare('INSERT OR IGNORE INTO slf_obs(code,time,wind,gust,dir,temp) VALUES(?,?,?,?,?,?)');
+    for (const r of rows) up.run(r.code, r.time, r.wind, r.gust, r.dir, r.temp);
+    loadSlf();
+    const all = Object.values(SLF_STATIONS), missing = all.filter(s => !state.slf[s.code] || now - Date.parse(state.slf[s.code].time) > 180 * 60000);
+    ingest.slf = { ok: true, at: nowIso(), error: missing.length ? `ohne ${missing.map(s => s.name).join(', ')}` : null, note: `${all.length - missing.length} von ${all.length} Stationen, alle 30 Minuten` };
+  } catch (e) { ingest.slf = { ...ingest.slf, ok: false, at: nowIso(), error: errMsg(e) }; }
+  windNowHit = null;
+  state.payloads.clear();
 }
 
 /* ------------------------------------------------------------------ Prognose */
@@ -1197,13 +1224,18 @@ function stationsPayload(withMap = false) {
     if (age > 180) continue;
     out.push({ code, name: m.name, lat: m.lat, lon: m.lon, alt: m.alt, wind: o.wind, gust: o.gust, dir: o.dir, temp: o.temp, age, time: o.time, ...(m.map ? { map: true } : {}) });
   }
+  for (const [code, m] of Object.entries(SLF_STATIONS)) {
+    const o = state.slf[code], age = o ? Math.round((Date.now() - Date.parse(o.time)) / 60000) : Infinity;
+    if (age <= 180) out.push({ code, name: m.name, lat: m.lat, lon: m.lon, alt: m.alt, wind: o.wind, gust: o.gust, dir: o.dir, temp: o.temp, age, time: o.time, src: 'SLF', maxAge: SLF_MAX_AGE });
+  }
   return out;
 }
 /** Verlauf einer Station (letzte Stunden, alle 10 Minuten) für das Kärtchen auf der Karte. */
 function stationHistory(code, hours = 3) {
-  if (!state.stationList[code] && !state.mapStations?.[code]) return null;
+  const slf = !!SLF_STATIONS[code];
+  if (!slf && !state.stationList[code] && !state.mapStations?.[code]) return null;
   const since = new Date(Date.now() - hours * 3600000).toISOString();
-  return dbAll('SELECT time, wind, gust, dir FROM observations WHERE code=? AND time>=? ORDER BY time', [code, since]).map(r => ({ t: r.time, w: r.wind, g: r.gust, d: r.dir }));
+  return dbAll(`SELECT time, wind, gust, dir FROM ${slf ? 'slf_obs' : 'observations'} WHERE code=? AND time>=? ORDER BY time`, [code, since]).map(r => ({ t: r.time, w: r.wind, g: r.gust, d: r.dir }));
 }
 
 /** Feiner Bodenwind aus ICON-CH1 (rund 1 km, km/h ganzzahlig) für eine Stunde, sonst null. Die Karte nimmt ihn statt des groben Rasters. */
@@ -2544,7 +2576,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && p === '/api/bahnen') return sendPacked(req, res, bahnResponse());
       if (req.method === 'GET' && p === '/api/station') {
         const code = String(u.searchParams.get('code') || '').toUpperCase();
-        const h = /^[A-Z0-9]{3}$/.test(code) ? stationHistory(code) : null;
+        const h = /^[A-Z0-9]{3,4}$/.test(code) ? stationHistory(code) : null;
         if (!h) return sendJson(req, res, 404, { error: 'Station unbekannt' });
         return sendJson(req, res, 200, { code, hist: h });
       }
@@ -3379,6 +3411,7 @@ async function maintenance() {
   try {
     const cut = new Date(Date.now() - 30 * 86400000).toISOString();
     dbRun('DELETE FROM observations WHERE time<?', [cut]);
+    dbRun('DELETE FROM slf_obs WHERE time<?', [cut]);
     dbRun('DELETE FROM fc_pred WHERE target<?', [cut]);
     dbRun('DELETE FROM ich_pred WHERE target<?', [cut]);
     dbRun('DELETE FROM nc_cmp WHERE target<?', [new Date(Date.now() - 60 * 86400000).toISOString()]);
@@ -3406,7 +3439,7 @@ async function start() {
   await loadSnapshot();
   try { if (ICH_ON) state.kendaCloud = JSON.parse(await fs.readFile(path.join(dataDir, 'kenda-cloud.json'), 'utf8')); } catch { /* noch keine */ }
   try { if (ICH_ON) { state.ich = JSON.parse(await fs.readFile(ICH_FILE(), 'utf8')); ingest.iconch = { ok: true, at: new Date(state.ich.at).toISOString(), error: null, run: new Date(state.ich.ref).toISOString(), places: Object.keys(state.ich.byKey).length, secs: null }; } } catch { /* noch keine */ }
-  state.obs = latestObs();
+  state.obs = latestObs(); loadSlf();
   if (Object.keys(state.obs).length) state.regional = regionalFromObs(state.obs, {});
   await new Promise(r => server.listen(PORT, HOST, r));
   console.log(`AFC ${SERVER_VERSION} läuft auf ${HOST}:${PORT}, Daten in ${dataDir}`);
@@ -3416,7 +3449,7 @@ async function start() {
     state.stationList = list;
     state.mapStations = map || {};
     ingest.stations = { ok: true, at: nowIso(), error: null, note };
-    await tick('obs', collectObservations);
+    await Promise.all([tick('obs', collectObservations), tick('slf', () => collectSlf())]);
     invalidate();
     await planTick();
     await tick('air', collectAirspace);
@@ -3426,6 +3459,7 @@ async function start() {
     if (BACKFILL_ON) await collectFlightWx().catch(e => console.warn('Flugwetter', errMsg(e)));
   })().catch(e => console.error('Start', errMsg(e)));
   timers.push(setInterval(() => tick('obs', collectObservations), OBS_EVERY_MS));
+  timers.push(setInterval(() => tick('slf', () => collectSlf()), 10 * 60000));
   timers.push(setInterval(() => planTick(), 5 * 60000));   // Prognose, Windraster, Varianten: nach Tagesplan
   if (OGN_URL() && process.env.AFC_OGN_COLLECT !== '0') timers.push(setInterval(() => tick('ognspot', () => collectOgnSpots()), 60000));
   if (ICH_ON) { setTimeout(() => tick('ich', () => collectIconCh()), 90000).unref(); timers.push(setInterval(() => tick('ich', () => collectIconCh()), 20 * 60000)); timers.push(setInterval(() => tick('sonde', collectSonde), 30 * 60000)); timers.push(setInterval(() => tick('kenda', () => collectKenda()), 15 * 60000)); setTimeout(() => tick('kenda', () => collectKenda()), 150000).unref(); setTimeout(() => tick('sonde', collectSonde), 120000).unref(); }
