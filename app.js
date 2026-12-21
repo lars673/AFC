@@ -14,7 +14,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '13.0.13';
+const APP_VER = '13.1';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -379,6 +379,10 @@ function renderBanner() {
     if (age > 180) { msg = `Die Prognose ist ${ageH(age)} alt (Stand ${when}). AFC holt gerade keine neuen Daten. Nicht für den Startentscheid verwenden, Wind und Lage selbst prüfen.`; bad = true; }
     else if (age > 90) msg = `Die Prognose ist ${ageH(age)} alt (Stand ${when}). Neue Daten kommen meist bald, bis dahin vorsichtig lesen.${issues.length ? ' ' + msg : ''}`;
   }
+  // 13.1: Mitteilung des Admins an alle (z. B. Wartung), läuft von selbst ab; Testserver deutlich markieren
+  const n = S.plan?.notice;
+  if (n?.text) { msg = `Mitteilung: ${n.text}${msg ? ' · ' + msg : ''}`; if (n.level === 'warn') bad = true; }
+  document.documentElement.classList.toggle('is-staging', !!S.plan?.staging);
   b.hidden = !msg; b.textContent = msg; b.classList.toggle('bad', bad);
 }
 
@@ -5513,6 +5517,8 @@ document.addEventListener('click', async e => {
     case 'flownskip': store.set('flownAsk', todayKey()); rerender(); break;
     case 'wlshare': wlShare(); break;
     case 'admwl': ADM.wl = null; admWlLoad(); break;
+    case 'admnotice': admNoticeSave(false); break;
+    case 'admnoticedel': admNoticeSave(true); break;
     case 'fbskip': store.set('fbSkip', [...store.get('fbSkip', []), id].slice(-50)); rerender(); break;
     case 'lbcsv': lbExport('csv'); break;
     case 'lbjson': lbExport('json'); break;
@@ -9259,7 +9265,7 @@ const agoTxt = t => (t ? ageTxt(ageMin(t)) || 'gerade eben' : '–');
 function adminHtml() {
   const d = ADM.data, t = ADM.tab;
   if (!d) return '<div class="dlg-in"><div class="warm"><div class="spinner"></div>Lade …</div></div>';
-  const tabs = [['users', `Piloten ${d.users.length}`], ['use', 'Nutzung'], ['fb', `Meldungen ${d.feedback.filter(x => !x.done).length}`], ['types', 'Typen'], ['learn', 'Gelernt'], ['inv', 'Einladen'], ['wl', 'Warteliste'], ['bak', 'Sicherung'], ['err', `Fehler ${d.errors.length}`]];
+  const tabs = [['users', `Piloten ${d.users.length}`], ['use', 'Nutzung'], ['fb', `Meldungen ${d.feedback.filter(x => !x.done).length}`], ['types', 'Typen'], ['learn', 'Gelernt'], ['inv', 'Einladen'], ['wl', 'Warteliste'], ['st', 'Status'], ['bak', 'Sicherung'], ['err', `Fehler ${d.errors.length}`]];
   let body = '';
   const us = d.usage, byUse = d.users.slice().sort((a, b) => (b.days14 ?? 0) - (a.days14 ?? 0) || String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')));
   if (t === 'users') body = `${us ? `<h3 class="adm-h" style="margin-top:0">Wer nutzt AFC?</h3><div class="pcard-stats" style="margin-bottom:6px"><div><b>${us.today}</b><span>heute</span></div><div><b>${us.week}</b><span>letzte 7 Tage</span></div><div><b>${us.month}</b><span>letzte 30 Tage</span></div><div><b>${us.posts7}</b><span>Beiträge in 7 Tagen</span></div></div>
@@ -9321,10 +9327,31 @@ function adminHtml() {
   }
   if (t === 'use') body = admUseHtml();
   if (t === 'wl') body = admWlHtml();
+  if (t === 'st') body = admStatusHtml(d);
   if (t === 'err') body = d.errors.length ? `<button class="btn sec" type="button" data-act="admerrclear">Liste leeren</button><div class="adm-fb">${d.errors.map(e => `<div class="adm-f"><div class="adm-f-h"><b>${esc(e.msg)}</b><small>${e.n}× · ${esc(e.who)} · ${esc(whenTxt(e.at))}</small></div><small class="fine">${esc([e.src && e.src + ':' + e.line, e.page && 'Ansicht ' + (TAB_NAMES[e.page] || e.page), e.ver && 'Version ' + e.ver].filter(Boolean).join(' · '))}</small>${e.stack ? `<pre class="adm-stack">${esc(e.stack)}</pre>` : ''}</div>`).join('')}</div>` : '<p>Keine App-Fehler gemeldet.</p>';
   return `<div class="dlg-in"><div class="dlg-h"><h2 id="siteDlgT">Testphase</h2><button class="x-btn" type="button" data-act="closesite" aria-label="Schliessen">×</button></div>
     <div class="seg seg-sm adm-tabs" role="tablist">${tabs.map(([k, n]) => `<button type="button" data-act="admtab" data-v="${k}" aria-pressed="${t === k}">${n}</button>`).join('')}</div>
     ${body}</div>`;
+}
+/* ---- Admin: Status und Mitteilung an alle (13.1) */
+function admStatusHtml(d) {
+  const n = d.notice;
+  return `<p>Öffentliche Statusseite: <a href="/status" target="_blank" rel="noopener">${esc(location.host)}/status</a>. GitHub prüft AFC alle 10 Minuten und schickt dir eine Mail, wenn AFC nicht antwortet.${d.staging ? ' <b>Das hier ist der Testserver.</b>' : ''}</p>
+    <h3 class="adm-h">Mitteilung an alle Piloten</h3>
+    <p class="fine" style="margin:0 0 8px">Steht oben in der App und auf der Statusseite, zum Beispiel «Heute 20 Uhr kurze Wartung». ${n ? `Jetzt aktiv${n.until ? ' bis ' + esc(whenTxt(n.until)) : ' ohne Ablauf'}.` : 'Gerade keine.'}</p>
+    <form id="admNotice" class="adm-notice" style="display:grid;gap:8px">
+      <input type="text" name="text" maxlength="200" placeholder="Mitteilung (höchstens 200 Zeichen)" value="${esc(n?.text || '')}">
+      <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap;gap:8px">
+        <select name="level" aria-label="Art"><option value="info"${n?.level !== 'warn' ? ' selected' : ''}>Hinweis</option><option value="warn"${n?.level === 'warn' ? ' selected' : ''}>Warnung (rot)</option></select>
+        <select name="hours" aria-label="Dauer"><option value="3">3 Stunden</option><option value="12">12 Stunden</option><option value="24" selected>1 Tag</option><option value="72">3 Tage</option><option value="">bis ich sie lösche</option></select>
+      </div>
+      <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" data-act="admnotice">Mitteilung zeigen</button>${n ? '<button class="btn sec" type="button" data-act="admnoticedel">Mitteilung löschen</button>' : ''}</div>
+    </form>`;
+}
+async function admNoticeSave(clear) {
+  const f = $('#admNotice'), v = clear ? { text: '' } : { text: f.text.value, level: f.level.value, hours: f.hours.value };
+  try { await jsonPost('/api/admin/statusmeldung', v, 'PUT'); await adminLoad(); dlg('#siteDlg', adminHtml()); toast(clear || !v.text.trim() ? 'Mitteilung gelöscht' : 'Mitteilung ist jetzt bei allen sichtbar'); loadPlan(); }
+  catch (err) { toast(errTxt(err)); }
 }
 /* ---- Admin: Warteliste (12.22) */
 async function admWlLoad() {

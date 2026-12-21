@@ -25,6 +25,7 @@ import { openMeteoUsage, initOpenMeteoUsage, addOpenMeteoUsage, openMeteoBlocked
 import { makePlan, everyMs, stretchFactor, needUntilReset, isDue, dayEnd } from './lib/budget.js';
 import { createUpdater } from './lib/updater.js';
 import { cleanEntry, parseForm, startHtml, founderLeft } from './lib/warteliste.js';
+import { cleanNotice, activeNotice, statusSummary, statusHtml } from './lib/status.js';
 import { widgetData, scriptableScript } from './lib/widget.js';
 import { cleanFlight, cleanGear, cleanSettings, cleanBackup, flightsCsv, siteFeedbackByLevel, cleanPilotSnap, voterLevel } from './lib/logbook.js';
 import { loadVapid, sendPush, cleanSubscription } from './lib/webpush.js';
@@ -123,6 +124,8 @@ const SPLATS = createSplats({ dir: path.join(dataDir, 'splats'), remote: WELT_UR
 if (WELT_REMOTE && WELT_BUCKET) setTimeout(() => syncWelt(WELT_REMOTE, WELT_BUCKET, t => console.log(t)).catch(e => console.error('Welt-Kopie:', e.message)), 20000).unref();
 // Im Internet gehostet (Railway o. ä., AFC_HOSTED=1): Updates kommen per GitHub von selbst, nicht über den Knopf.
 const HOSTED = process.env.AFC_HOSTED === '1';
+// 13.1 Testserver (Staging, AFC_STAGING=1): eigene Daten, Banner «Testserver», Push nur an den Admin, nicht in Suchmaschinen.
+const STAGING = process.env.AFC_STAGING === '1';
 // Bezahlte Version (App Store): Quellen, die nur nicht-kommerziell erlaubt sind, abschalten (kk7, Webcam-Bilder über den Server).
 // Das Regenradar kommt seit 12.21 von MeteoSchweiz (Open Data, auch kommerziell erlaubt) und bleibt immer an.
 // Während der Testphase bleibt alles an. Einschalten mit AFC_KOMMERZIELL=1 (siehe /quellen).
@@ -1252,6 +1255,14 @@ function packJson(obj) {
   return { body, gz: zlib.gzipSync(body), etag: '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 20) + '"' };
 }
 
+/** 13.1 Statusmeldung des Admins an alle Piloten (kv 'statusmeldung'), läuft von selbst ab. */
+function currentNotice(now = Date.now()) { try { return activeNotice(JSON.parse(kvGet('statusmeldung') || 'null'), now); } catch { return null; } }
+function currentStatus(now = Date.now()) {
+  const t = dbGet('SELECT MAX(time) t FROM observations')?.t;
+  let notice = null; try { notice = JSON.parse(kvGet('statusmeldung') || 'null'); } catch {}
+  return statusSummary({ problems: healthProblems(now), version: SERVER_VERSION, staging: STAGING, now, notice,
+    fcAgeMin: state.raw ? Math.round((now - state.raw.fetchedAt) / 60000) : null, obsAgeMin: t ? Math.round((now - Date.parse(t)) / 60000) : null });
+}
 function planResponse(levelId) {
   const key = 'plan:' + (typeof levelId === 'object' ? levelId.id : levelId);
   let p = state.payloads.get(key);
@@ -1264,6 +1275,8 @@ function planResponse(levelId) {
   payload.stations = stationsPayload(true);
   payload.quality = qualitySummary();
   payload.siteCount = RANKED.length;
+  payload.notice = currentNotice();
+  if (STAGING) payload.staging = true;
   p = packJson(payload);
   state.payloads.set(key, p);
   return p;
@@ -1304,7 +1317,7 @@ const CSP = [
   "img-src 'self' data: blob: https://wmts.geo.admin.ch https://*.tile.openstreetmap.org" + (SRC.kk7 ? " https://thermal.kk7.ch" : ""),
   "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
 ].join('; ');
-const SEC = { ...(HOSTED ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()' };
+const SEC = { ...(HOSTED ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), ...(STAGING ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()' };
 const corsHeaders = req => {
   if (!CORS_ORIGIN) return {};
   const o = req.headers.origin;
@@ -2305,7 +2318,7 @@ async function accountRoute(req, res, p, u) {
       const usage = { today: activeIn(1), week: activeIn(7), month: activeIn(30), posts7: dbGet('SELECT COUNT(*) n FROM posts WHERE at>=?', [new Date(Date.now() - 7 * 86400000).toISOString()]).n, since: dbGet('SELECT MIN(day) d FROM user_days')?.d || today };
       const ts = testState();
       const test = { ...ts.progress, ...testBreakdown({ flights: ts.flights, areaOf: id => SITE_GROUP[id] || null, names }) };
-      return sendJson(req, res, 200, { ok: true, test, users, usage, learned: groupLearned(), backup: backupStatus(), invites, feedback, errors, verdicts, groups: pilotGroups(users), licenses: LICENSES, styles: STYLES, kinds: FEEDBACK_KINDS, reasons: NOFLY_REASONS, survey: !!kvGet('survey') });
+      return sendJson(req, res, 200, { ok: true, test, users, usage, learned: groupLearned(), backup: backupStatus(), invites, feedback, errors, verdicts, groups: pilotGroups(users), licenses: LICENSES, styles: STYLES, kinds: FEEDBACK_KINDS, reasons: NOFLY_REASONS, survey: !!kvGet('survey'), notice: currentNotice(), staging: STAGING });
     }
     if (p === '/api/admin/usage' && req.method === 'GET') {
       const days = Math.max(1, Math.min(USAGE_KEEP_DAYS, Number(u.searchParams.get('days')) || 7));
@@ -2316,6 +2329,13 @@ async function accountRoute(req, res, p, u) {
       const rows = dbAll('SELECT uid, day, kind, key, n, secs FROM usage_ev WHERE day>=?', [from]);
       const since = dbGet('SELECT MIN(day) d FROM usage_ev')?.d || null;
       return sendJson(req, res, 200, { ok: true, days, from, today, since, ...usageSummary(rows, { users, activeDays, today, from, withAdmin: u.searchParams.get('admin') === '1' }) });
+    }
+    if (p === '/api/admin/statusmeldung' && req.method === 'PUT') {
+      const r = cleanNotice(await body());
+      if (r.error) return sendJson(req, res, 400, { error: r.error });
+      kvSet('statusmeldung', r.notice ? JSON.stringify(r.notice) : null);
+      state.payloads.clear();
+      return sendJson(req, res, 200, { ok: true, notice: activeNotice(r.notice) });
     }
     if (p === '/api/admin/survey' && req.method === 'PUT') { const b = await body(); kvSet('survey', b.on ? nowIso() : null); return sendJson(req, res, 200, { ok: true, survey: !!b.on }); }
     if (p === '/api/admin/invite' && req.method === 'POST') {
@@ -2497,6 +2517,15 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/widget' && req.method === 'GET') {
       if (limited(req, 'widget', 30)) return sendJson(req, res, 429, { ok: false, error: 'Zu viele Anfragen' });
       return widgetRoute(req, res, u);
+    }
+    // 13.1 Statusseite: öffentlich, ohne Anmeldung und ohne JavaScript (lib/status.js)
+    if ((p === '/status' || p === '/status.json') && req.method === 'GET') {
+      if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
+      const st = currentStatus();
+      // für den Uptime-Wächter auf GitHub: Zustand und Stand des Vergleichs MeteoSchweiz direkt gegen Open-Meteo (nur Summen)
+      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()) });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...SEC });
+      return res.end(Buffer.from(statusHtml(st)));
     }
     // «So genau war AFC»: öffentlich, ohne Anmeldung, nur Summen (lib/genau.js)
     if ((p === '/genau' || p === '/api/genau') && req.method === 'GET') {
@@ -2718,7 +2747,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(req, res, 200, {
           ok: true, version: SERVER_VERSION, time: nowIso(), node: process.version, uptimeSeconds: Math.round(process.uptime()),
           observationAgeMinutes: obsAge, forecastAgeMinutes: fcAge, dataFresh: obsAge !== null && obsAge <= 90 && fcAge !== null && fcAge <= 180,
-          ingest, storageDegraded: storageProblem.degraded,
+          ingest, storageDegraded: storageProblem.degraded, staging: STAGING, status: currentStatus().state,
           storageNote: storageProblem.degraded ? `Volume ${storageProblem.requested} nicht beschreibbar (${storageProblem.reason}); Daten gehen beim Neustart verloren` : null,
           backupCount: (await fs.readdir(backupsDir).catch(() => [])).filter(x => x.endsWith('.sqlite')).length
         });
@@ -3064,6 +3093,7 @@ const vapid = () => (vapidKeys ||= loadVapid(path.join(dataDir, 'vapid.json')));
 // Nur für die Tests: Push-Dienst durch einen lokalen Empfänger ersetzen
 const pushFetch = process.env.AFC_PUSH_TEST_URL ? (u, o) => fetch(process.env.AFC_PUSH_TEST_URL + new URL(u).pathname, o) : undefined;
 async function pushTo(row, msg) {
+  if (STAGING && row.uid !== adminUid()) return { ok: false, skipped: 'staging' };   // Testserver: nur der Admin bekommt Mitteilungen
   const r = await sendPush({ endpoint: row.endpoint, keys: JSON.parse(row.keys) }, msg, vapid(), pushFetch ? { fetchImpl: pushFetch } : {});
   if (r.gone) { dbRun('DELETE FROM push_subs WHERE endpoint=?', [row.endpoint]); dbRun('DELETE FROM push_sent WHERE endpoint=?', [row.endpoint]); }
   else dbRun('UPDATE push_subs SET last_ok=COALESCE(?,last_ok), last_error=? WHERE endpoint=?', [r.ok ? nowIso() : null, r.ok ? null : `${nowIso()} ${r.status || r.error}`, row.endpoint]);

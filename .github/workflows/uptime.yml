@@ -1,0 +1,37 @@
+# 13.1 Uptime-Wächter: GitHub prüft alle 10 Minuten, ob AFC im Internet antwortet.
+# Antwortet AFC dreimal hintereinander nicht, schlägt der Lauf fehl und GitHub schickt Lars eine Mail.
+# Adresse ändern (eigene Domain): unter Settings › Secrets and variables › Actions › Variables «AFC_URL» setzen.
+name: Uptime
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+jobs:
+  check:
+    name: AFC erreichbar
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      AFC_URL: ${{ vars.AFC_URL || 'https://afc-production-444da80d.up.railway.app' }}
+    steps:
+      - name: Health prüfen
+        run: |
+          for i in 1 2 3; do
+            if curl -fsS --max-time 20 "$AFC_URL/status.json" -o health.json; then
+              node -e '
+                const h = require("./health.json");
+                if (!h.ok) { console.log("::error::AFC meldet nicht ok"); process.exit(1); }
+                const m = h.msDirect || {};
+                console.log(`AFC ${h.version} läuft · Status ${h.state} · Prognose ${h.forecastAgeMinutes} min · Messwerte ${h.observationAgeMinutes} min${h.notice ? " · Mitteilung: " + h.notice.text : ""}`);
+                console.log(`MeteoSchweiz-Vergleich: ${m.days} von ${m.minDays} Tagen · Urteil ${m.verdict} · Verhältnis ${m.ratio}`);
+                if (h.state === "gestoert") console.log("::warning::AFC läuft, aber die Prognose ist nicht aktuell (Push an den Admin kommt von AFC selbst)");
+              ' && exit 0
+            fi
+            echo "Versuch $i fehlgeschlagen, warte 30 s"; sleep 30
+          done
+          echo "::error::AFC antwortet nicht unter $AFC_URL"; exit 1

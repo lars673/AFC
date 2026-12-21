@@ -2373,3 +2373,5 @@ button.v3d-m.lv3 { min-width: 44px; min-height: 30px; display: grid; place-items
 .hp .afc-fehler { margin: 8px 0 0; font-size: 12px; }
 .gate-terms { margin: 0 0 14px; padding-left: 20px; line-height: 1.45; }
 .gate-terms li { margin: 0 0 6px; }
+/* 13.1 Testserver deutlich markieren */
+html.is-staging body::after{content:'Testserver';position:fixed;top:env(safe-area-inset-top,0);left:50%;transform:translateX(-50%);z-index:9999;pointer-events:none;background:#e0c341;color:#101c15;font:600 11px/1 'Barlow',system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px;border-radius:0 0 8px 8px}
