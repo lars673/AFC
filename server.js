@@ -53,6 +53,7 @@ import { luftZustand, giltZwischen, pruefeEintraege, ablehnung, unterschied, reg
 import { zipHas, zipName, grundNr, parseObstacleAixm, parseObstacleKmz, indexObstacles, obstaclesInBox, obstaclesNear } from './lib/obstacles.js';
 import { httpGet } from './lib/http.js';
 import { createBahnen, bahnPayload, jungfrauPerioden, jungfrauHeute } from './lib/bahnen.js';
+import { planOk, platzBahn } from './lib/fahrplan.js';
 import { ablage } from './lib/weltablage.js';
 import { BLAETTER, createWelt, serveWelt, bucketFromEnv, remoteFromUrl, syncWelt } from './lib/welt.js';
 import { createSplats, serveSplat } from './lib/splats.js';
@@ -1112,8 +1113,16 @@ async function collectPlatzWetter(now = Date.now()) {
 let plaetzeLauf = null;
 const plaetzeLaden = () => (plaetzeLauf ??= collectPlaetze().finally(() => { plaetzeLauf = null; }));
 const plaetze = async () => { await plaetzeLaden(); await collectPlatzWetter(); };
+/** Bahn-Hinweis zu einem Platz des SHV (nur Bemerkung, nie im Score). */
+const bahnZuPlatz = x => (state.fahrplan ? platzBahn(state.fahrplan, { ...x, alt: x.alt ?? PLATZ.gelaende[x.id]?.demAlt ?? null }, bahnTage(), zurichDay()) : null);
 function plaetzePayload() {
-  PLATZ.pk ??= packJson({ ok: true, at: LUFT.plaetze.at, quelle: 'SHV/FSVL', ...platzListe(LUFT.plaetze.items, PLATZ.belegt, PLATZ.gelaende), bySite: PLATZ.bySite });
+  if (PLATZ.pkTag !== bahnTage()[0]) { PLATZ.pk = null; PLATZ.pkTag = bahnTage()[0]; }
+  if (!PLATZ.pk) {
+    const l = platzListe(LUFT.plaetze.items, PLATZ.belegt, PLATZ.gelaende);
+    // bz: Tage, an denen die Bahn laut Fahrplan nicht fährt
+    for (const s of l.starts) { const b = bahnZuPlatz(PLATZ.byId.get(s.id) || s), zu = b ? Object.keys(b.days).filter(d => b.days[d].k === 'zu') : []; if (zu.length) s.bz = zu; }
+    PLATZ.pk = packJson({ ok: true, at: LUFT.plaetze.at, quelle: 'SHV/FSVL', ...l, bySite: PLATZ.bySite });
+  }
   return PLATZ.pk;
 }
 /** Ein Platz mit allem, was AFC dazu weiss. Den Score (bewertung) gibt es erst, wenn die Regeln der Zone geprüft sind. */
@@ -1132,6 +1141,7 @@ function platzPayload(x) {
     ok: true, quelle: 'SHV/FSVL', stand: LUFT.plaetze.at, region: platzRegion(x.lat, x.lon),
     platz: { ...platz, alt, altQuelle: x.alt != null ? 'SHV' : g ? 'Höhenmodell' : null }, gelaende: g ? { slopeDeg: g.slopeDeg, relief500m: g.relief500m, horizonAngles: g.horizonAngles } : null,
     wetter: tage.size ? { quelle: 'MeteoSchweiz ICON-CH1/CH2', ch1: W.ch1, ch2: W.ch2, tage: [...tage].map(([date, stunden]) => ({ date, stunden })) } : null,
+    bahn: x.y === 'start' ? bahnZuPlatz(x) : null,
     stationen: stationsPayload(true).map(m => nah(m, 0)).filter(m => m.km <= 20).sort((a, b) => a.km - b.km).slice(0, 3),
     landungen: [...PLATZ.byId.values()].filter(l => l.y === 'landung').map(l => nah({ id: l.id, n: l.n, lat: l.lat, lon: l.lon, alt: l.alt ?? PLATZ.gelaende[l.id]?.demAlt ?? null, zu: l.zu, offen: l.offen, info: l.info, gefahr: l.gefahr }, 0)).filter(l => l.km <= 8 && (alt == null || l.alt == null || l.alt < alt)).sort((a, b) => a.km - b.km).slice(0, 4),
     flaechen: LUFT.plaetze.items.filter(f => f.sid && f.b && f.b[0] <= x.lat + 0.07 && f.b[2] >= x.lat - 0.07 && f.b[1] <= x.lon + 0.1 && f.b[3] >= x.lon - 0.1).map(({ id, y, d, flaeche, g: l }) => ({ id, y, d, flaeche, g: l }))
@@ -1215,13 +1225,34 @@ async function collectBahnen() {
   ingest.bahnen = { ok: !errs.length, at: nowIso(), error: errs.length ? errs.join('; ').slice(0, 400) : null, live: n, checked: BAHNEN.checked };
   if (errs.length) console.log('Bahnen (Jungfraubahnen live) teilweise nicht erreichbar, Fahrplan aus bahnen.json gilt: ' + errs[0]);
 }
+/* Offizieller Fahrplan (lib/fahrplan.js): Bahnzeiten für alle Regionen und Lücken im Berner Oberland. Einmal pro Woche
+   nachts neu, in einem eigenen Prozess. Fällt das aus, gilt der letzte Stand, sonst der mitgelieferte. */
+const FAHRPLAN_ON = process.env.AFC_FAHRPLAN !== '0';
+const FAHRPLAN_FILE = () => path.join(dataDir, 'fahrplan.json');
+async function fahrplanLesen() {
+  for (const f of [path.join(ROOT, 'lib', 'fahrplan.json'), FAHRPLAN_FILE()]) try {
+    const p = JSON.parse(await fs.readFile(f, 'utf8'));
+    if (planOk(p) && !(state.fahrplan?.stand >= p.stand)) state.fahrplan = p;
+  } catch { /* noch kein eigener Stand */ }
+  BAHNEN.setFahrplan(state.fahrplan || null);
+  state.bahnPayload = null; PLATZ.pk = null;
+}
+async function collectFahrplan() {
+  if (!state.fahrplan) await fahrplanLesen();
+  const h = zurichParts(Date.now()).hour, alt = await fs.stat(FAHRPLAN_FILE()).then(s => Date.now() - s.mtimeMs, () => Infinity);
+  if (!FAHRPLAN_ON || alt < 6.5 * 86400000 || h < 1 || h > 4) return;
+  const err = await new Promise(r => execFile(process.execPath, ['--max-old-space-size=512', path.join(ROOT, 'tools', 'fahrplan.mjs'), FAHRPLAN_FILE()], { timeout: 15 * 60000 }, (e, _o, se) => r(e ? String(se || e.message).trim().split('\n').slice(-3).join(' ').slice(0, 300) : null)));
+  await fahrplanLesen();
+  ingest.fahrplan = { ok: !err, at: nowIso(), error: err, stand: state.fahrplan?.stand || null };
+  console.log(err ? 'Fahrplan der Bahnen nicht neu geladen, der alte gilt weiter: ' + err : `Fahrplan der Bahnen: Stand ${state.fahrplan?.stand}, ${state.fahrplan?.stationen.length} Bergstationen`);
+}
+/** Die Tage der Prognose, für die Bahn-Hinweise. */
+const bahnTage = () => (currentModel()?.dates?.length ? currentModel().dates : Array.from({ length: 10 }, (_, i) => zurichDay(Date.now() + i * 86400000)));
 /** Bahn-Hinweise für die Prognosetage, 5 min zwischengespeichert. */
 function bahnResponse() {
   const today = zurichDay();
   if (state.bahnPayload && Date.now() - state.bahnPayloadAt < 5 * 60000 && state.bahnPayloadDay === today) return state.bahnPayload;
-  const model = currentModel();
-  const dates = model?.dates?.length ? model.dates : Array.from({ length: 10 }, (_, i) => zurichDay(Date.now() + i * 86400000));
-  state.bahnPayload = packJson(bahnPayload(BAHNEN, dates, today));
+  state.bahnPayload = packJson(bahnPayload(BAHNEN, bahnTage(), today));
   state.bahnPayloadAt = Date.now(); state.bahnPayloadDay = today;
   return state.bahnPayload;
 }
@@ -3934,6 +3965,7 @@ async function start() {
     await tick('obst', collectObstacles);
     if (PLAETZE_ON) tick('plaetze', plaetze);   // ohne Warten: Die Prognose für alle Startplätze dauert rund eine Minute
     if (BAHNEN_LIVE) await tick('bahnen', collectBahnen);
+    await fahrplanLesen();
     if (BACKFILL_ON) await backfillRegional().catch(e => console.warn('Nachlernen', errMsg(e)));
     if (BACKFILL_ON) await collectFlightWx().catch(e => console.warn('Flugwetter', errMsg(e)));
   })().catch(e => console.error('Start', errMsg(e)));
@@ -3949,6 +3981,7 @@ async function start() {
   if (PLAETZE_ON) timers.push(setInterval(() => tick('plaetze', plaetze), 20 * 60000));   // Plätze höchstens alle 11 h neu, Prognose je neuem Lauf
   timers.push(setInterval(() => tick('obst', collectObstacles), 3600000));   // prüft stündlich, lädt höchstens alle 20 h neu
   if (BAHNEN_LIVE) timers.push(setInterval(() => tick('bahnen', collectBahnen), 20 * 60000));
+  timers.push(setInterval(() => tick('fahrplan', collectFahrplan), 45 * 60000));   // lädt höchstens einmal pro Woche, nachts
   setTimeout(maintenance, 60000).unref();
   if (BACKTEST_AUTO) timers.push(setInterval(() => maybeBacktest(), 3600000));
   if (PUSH_ON) timers.push(setInterval(() => tick('push', async () => { await pushTick(); await healthTick(); await watchTick(); }), 10 * 60000));

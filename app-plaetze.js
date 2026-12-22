@@ -81,7 +81,15 @@ function plGroup(m, at) {
     <div class="sheet-list">${m.map(plRow).join('')}</div>
     <div class="sheet-act"><button class="btn sec" type="button" data-act="groupzoom">Hineinzoomen</button><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`);
 }
-const plRow = x => `<button type="button" class="sheet-row" data-act="platz" data-id="${esc(x.id)}"><span><b>${esc(x.n)}</b><small>${x.alt ?? '–'} m · ${esc(plAsp(x))} · ${esc(regName(x.r))}</small></span>${plTag(x)}</button>`;
+/** Bahn-Hinweis (lib/fahrplan.js) für den gewählten Tag: nur eine Bemerkung, zählt nicht zum Score. */
+const plBahnZu = x => (x.bz?.includes(S.plan?.dates?.[S.day]) ? ' · <span class="bahn-tag">Bahn zu</span>' : '');
+function plBahn(j) {
+  const b = j.bahn, x = b?.days?.[PL.date] || b?.days?.[S.plan?.dates?.[S.day]];
+  if (!x) return '';
+  const weg = b.weg && x.k !== 'zu' ? ` Der Start liegt rund ${Math.round(b.weg / 50) * 50} m von der Bergstation entfernt.` : '';
+  return `<p class="bahn-note${x.k === 'zu' ? ' zu' : ''}" role="note">${BAHN_SVG}<span>${esc(x.txt)}${x.k === 'zu' ? ' Der Score bleibt gleich, er bewertet nur das Wetter.' : ''}${weg}<small>Offizieller Fahrplan${b.betreiber ? ' (' + esc(b.betreiber) + ')' : ''}, Stand ${+b.stand.slice(8)}.${+b.stand.slice(5, 7)}. Bei Wind oder Revision bitte bei der Bahn nachfragen.</small></span></p>`;
+}
+const plRow = x => `<button type="button" class="sheet-row" data-act="platz" data-id="${esc(x.id)}"><span><b>${esc(x.n)}</b><small>${x.alt ?? '–'} m · ${esc(plAsp(x))} · ${esc(regName(x.r))}${plBahnZu(x)}</small></span>${plTag(x)}</button>`;
 function sheetShow(h) { const el = $('#mapSheet'); el.innerHTML = h; el.hidden = false; }
 function plSheetHtml(kind, id) {
   const zu = '<button class="btn sec" type="button" data-act="closesheet">Schliessen</button>';
@@ -170,6 +178,7 @@ function plRender(j) {
     ${plHead(p.n, `${p.alt ?? '–'} m${p.altQuelle === 'Höhenmodell' ? ' (aus dem Höhenmodell)' : ''} · ${start ? 'Startrichtung ' + esc(plAsp(p)) : 'Landeplatz'} · ${esc(j.region ? regName(j.region) : 'Schweiz')}`)}
     ${p.zu ? `<div class="pl-note zu" role="status"><b>Gesperrt laut SHV.</b> ${esc(p.offen || 'Hier nicht starten, bis der Verein den Platz wieder freigibt.')}</div>` : ''}
     ${start && j.bewertung && !p.zu ? plBewertung(j) + fold('plw', 'Prognose im Detail', 'Wind, Böen, Regen und Wolken je Stunde', plWetter(j, false)) : start ? `<div class="pl-note" role="status"><b>Score in Prüfung.</b> Für diesen Platz gibt AFC noch keine Empfehlung. Die Regeln für Föhn, Bise und Talwind sind hier erst nach einem Rückblick-Test bereit. Prognose und Messungen sind Fakten, keine Freigabe.</div>${plWetter(j)}` : ''}
+    ${start && !p.zu ? plBahn(j) : ''}
     <div class="folds" style="margin-top:12px">
       ${plAngaben(j)}
       ${start ? fold('plm', 'Jetzt gemessen', st.length ? `${esc(st[0].name)}: ${num(st[0].wind) ? Math.round(st[0].wind) + ' km/h' : 'kein Wert'}` : 'keine Station im Umkreis von 20 km', st.length ? `<ul class="pl-list">${st.map(s => `<li><span><b>${esc(s.name)}</b><small>${s.alt ?? '–'} m · ${s.km} km entfernt · ${ageTxt(ageMin(s.time, s.age))}</small></span><span>${wChip(s.wind, 'mk-wm')} ${num(s.gust) ? wChip(s.gust, 'mk-wg') : ''} ${arrow(s.dir)}</span></li>`).join('')}</ul>` : '<p class="fine" style="margin:0">In der Nähe misst keine Station, die AFC kennt. Wind vor Ort prüfen.</p>', { open: true }) : ''}
