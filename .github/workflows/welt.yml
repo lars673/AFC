@@ -1,0 +1,44 @@
+# Echte 3D-Welt je Region bauen (tools/welt/region.sh). Startet nur, wenn tools/welt/auftrag.json ändert; darin stehen die Regionen.
+# Das Ergebnis liegt danach als Entwurf unter «Releases» (nicht öffentlich) und wird von dort in den Speicher der App gelegt.
+name: 3D-Welt
+on:
+  push:
+    paths: [tools/welt/auftrag.json]
+permissions:
+  contents: write
+jobs:
+  auftrag:
+    if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/feature/autostart-terrain-score'
+    runs-on: ubuntu-latest
+    outputs:
+      regionen: ${{ steps.r.outputs.regionen }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: echo "regionen=$(jq -c . tools/welt/auftrag.json)" >> "$GITHUB_OUTPUT"
+  region:
+    needs: auftrag
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        region: ${{ fromJSON(needs.auftrag.outputs.regionen) }}
+    env:
+      AFC_WELT_BLATT: ${{ matrix.region }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq gdal-bin unzip
+          pip install -q numpy==2.5.3 pillow==13.0.0 pyogrio==0.13.0 rasterio==1.5.2 scipy==1.18.1 shapely==2.2.0
+          df -h . /mnt | cat
+      - run: sh tools/welt/region.sh "$HOME/daten" "$HOME/out" "$HOME/pakete"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "welt-bau-$AFC_WELT_BLATT-${{ github.run_id }}" --draft --title "3D-Welt $AFC_WELT_BLATT (Zwischenablage)" --notes "Pakete für den Speicher der App. Daten: swisstopo, Copernicus."
+          cd "$HOME/pakete"; ls | xargs -n 20 gh release upload "welt-bau-$AFC_WELT_BLATT-${{ github.run_id }}" --clobber
+          df -h . | cat; cat liste.json
