@@ -3388,7 +3388,7 @@ function healthProblems(now = Date.now()) {
   const t = dbGet('SELECT MAX(time) t FROM observations')?.t;
   const obsAge = t ? (now - Date.parse(t)) / 3600000 : Infinity;
   if (obsAge > 3) out.push({ id: 'obs', title: 'AFC: Messwerte fehlen', body: `Die letzten Messwerte der Stationen sind ${Number.isFinite(obsAge) ? Math.round(obsAge) + ' Stunden alt' : 'nicht vorhanden'}. Föhn und Wind am Berg werden nicht live geprüft.` });
-  for (const q of luftStatus().quellen) if (q.state !== 'ok') out.push({ id: 'luft-' + q.id, title: 'AFC: Luftfahrtdaten ' + q.state, body: `${q.name}: ${q.text}${q.error ? ` (${String(q.error).slice(0, 120)})` : ''}. Die App zeigt den Hinweis auf Karte und Route.` });
+  for (const q of luftStatus().quellen) if (q.checkedAt && q.state !== 'ok') out.push({ id: 'luft-' + q.id, title: 'AFC: Luftfahrtdaten ' + q.state, body: `${q.name}: ${q.text}${q.error ? ` (${String(q.error).slice(0, 120)})` : ''}. Die App zeigt den Hinweis auf Karte und Route.` });
   if (lbBackup.error) out.push({ id: 'backup', title: 'AFC: Flugbuch-Sicherung fehlgeschlagen', body: `Die Sicherung auf dem Mac hat nicht geklappt (${lbBackup.error}). Bitte im Flugbuch «Sicherungsdatei» antippen und die Datei selbst aufbewahren.` });
   let bc = null; try { bc = JSON.parse(kvGet('backup-check') || 'null'); } catch {}
   if (bc && !bc.ok) out.push({ id: 'backupcheck', title: 'AFC: Sicherung fehlerhaft', body: `Die Prüfung der letzten Sicherung (${bc.at?.slice(0, 16).replace('T', ' ')}) hat nicht gepasst${bc.error ? ': ' + String(bc.error).slice(0, 80) : ''}. Bitte Claude Bescheid geben.` });
