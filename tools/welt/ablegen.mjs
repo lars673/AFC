@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 const lauf = promisify(execFile);
 const [, , blatt, dir, pem, host = 'https://afc-production-444da80d.up.railway.app'] = process.argv;
 const key = crypto.createPrivateKey(fs.readFileSync(pem));
-const L = fs.readdirSync(dir).filter(f => /\.(afcp|v)$/.test(f)).map(name => ({ name, size: fs.statSync(path.join(dir, name)).size }));
+const L = fs.readdirSync(dir).filter(f => (blatt === 'wind' ? /\.wn$|^liste\.json$/ : /\.(afcp|v)$/).test(f)).map(name => ({ name, size: fs.statSync(path.join(dir, name)).size }));
 const curl = async a => (await lauf('curl', ['-sS', '--fail-with-body', '--retry', '4', ...a], { maxBuffer: 1e7 })).stdout;
 let neu = 0, da = 0; const t0 = Date.now();
 for (let i = 0; i < L.length; i += 24) {

@@ -22,6 +22,8 @@ test('Ablage: ohne gültige Unterschrift, zu alt oder ausserhalb des Ordners gib
   assert.equal((await frage({ blatt: 'be' })).status, 400, 'das Berner Oberland bleibt unberührt');
   for (const name of ['../x.afcp', 'fertig', 'c1_1.afcp/../../x', 'a.html']) assert.equal((await frage({ pakete: [{ name, size: 5 }] })).status, 400, name);
   assert.equal((await frage({ pakete: [{ name: 'c1_1.afcp', size: 3e8 }] })).status, 400);
+  assert.equal((await frage({ blatt: 'wind', pakete: [{ name: '4626_0691.wn', size: 5 }] })).json.pakete[0].url, 'put:wind/v1/4626_0691.wn:5');
+  assert.equal((await frage({ blatt: 'wind', pakete: [{ name: 'c1_1.afcp', size: 5 }] })).status, 400);
   assert.equal((await frage({}, { bucket: null })).status, 503);
 });
 test('Einmal-Adresse: Grösse und Datei sind mit unterschrieben', () => {

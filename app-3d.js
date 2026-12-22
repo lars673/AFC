@@ -1316,7 +1316,7 @@ function windLines3d(sc, d) {
 /* ---- WindNinja (US Forest Service): Bodenwind im Gelände, für 16 Richtungen im Voraus gerechnet (tools/windninja.py, lib/wn.js).
    Je Zelle und Richtung ein Faktor und eine Ablenkung; zwischen den Richtungen weich gemischt, linear im Tempo der Prognose. */
 const WN = { f: null, key: '', p: null };
-const WN_NOTE = () => (WN.f && V3.scene && wnCovers(V3.scene.c.lat, V3.scene.c.lon, V3.scene.R * 0.5) ? 'Wind am Boden mit WindNinja im Gelände gerechnet (100 m).' : 'Wind am Boden folgt dem Gelände (Schätzung).');
+const WN_NOTE = () => (WN.f && V3.scene && wnCovers(V3.scene.c.lat, V3.scene.c.lon, V3.scene.R * 0.5) ? (WN.f.anteil < 0.95 ? 'Wind am Boden rund um den Startplatz mit WindNinja im Gelände gerechnet (100 m), weiter weg geschätzt.' : 'Wind am Boden mit WindNinja im Gelände gerechnet (100 m).') : 'Wind am Boden folgt dem Gelände (Schätzung).');
 function wnCovers(lat, lon, R) {
   const F = WN.f; if (!F) return false;
   const dLa = R / 111320, dLo = R / (111320 * Math.cos(lat * D2R));
@@ -1344,6 +1344,7 @@ function wnFlow(w, lat, lon) {
   if (s < 0.05) return w;
   const from = (Math.atan2(-w[0], -w[1]) / D2R + 360) % 360, dr = from / (360 / F.dirs), d0 = Math.floor(dr) % F.dirs, d1 = (d0 + 1) % F.dirs, t = dr - Math.floor(dr);
   const N = F.nx * F.ny, x0 = Math.min(F.nx - 2, Math.floor(fx)), y0 = Math.min(F.ny - 2, Math.floor(fy)), tx = fx - x0, ty = fy - y0, k = y0 * F.nx + x0;
+  if (F.loch && !(F.u8[k] && F.u8[k + 1] && F.u8[k + F.nx] && F.u8[k + F.nx + 1])) return null;       // hier ist nichts gerechnet
   const bil = (A, o) => (A[o + k] * (1 - tx) + A[o + k + 1] * tx) * (1 - ty) + (A[o + k + F.nx] * (1 - tx) + A[o + k + F.nx + 1] * tx) * ty;
   const fA = bil(F.u8, d0 * 2 * N), fB = bil(F.u8, d1 * 2 * N), aA = bil(F.i8, d0 * 2 * N + N), aB = bil(F.i8, d1 * 2 * N + N);
   const sp = s * (fA + (fB - fA) * t) / F.fScale, to = (from + aA + (aB - aA) * t + 180) * D2R;

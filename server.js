@@ -14,6 +14,7 @@ import { toIsoTime, isNum, circularMean, windDiff, mean, zurichParts, haversineK
 import { spawn, execFile } from 'node:child_process';
 import { LEVELS, DEFAULT_LEVEL } from './lib/scoring.js';
 import * as WN from './lib/wn.js';
+import { createKacheln } from './lib/wnkacheln.js';
 import { fetchForecast, fetchPressureLevels, fetchSecondModel } from './lib/openmeteo.js';
 import { SLF_STATIONS, SLF_MAX_AGE, slfOn, fetchSlf, fetchSlfListe } from './lib/slf.js';
 import { loadStationList, fetchObservations, fetchFoehnIndex, PRESSURE_STATIONS, CORE_STATIONS } from './lib/stations.js';
@@ -126,6 +127,8 @@ const WELT_URL = process.env.AFC_WELT_URL || 'https://raw.githubusercontent.com/
 const WELT_REMOTE = WELT_URL !== '0' ? remoteFromUrl(WELT_URL, { token: process.env.AFC_WELT_TOKEN }) : null;
 const WELT_BUCKET = bucketFromEnv();
 const WELT_DIR = process.env.AFC_WELT_DIR || path.join(dataDir, 'welt');
+// Geländewind der anderen Regionen: Kacheln im Ordner wind/ neben den Welt-Kacheln (Mac) oder im Bucket
+const WIND = createKacheln(async f => { try { return await fs.readFile(path.join(WELT_DIR, 'wind', f)); } catch { return WELT_BUCKET ? WELT_BUCKET.get('wind/v1/' + f) : null; } });
 const WELT = createWelt({ dir: WELT_DIR, bucket: WELT_BUCKET, remote: WELT_REMOTE });
 // Weitere Regionen: je Blatt ein Unterordner (Mac) oder der Bucket unter welt/v1-<blatt>/ (abgelegt über lib/weltablage.js). Ihr Verzeichnis lädt erst bei Bedarf, das spart Arbeitsspeicher.
 const WELTEN = new Map(Object.keys(BLAETTER).map(b => [b, b === 'be' ? WELT : createWelt({ blatt: b, dir: path.join(WELT_DIR, b), bucket: WELT_BUCKET, mem: 32 * 1024 * 1024, blockMem: 48 * 1024 * 1024 })]));
@@ -3108,7 +3111,7 @@ const server = http.createServer(async (req, res) => {
         // Wind im Gelände (WindNinja, im Voraus gerechnet): Ausschnitt der 3D-Szene als Binärdaten
         const b = (u.searchParams.get('b') || '').split(',').map(Number);
         if (b.length !== 4 || b.some(v => !Number.isFinite(v)) || b[2] - b[0] > 1 || b[3] - b[1] > 1.5) return sendJson(req, res, 400, { error: 'b=süd,west,nord,ost fehlt oder Ausschnitt zu gross' });
-        const out = WN.slice(ROOT, b, Math.min(320, Math.max(40, Number(u.searchParams.get('n')) || 200)));
+        const n = Math.min(320, Math.max(40, Number(u.searchParams.get('n')) || 200)), out = await WIND.slice(ROOT, b, n).catch(e => { console.error('Geländewind:', e.message); return null; }) || WN.slice(ROOT, b, n);
         if (!out) return sendJson(req, res, 404, { error: 'kein WindNinja-Feld für diesen Ausschnitt' });
         const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || ''), body = gz ? zlib.gzipSync(out) : out;
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'public, max-age=86400', Vary: 'Accept-Encoding', 'Content-Length': body.length, ...(gz ? { 'Content-Encoding': 'gzip' } : {}), ...SEC });
