@@ -59,6 +59,7 @@ jobs:
     timeout-minutes: 355
     strategy:
       fail-fast: false
+      max-parallel: 16   # von 20 gleichzeitigen Rechnern bleiben einige für Tests und Releases frei
       matrix:
         region: ${{ fromJSON(needs.auftrag.outputs.regionen) }}
     env:
