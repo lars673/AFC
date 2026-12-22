@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { ZONEN, FREIGEGEBEN, zoneVon, zoneById, foehnFuerZone, regionalFuerZone, zonenPlaetze } from '../lib/wetterzonen.js';
 import { createZonen, zoneDruckLernen, talStationen, rasterId } from '../lib/zonenscore.js';
 import { assessHour, levelOf } from '../lib/scoring.js';
+import { readFileSync } from 'node:fs';
+import { REGIONEN, eingetreten, merkmale, chance, lernen, auc, erkannt } from '../lib/wetterkette.js';
 import { TALWIND, talwindStation, talwindBei, passwindStation, passwindBei } from '../lib/talwind.js';
 import { profilReihe } from '../lib/mswind.js';
 
@@ -170,4 +172,22 @@ test('Passwind: nur Station auf Starthöhe, nur in windigen Monaten, nur vorsich
   const ohne = assessHour(site, w, levelOf('normal')), mit = assessHour(site, { ...w, passwind: p }, levelOf('normal'));
   assert.ok(mit.score <= Math.min(79, ohne.score));
   assert.ok(mit.reasons.some(r => r.includes('Naluns')));
+});
+
+test('Wetterkette: Modelle passen zu den Merkmalen, Nachbarn liegen ausserhalb der Region', () => {
+  const K = JSON.parse(readFileSync(new URL('../lib/wetterkette.json', import.meta.url), 'utf8')), leer = () => null;
+  for (const [art, x] of Object.entries(K)) for (const [id, k] of Object.entries(x)) {
+    const r = REGIONEN.find(y => y.id === id), f = merkmale(art, r, k.nachbarn, leer, 10);
+    assert.equal(f.length, k.mu.length, `${art} ${id}`); assert.equal(k.w.length, f.length + 1);
+    assert.ok(k.nachbarn.every(c => !r.orte.includes(c)));
+    const c = chance(k, f); assert.ok(c > 0 && c < 0.5, 'ohne Messungen gilt die mittlere Chance');
+  }
+  // Regen in den Stationen im Westen hebt die Chance im Berner Oberland
+  const be = REGIONEN[0], k = K.regen.be, m = nass => (c, a) => (a === 'rain' ? (nass && k.nachbarn.includes(c) ? 2 : 0) : null);
+  assert.ok(chance(k, merkmale('regen', be, k.nachbarn, m(true), 10)) > 2 * chance(k, merkmale('regen', be, k.nachbarn, m(false), 10)));
+  assert.equal(eingetreten('regen', be, leer, 10), null, 'nicht gemessen ist nicht trocken');
+});
+test('Wetterkette: lernt einen klaren Zusammenhang', () => {
+  const X = Array.from({ length: 400 }, (_, i) => [i % 20, (i * 7) % 5]), y = X.map(x => (x[0] >= 15 ? 1 : 0)), mo = lernen(X, y, 80), p = X.map(x => chance(mo, x));
+  assert.ok(auc(p, y) > 0.99); assert.equal(erkannt(p, y, 0.25), 1);
 });
