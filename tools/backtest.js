@@ -5,6 +5,8 @@
 //   node tools/backtest.js              letzte 45 Tage
 //   node tools/backtest.js --days 90
 //   node tools/backtest.js --from 2026-08-01 --to 2026-09-30
+//   node tools/backtest.js --zone wallis   eine andere Wetterzone (lib/wetterzonen.js) mit den Startplätzen des SHV
+//   node tools/backtest.js --zone wallis --nur-laden   nur Prognosen und Messungen holen und zwischenspeichern
 //   node tools/backtest.js --slf        Wind am Berg zusätzlich gegen die SLF-Bergstationen prüfen
 //
 // Ergebnis: Zusammenfassung im Terminal und in data/backtest-<datum>.txt, Einzelwerte in data/backtest-<datum>.csv.
@@ -23,6 +25,8 @@ import { CORE_STATIONS, parseCSVLine, loadStationList } from '../lib/stations.js
 import { SLF_STATIONS, slfHistory } from '../lib/slf.js';
 import { regionalFromObs } from '../lib/regional.js';
 import { biseLevel } from '../lib/scoring.js';
+import { zoneById, zonenPlaetze, regionalFuerZone } from '../lib/wetterzonen.js';
+import { parsePlaetze, zuordnen } from '../lib/shvplaetze.js';
 import { PL_VARS } from '../lib/openmeteo.js';
 import { stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS } from '../lib/learn.js';
 import { existsSync } from 'node:fs';
@@ -44,6 +48,12 @@ const to = arg('to') ? Date.parse(arg('to')) : today.getTime() - DAY;
 const from = arg('from') ? Date.parse(arg('from')) : to - (Number(arg('days') || 45) - 1) * DAY;
 if (!(to >= from)) { console.error('Zeitraum ungültig'); process.exit(1); }
 const ymd = ms => new Date(ms).toISOString().slice(0, 10);
+// --zone: Regeln, Stationen und Startplätze einer anderen Wetterzone; ohne Angabe wie bisher das Berner Oberland
+const ZONE = arg('zone') ? zoneById(arg('zone')) : null;
+if (arg('zone') && !ZONE) { console.error(`Zone unbekannt: ${arg('zone')}`); process.exit(1); }
+const REF = ZONE ? ZONE.ref : REF_POINT, ZTAG = ZONE ? ZONE.id + '-' : '', FVZ = ZONE?.nord ? -1 : 1;
+// Abrufgewicht pro Minute: 400 reicht für einen Lauf; für viele Zonen nacheinander --tempo 75 (Open-Meteo: 5000 pro Stunde)
+const TEMPO = Math.max(10, Number(arg('tempo')) || 400);
 
 /* ---------------------------------------------------------------- Stufe oder persönliches Profil
  *   --stufe careful|normal|expert
@@ -93,7 +103,7 @@ async function history(points, vars, models) {
     const chunk = points.slice(i, i + SIZE);
     let lastErr;
     for (const model of models) {
-      for (let attempt = 0; attempt < 6; attempt++) {
+      for (let attempt = 0; attempt < (TEMPO < 400 ? 70 : 6); attempt++) {
         try {
           const url = `${HIST}/v1/forecast?latitude=${chunk.map(p => p.lat.toFixed(4)).join(',')}&longitude=${chunk.map(p => p.lon.toFixed(4)).join(',')}&hourly=${vars.join(',')}&models=${model}&start_date=${start}&end_date=${end}&timezone=UTC&wind_speed_unit=kmh`;
           const raw = await (await httpGet(url, { accept: 'application/json', timeoutMs: 60000, retries: 0 })).json();
@@ -110,7 +120,7 @@ async function history(points, vars, models) {
     }
     if (lastErr) throw new Error(`Prognose-Archiv (${vars.length} Variablen): ${lastErr.message}`);
     process.stdout.write('.');
-    await new Promise(r => setTimeout(r, Math.min(60000, weight / 400 * 60000)));
+    await new Promise(r => setTimeout(r, Math.min(TEMPO < 400 ? 300000 : 60000, weight / TEMPO * 60000)));
   }
   return byId;
 }
@@ -122,7 +132,7 @@ async function stationHours(code) {
   const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter(Boolean);
   const h = parseCSVLine(lines[0]).map(s => s.trim());
   const col = (...names) => names.map(n => h.indexOf(n)).find(i => i >= 0);
-  const ti = col('reference_timestamp'), wi = col('fu3010h0'), gi = col('fu3010h1'), di = col('dkl010h0'), pi = col('rre150h0'), qi = col('pp0qffh0');
+  const ti = col('reference_timestamp'), wi = col('fu3010h0'), gi = col('fu3010h1'), di = col('dkl010h0'), pi = col('rre150h0'), qi = col('pp0qffh0'), fi = col('wcc006h0');
   if (ti == null || (wi == null && qi == null)) throw new Error(`${code}: Spalten nicht erkannt (${h.slice(0, 12).join(', ')})`);
   const n = (r, i) => { if (i == null) return null; const v = Number(String(r[i] ?? '').replace(',', '.')); return String(r[i] ?? '').trim() === '' || !Number.isFinite(v) ? null : v; };
   const out = new Map();
@@ -131,20 +141,25 @@ async function stationHours(code) {
     const m = String(r[ti]).match(/^(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2})/);
     const ms = m ? Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5]) : Date.parse(r[ti]);
     if (!Number.isFinite(ms) || ms < from - DAY || ms > to + 2 * DAY) continue;
-    out.set(ms, { wind: n(r, wi), gust: n(r, gi), dir: n(r, di), precip: n(r, pi), qff: n(r, qi) });
+    out.set(ms, { wind: n(r, wi), gust: n(r, gi), dir: n(r, di), precip: n(r, pi), qff: n(r, qi), ...(ZONE ? { foehn: n(r, fi) } : {}) });
   }
   return out;
 }
 
 /* ---------------------------------------------------------------- Ablauf */
 const sitesFile = JSON.parse(await fs.readFile(path.join(ROOT, 'lib', 'sites.json'), 'utf8'));
-const sites = sitesFile.sites;
+const sites = ZONE ? await (async () => {
+  const url = process.env.AFC_SHV_SITES_URL || 'https://airspace.shv-fsvl.ch/api/v2/geojson/flyingsites';
+  const { items } = parsePlaetze(await (await httpGet(url, { accept: 'application/json', timeoutMs: 60000 })).json());
+  const { belegt } = zuordnen(sitesFile.sites.filter(s => s.type === 'start'), items.filter(x => x.y === 'start'));
+  return zonenPlaetze(items, JSON.parse(await fs.readFile(path.join(ROOT, 'lib', 'plaetze-gelaende.json'), 'utf8')), belegt)[ZONE.id] || [];
+})() : sitesFile.sites;
 const ranked = sites.filter(isRanked);
 const areas = areasOf(sites.map(s => ({ ...s })));
-console.log(`Rückblick ${ymd(from)} bis ${ymd(to)}: ${ranked.length} Startplätze, ${areas.length} Gebiete`);
+console.log(`Rückblick ${ZONE ? ZONE.name + ' ' : ''}${ymd(from)} bis ${ymd(to)}: ${ranked.length} Startplätze, ${areas.length} Gebiete`);
 
 // Archivdaten zwischenspeichern: ein zweiter Lauf über denselben Zeitraum braucht keine Abrufe
-const cacheFile = path.join(OUT, `backtest-cache-${ymd(from)}-${ymd(to)}.json`);
+const cacheFile = path.join(OUT, `backtest-cache-${ZTAG}${ymd(from)}-${ymd(to)}.json`);
 let cache = null;
 if (!process.argv.includes('--fresh')) { try { cache = JSON.parse(await fs.readFile(cacheFile, 'utf8')); } catch { /* kein Cache */ } }
 let sfcSites, sfcAreas, plAreas;
@@ -152,7 +167,7 @@ if (cache) { ({ sfcSites, sfcAreas, plAreas } = cache); console.log('Prognose-Ar
 else {
   process.stdout.write('Prognose-Archiv laden ');
   const sitePts = ranked.map(s => ({ id: s.id, lat: s.lat, lon: s.lon }));
-  const areaPts = [...areas.map(a => ({ id: a.id, lat: a.lat, lon: a.lon })), REF_POINT];
+  const areaPts = [...areas.map(a => ({ id: a.id, lat: a.lat, lon: a.lon })), REF];
   sfcSites = await history(sitePts, SURFACE, ['meteoswiss_icon_seamless', 'icon_seamless', 'best_match']);
   sfcAreas = await history(areaPts, SURFACE, ['meteoswiss_icon_seamless', 'icon_seamless', 'best_match']);
   plAreas = await history(areaPts, PL, ['icon_seamless', 'best_match']);
@@ -164,9 +179,15 @@ else {
 // Böen 0 bei Wind (Open-Meteo, seit 2.12.2026) ergänzen wie live; auch bei älteren Zwischenspeichern
 if (!process.argv.includes('--rohe-boeen')) for (const x of [...Object.values(sfcSites), ...Object.values(sfcAreas)]) repairGusts(x);
 
+// Stationen für die Wahrheit im Tal: im Berner Oberland die Kernstationen, sonst je Gebiet die nächste auf ähnlicher Höhe
+const alleSt = ZONE ? await loadStationList().then(({ list, map }) => Object.values({ ...map, ...list })) : [];
+const TAL = ZONE ? Object.fromEntries(areas.flatMap(a => {
+  const h = Math.min(...(a.landings.length ? a.landings : a.sites).map(x => x.alt));
+  return alleSt.filter(s => isNum(s.alt) && Math.abs(s.alt - h) <= 450).map(s => ({ s, d: haversineKm(a.lat, a.lon, s.lat, s.lon) })).filter(x => x.d <= 25).sort((x, y) => x.d - y.d).slice(0, 2).map(x => [x.s.code, x.s]);
+})) : CORE_STATIONS;
 const obs = {};
 // Zusätzlich zu den Kernstationen: Plaffeien (Bise im Vorland), Druck in Lugano, Kloten, Genf
-const STATIONS = [...Object.keys(CORE_STATIONS), 'PLF', 'LUG', 'KLO', 'GVE'];
+const STATIONS = ZONE ? [...new Set([...Object.keys(TAL), ...ZONE.foehnSt, ...ZONE.biseSt, 'GUE', 'LUG', 'KLO', 'GVE'])] : [...Object.keys(CORE_STATIONS), 'PLF', 'LUG', 'KLO', 'GVE'];
 if (cache?.obs) {
   for (const [c, rows] of Object.entries(cache.obs)) obs[c] = new Map(rows);
   const missing = STATIONS.filter(c => !obs[c] && !(cache.missing || []).includes(c));
@@ -195,7 +216,7 @@ const mountain = {};
 if (cache?.mountain) for (const [c, v] of Object.entries(cache.mountain)) mountain[c] = { ...v.meta, rows: new Map(v.rows) };
 else {
   process.stdout.write('Bergstationen laden ');
-  const { list } = await loadStationList();
+  const list = ZONE ? Object.fromEntries(alleSt.filter(m => ranked.some(s => haversineKm(s.lat, s.lon, m.lat, m.lon) <= 20)).map(m => [m.code, m])) : (await loadStationList()).list;
   for (const st of Object.values(list).filter(x => isNum(x.alt) && x.alt >= 1500)) {
     try { mountain[st.code] = { code: st.code, name: st.name, lat: st.lat, lon: st.lon, alt: st.alt, rows: await stationHours(st.code) }; process.stdout.write('.'); } catch (e) { console.log(`\n  ${st.code}: ${e.message}`); }
   }
@@ -241,14 +262,18 @@ const raw = { fetchedAt: to, model: 'Archiv', sites: sfcSites, areas: {}, ref: {
 for (const a of areas) raw.areas[a.id] = { sea: sfcAreas[a.id] || null, pl: plAreas[a.id] || null, ecmwf: null };
 if (!raw.ref.sea) { console.error('Keine Referenzprognose, Abbruch.'); process.exit(1); }
 
+if (process.argv.includes('--nur-laden')) { console.log(`Gespeichert: ${cacheFile}`); process.exit(0); }
 /** Messungen einer Stunde für alle Stationen (für Föhnerkennung). */
 const obsAt = ms => Object.fromEntries(Object.entries(obs).map(([c, m]) => [c, m.get(ms)]).filter(([, v]) => v));
 /** Gemessener Luftdruck (QFF) einer Stunde im Format der App. */
 const qffAt = ms => Object.fromEntries(['LUG', 'KLO', 'GVE'].map(c => [c, obs[c]?.get(ms)]).filter(([, v]) => v && isNum(v.qff)).map(([c, v]) => [c, { qff: v.qff, time: new Date(ms).toISOString() }]));
 /** Bise gemessen in einer Stunde: Druck Kloten–Genf ab 4 hPa oder Bise-Muster der Stationen (Score ab 70). */
-const biseAt = ms => { const r = regionalFromObs(obsAt(ms), {}, qffAt(ms), ms); return { score: r.biseScore, dp: r.dp?.bise ?? null }; };
+/** Föhnindex der MeteoSchweiz einer Stunde im Format der App (nur Zonen, im Berner Oberland rechnet der Test ohne). */
+const idxAt = ms => Object.fromEntries(Object.entries(obs).map(([c, m]) => [c, m.get(ms)?.foehn]).filter(([, v]) => isNum(v)).map(([c, v]) => [c, { value: v }]));
+const lageAt = (ms, mitQff = true) => (ZONE ? regionalFuerZone(ZONE, obsAt(ms), idxAt(ms), mitQff ? qffAt(ms) : {}, ms) : regionalFromObs(obsAt(ms), {}, mitQff ? qffAt(ms) : {}, ms));
+const biseAt = ms => { const r = lageAt(ms); return { score: r.biseScore, dp: r.dp?.bise ?? null }; };
 /** Nächste Kernstation mit Messwerten zu einem Gebiet. */
-const nearestStation = a => Object.entries(CORE_STATIONS).filter(([c]) => obs[c]).map(([c, s]) => ({ c, d: haversineKm(a.lat, a.lon, s.lat, s.lon) })).sort((x, y) => x.d - y.d)[0];
+const nearestStation = a => Object.entries(TAL).filter(([c]) => obs[c] && (!ZONE || [...obs[c].values()].some(o => isNum(o.gust)))).map(([c, s]) => ({ c, d: haversineKm(a.lat, a.lon, s.lat, s.lon) })).sort((x, y) => x.d - y.d)[0];
 
 // Selbst nachkalibrieren wie live (lib/learn.js stationLearn): Böenfehler je Bergstation, Tageszeit und Windrichtung vor dem Testtag.
 // Live wird mit der Prognose am Stationsort verglichen; das Archiv hat nur Startplätze, darum der nächste Startplatz.
@@ -262,7 +287,7 @@ const proxy = Object.fromEntries(Object.values(mountain).map(m => {
 // beide Modelle. Damit hat das Lernen im Rückblick-Test dieselbe Vorgeschichte wie live (bis 30 bzw. 90 Tage).
 const own = await (async () => {
   const file = path.join(OUT, 'afc.sqlite');
-  if (!existsSync(file) || process.argv.includes('--ohne-eigene')) return null;
+  if (ZONE || !existsSync(file) || process.argv.includes('--ohne-eigene')) return null;
   try {
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(file, { readOnly: true });
@@ -302,12 +327,13 @@ function learnedAt(d) {
   return process.argv.includes('--lernen-einfach') ? simplifyLearned(l) : l;
 }
 
+const stLage = Object.fromEntries(alleSt.map(s => [s.code, s]));
 const rows = [], dayLines = [], foehnDays = [], biseDays = [];
 for (let d = from; d <= to; d += DAY) {
   const date = ymd(d);
   // Wie in der App am Morgen: Prognose plus die Messwerte von dann (Föhn am Alpenkamm, Bise, Talwind)
   const nowMs = d + 5 * 3600000, obsNow = obsAt(nowMs);
-  const regional = Object.keys(obsNow).length ? regionalFromObs(obsNow, {}, qffAt(nowMs), nowMs) : null;
+  const regional = Object.keys(obsNow).length ? lageAt(nowMs) : null;
   // Bergstationen am Morgen: wie live korrigieren sie die Windprognose für Startplätze in der Nähe
   const mObs = {}, mMeta = {};
   if (!process.argv.includes('--ohne-berg')) for (const m of Object.values(mountain)) {
@@ -316,7 +342,7 @@ for (let d = from; d <= to; d += DAY) {
   }
   // Föhn-/Bisedruck und Modellwahl nur im vollen Lauf (nicht --lernen-einfach, nicht --ohne-lernen)
   const full = own && !process.argv.includes('--ohne-lernen') && !process.argv.includes('--lernen-einfach');
-  const model = new PlanModel({ now: nowMs, raw, obs: mObs, stationMeta: { ...allMeta, ...mMeta, ...(own ? own.ownMeta : {}) }, learned: learnedAt(d), regional, trend: null, sites, fetchedAt: d,
+  const model = new PlanModel({ zone: ZONE, now: nowMs, raw, obs: mObs, stationMeta: { ...allMeta, ...mMeta, ...(own ? own.ownMeta : {}) }, learned: learnedAt(d), regional, trend: null, sites, fetchedAt: d,
     pressureLearn: full ? pressureLearn(own.reg, d) : null, modelLearn: full ? modelLearn(own.mod, d) : null,
     wn: process.argv.includes('--wn') ? (lat, lon, dir) => WN.at(ROOT, lat, lon, dir) : null });
   if (!model.ok) continue;
@@ -326,16 +352,18 @@ for (let d = from; d <= to; d += DAY) {
   const hrs = [];
   for (let ms = d; ms < d + DAY; ms += 3600000) { const h = zurichParts(ms).hour; if (h >= 10 && h <= 16) hrs.push(ms); }
   // Föhn aus Messungen (gleiche Logik wie live), mindestens 2 Stunden
-  const foehnHours = hrs.filter(ms => regionalFromObs(obsAt(ms), {}).foehn === 'danger').length;
+  // In den Zonen: Föhnindex «Föhn» mit Böen ab 30 km/h an einer Station bis 30 km vom Gebiet
+  const foehnStunden = a => (ZONE ? hrs.filter(ms => ZONE.foehnSt.some(c => { const o = obs[c]?.get(ms); return o?.foehn >= 2 && (o.gust ?? 0) >= 30 && (!a || haversineKm(a.lat, a.lon, stLage[c].lat, stLage[c].lon) <= 30); })).length : foehnHours);
+  const foehnHours = ZONE ? foehnStunden(null) : hrs.filter(ms => regionalFromObs(obsAt(ms), {}).foehn === 'danger').length;
   // Föhnregel aus der Prognose: grösster Druckunterschied Lugano–Zürich im Startfenster
-  const dpMax = Math.max(-99, ...plan.region.days[di].hours.filter(h => h.h >= 10 && h.h <= 16).map(h => h.dp ?? -99));
+  const dpMax = Math.max(-99, ...plan.region.days[di].hours.filter(h => h.h >= 10 && h.h <= 16).map(h => (isNum(h.dp) ? h.dp * FVZ : -99)));
   if (dpMax > -99) foehnDays.push({ date, dp: dpMax, measured: foehnHours >= 2 });
   // Bise: Prognose allein (Druck Kloten–Genf und Nordostwind auf 2000 m, ohne Messungen) gegen Messung 10–16 Uhr
   const bHours = hrs.map(biseAt);
   const biseHours = bHours.filter(b => b.score >= 70 || (isNum(b.dp) && b.dp >= 4)).length;
   const fcHours = plan.region.days[di].hours.filter(h => h.h >= 10 && h.h <= 16);
   const bdpMax = Math.max(-99, ...fcHours.map(h => h.bdp ?? -99));
-  const fcLv = fcHours.map(h => biseLevel(h.bdp, h.up800 ? { speed: h.up800[0], dir: h.up800[1] } : null, 0).level);
+  const fcLv = fcHours.map(h => biseLevel(h.bdp, h.up800 ? { speed: h.up800[0], dir: h.up800[1] } : null, 0, 2, false, ZONE).level);
   const fcBise = fcLv.includes('danger') ? 'danger' : fcLv.includes('warn') ? 'warn' : 'ok';
   const mdp = bHours.map(b => b.dp).filter(isNum);
   if (bdpMax > -99) biseDays.push({ date, bdp: bdpMax, fc: fcBise, measured: biseHours >= 2, mdp: mdp.length ? Math.max(...mdp) : null, score: Math.max(0, ...bHours.map(b => b.score)) });
@@ -361,8 +389,8 @@ for (let d = from; d <= to; d += DAY) {
     const rain = series.reduce((s, o) => s + (o.precip ?? 0), 0);
     const rainHours = series.filter(o => (o.precip ?? 0) >= 0.3).length;
     const why = [];
-    if (foehnHours >= 2) why.push('Föhn gemessen');
-    if (biseHours >= 2 && area.lat >= 46.6) why.push('Bise gemessen');
+    if (foehnStunden(area) >= 2) why.push('Föhn gemessen');
+    if (biseHours >= 2 && (ZONE ? ZONE.bise === 'full' : area.lat >= 46.6)) why.push('Bise gemessen');
     if (maxGust >= 45 || maxWind >= 30) why.push(`Wind ${Math.round(maxWind)}/${Math.round(maxGust)} km/h (${st.c})`);
     if (rain >= 1 || rainHours >= 2) why.push(`Regen ${rain.toFixed(1)} mm (${st.c})`);
     const truth = why.length ? 'schlecht' : (rain === 0 && maxGust < 30 ? 'gut' : 'mittel');
@@ -396,16 +424,18 @@ const cnt = v => rows.filter(r => r.verdict === v).length;
 const pct = x => (n ? Math.round(x / n * 100) : 0) + ' %';
 const byTruth = t => rows.filter(r => r.truth === t && r.best !== null);
 const avg = a => (a.length ? Math.round(a.reduce((s, r) => s + r.best, 0) / a.length) : '–');
+// Warngrenzen und Richtung der Föhnregel (Nordföhn: Zürich höher als Lugano)
+function foehnGrenzen() { return ZONE ? ZONE.sued || ZONE.nord : [4, 8]; }
 /** Föhnregel Lugano–Zürich gegen gemessenen Föhn: trifft sie, und wie oft warnt sie umsonst? */
 function foehnReport() {
   if (!foehnDays.length) return ['FÖHNREGEL (Druck Lugano–Zürich): keine Druckdaten', ''];
   const row = (lo, hi) => { const d = foehnDays.filter(x => x.dp >= lo && x.dp < hi); return `${d.length} Tage, davon Föhn gemessen ${d.filter(x => x.measured).length}`; };
-  const missed = foehnDays.filter(x => x.measured && x.dp < 4);
+  const [G1, G2] = foehnGrenzen() || [4, 8], missed = foehnDays.filter(x => x.measured && x.dp < G1);
   return [
-    'FÖHNREGEL (Druck Lugano minus Zürich-Kloten, grösster Wert 10–16 Uhr)',
-    `  unter 4 hPa (kein Signal): ${row(-99, 4)}`,
-    `  4 bis 8 hPa (Vorsicht):    ${row(4, 8)}`,
-    `  ab 8 hPa (Föhn-K.-o.):     ${row(8, 99)}`,
+    `FÖHNREGEL (Druck ${FVZ < 0 ? 'Zürich-Kloten minus Lugano' : 'Lugano minus Zürich-Kloten'}, grösster Wert 10–16 Uhr)`,
+    `  unter ${G1} hPa (kein Signal): ${row(-99, G1)}`,
+    `  ${G1} bis ${G2} hPa (Vorsicht):    ${row(G1, G2)}`,
+    `  ab ${G2} hPa (Föhn-K.-o.):     ${row(G2, 99)}`,
     `  Föhntage ohne Signal: ${missed.length ? missed.map(x => `${x.date} (${x.dp.toFixed(1)} hPa)`).join(', ') : 'keine'}`,
     ''
   ];
@@ -433,7 +463,7 @@ function biseReport() {
 }
 
 const report = [
-  `AFC Rückblick-Test ${ymd(from)} bis ${ymd(to)} (Erfahrungsstufe ${LV_NAME}, bestes Startfenster 10–16 Uhr je Gebiet)`,
+  `AFC Rückblick-Test ${ZONE ? ZONE.name + ' ' : ''}${ymd(from)} bis ${ymd(to)} (Erfahrungsstufe ${LV_NAME}, bestes Startfenster 10–16 Uhr je Gebiet)`,
   '',
   `Bewertete Gebietstage: ${n}`,
   `  passt:       ${cnt('passt')} (${pct(cnt('passt'))})`,
@@ -482,7 +512,7 @@ function mountainReport() {
   ];
 }
 console.log('\n' + report);
-const stamp = `${ymd(from)}-bis-${ymd(to)}${process.argv.includes('--slf') ? '-slf' : ''}${typeof LV === 'object' ? '-persoenlich-' + String(arg('persoenlich')).replace(/[^\w-]/g, '').slice(0, 20) + '-' + LV.base : LV !== 'normal' ? '-' + LV : ''}`;   // je Zeitraum eine Datei, damit Frühling und Winter sich nicht überschreiben
+const stamp = `${ZTAG}${ymd(from)}-bis-${ymd(to)}${process.argv.includes('--slf') ? '-slf' : ''}${typeof LV === 'object' ? '-persoenlich-' + String(arg('persoenlich')).replace(/[^\w-]/g, '').slice(0, 20) + '-' + LV.base : LV !== 'normal' ? '-' + LV : ''}`;   // je Zeitraum eine Datei, damit Frühling und Winter sich nicht überschreiben
 await fs.mkdir(OUT, { recursive: true });
 await fs.writeFile(path.join(OUT, `backtest-${stamp}.txt`), report + '\n');
 const head = Object.keys(rows[0] || { date: 0 });
@@ -493,7 +523,7 @@ console.log(`\nGespeichert: ${path.join(OUT, `backtest-${stamp}.txt`)} und .csv`
 // Kurzfassung für die App (Profil > Verbrauch und Updates): Verlauf der letzten 52 Läufe
 const mc = v => mRows.filter(r => r.verdict === v).length;
 const gustErr = mRows.filter(r => isNum(r.fcGust) && isNum(r.obsGust)).map(r => r.fcGust - r.obsGust);
-const summary = {
+const summary = { ...(ZONE ? { zone: ZONE.id } : {}),
   at: new Date().toISOString(), from: ymd(from), to: ymd(to), auto: process.argv.includes('--auto'), wn: process.argv.includes('--wn'),
   n, passt: cnt('passt'), gefaehrlich: cnt('GEFÄHRLICH'), zuStreng: cnt('zu streng'),
   berg: mRows.length ? { n: mRows.length, gefaehrlich: mc('GEFÄHRLICH'), zuMild: mc('zu mild'), zuStreng: mc('zu streng'), gustBias: gustErr.length ? Math.round(gustErr.reduce((a, b) => a + b, 0) / gustErr.length * 10) / 10 : null } : null,
@@ -501,6 +531,7 @@ const summary = {
   faelle: rows.filter(r => r.verdict === 'GEFÄHRLICH').slice(0, 10).map(r => `${r.date} ${r.area}: Score ${r.best}, gemessen ${r.why}`),
   datei: `backtest-${stamp}.txt`
 };
+if (ZONE) { await fs.writeFile(path.join(OUT, `backtest-zone-${stamp}.json`), JSON.stringify(summary, null, 1)); process.exit(0); }
 if (process.argv.includes('--slf')) { console.log('(Lauf mit SLF-Bergstationen: nicht im Verlauf gespeichert)'); process.exit(0); }
 // Vergleichslauf (ohne Lernen) für die Selbstprüfung des Servers: nicht in den Verlauf, Zwischenspeicher behalten
 if (process.argv.includes('--vergleich') || typeof LV === 'object' || LV !== 'normal') {
