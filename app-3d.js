@@ -1096,7 +1096,7 @@ function v3dSiteHud(err = '') {
   const { hr, score } = v3dHourData(), el = $('#v3dHud');
   if (!el) return;
   el.innerHTML = `<div class="v3d-box">${num(score) ? `<span class="mini-pill s-${cls(score)}">${score}</span>` : ''}${hr ? `<span>Wind <b>${hr.speed ?? '–'}</b> km/h ${arrow(hr.dir)} ${dirLabel(hr.dir)}${num(hr.gust) ? ` · Böen <b>${hr.gust}</b>` : ''}</span>` : `<span>${V3.hour} Uhr</span>`}</div>${v3dSatBox()}${err ? `<div class="v3d-box warn" role="status">${esc(err)}</div>` : ''}`;
-  const cab = V3.cables && V3.obstN != null ? (V3.obstN ? `${V3.obstN} Kabel und Seilbahnen im Ausschnitt (BAZL, nur meldepflichtige). ` : 'Keine erfassten Kabel im Ausschnitt (BAZL, nur meldepflichtige). ') : '';
+  const cab = V3.cables && V3.obstN != null ? (V3.obstN ? `${V3.obstN} Kabel und Seilbahnen im Ausschnitt (BAZL, nur meldepflichtige). ` : 'Keine erfassten Kabel im Ausschnitt (BAZL, nur meldepflichtige). ') : V3.cables && V3.obstErr ? 'Kabeldaten fehlen: nicht als frei verstehen. ' : '';
   const cw = V3.clouds ? V3.scene?.clouds : null;
   const cld = cw ? `${cw.fog != null ? `Nebelmeer bis etwa ${Math.round(cw.fog / 50) * 50} m. ` : ''}${cw.deck ? `Wolkenbasis etwa ${Math.round(cw.base / 50) * 50} m. ` : ''}${V3.satC ? '' : V3.c3 ? 'Wolken aus MeteoSchweiz ICON-CH1: Basis, Dicke und Menge je Kilometer, die einzelnen Wolken sind angedeutet. ' : 'Höhe und Menge aus der Prognose, die einzelnen Wolken sind nur angedeutet. '}` : '';
   $('#v3dNote').textContent = `${V3.layer ? V3_LAYERS[V3.layer][1] + ' ' : ''}${V3.wind ? (V3.d?.measured ? `Wind jetzt: an ${V3.d.measured.stations.length} Messstationen angepasst, dazwischen geschätzt. ` : `${WN_NOTE()} `) : ''}${cld}${cab}${RELIEF_NOTE(V3.scene?.dem)}`;
@@ -1380,7 +1380,8 @@ async function v3dCables() {
       if (r.status === 202) { setTimeout(() => { if (tok === V3.tok) v3dCables(); }, 8000); return; }
       if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
       V3.obst = j.items || [];
-    } catch { V3.obstN = null; return; }
+      V3.obstErr = false;
+    } catch { if (tok !== V3.tok) return; V3.obstN = null; V3.obstErr = true; return v3dSiteHud(); }
   }
   const inside = p => haversineKm(sc.c.lat, sc.c.lon, p[0], p[1]) * 1000 < sc.R * 0.96;
   const wire = [], rope = [], halo = [], pole = [];

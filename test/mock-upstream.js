@@ -38,15 +38,6 @@ DP 47:20:00 N 008:20:00 E
 DP 47:30:00 N 008:20:00 E
 DP 47:30:00 N 008:40:00 E
 `;
-export const MOCK_WILD = `AC W
-AN TEST Wildruhezone Hohgant
-AL GND
-AH 300m AGL
-DP 46:46:00 N 007:52:00 E
-DP 46:47:00 N 007:52:00 E
-DP 46:47:00 N 007:54:00 E
-DP 46:46:00 N 007:54:00 E
-`;
 
 // Erfundene Hindernisse im KML-Stil des BAZL (nur für Tests): Seilbahn, Stromleitung, Antenne, Kabel per Beschreibungstabelle
 export const MOCK_OBST_KML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -59,6 +50,33 @@ export const MOCK_OBST_KML = `<?xml version="1.0" encoding="UTF-8"?>
 <Point><coordinates>7.802,46.701,0</coordinates></Point></Placemark>
 <Placemark><name>WEIT-WEG</name><Point><coordinates>2.35,48.85,0</coordinates></Point></Placemark>
 </Folder></Document></kml>`;
+// Erfundene AIXM-Datei im Aufbau des BAZL: Enddaten, ein inaktives Hindernis (ohne Teile) und ein Baum, der in der KMZ fehlt
+const aixmObst = (id, type, { ende, inaktiv, pos } = {}) => `<aixm:VerticalStructure gml:id="g${id}"><aixm:timeSlice><gml:beginPosition>2025-05-01T00:00:00.000Z</gml:beginPosition>
+<aixm:name>${id}</aixm:name>
+<aixm:type>${type}</aixm:type><aixm:lighted>NO</aixm:lighted>
+${inaktiv ? '<aixm:part xsi:nil="true"/>' : `<aixm:part><aixm:VerticalStructurePart gml:id="p${id}"><aixm:verticalExtent uom="M">17.4</aixm:verticalExtent><gml:pos>${pos || '7.8 46.7'}</gml:pos><aixm:elevation uom="M">620.6</aixm:elevation></aixm:VerticalStructurePart></aixm:part>`}
+${ende ? `<aixm:purpose>OTHER:SG_ESTENDDATE</aixm:purpose><aixm:translatedNote><aixm:LinguisticNote gml:id="n${id}"><aixm:note lang="en">${ende}T00:00:00Z</aixm:note></aixm:LinguisticNote></aixm:translatedNote>` : ''}
+</aixm:timeSlice></aixm:VerticalStructure>`;
+export const MOCK_AIXM = `<message><gco:DateTime>2026-12-22T00:17:56</gco:DateTime>
+${aixmObst('TEST-1', 'CABLE_CAR')}
+${aixmObst('TEST-2', 'TRANSMISSION_LINE', { ende: '2099-06-30' })}
+${aixmObst('TEST-3', 'ANTENNA', { ende: '2020-01-31' })}
+${aixmObst('TEST-WEG', 'CRANE', { inaktiv: true, ende: '2025-12-16' })}
+${aixmObst('TEST-BAUM', 'VEGETATION', { pos: '7.95 46.65' })}
+</message>`;
+
+// Erfundene Lufträume im Aufbau der SHV-Schnittstelle (api/v2/geojson)
+const viereck = (la, lo, d = 0.05) => ({ type: 'Polygon', coordinates: [[[lo - d, la - d], [lo + d, la - d], [lo + d, la + d], [lo - d, la + d], [lo - d, la - d]]] });
+const hoehe = (Type, Altitude) => ({ Metric: { Alt: { Type, Altitude } } });
+const raum = (ID, ASType, la, lo, lower, upper, x = {}) => ({ type: 'Feature', geometry: viereck(la, lo), properties: { ID, Name: 'TEST ' + ID, ASType, HX: false, DABS: false, InactiveByAgreement: false, Informational: false, Lower: lower, Upper: upper, ...x } });
+export const MOCK_SHV = { type: 'FeatureCollection', features: [
+  raum('ctr', 'CTR', 46.74, 8.11, hoehe('m AGL', 0), hoehe('m QNH', 2300), { ASClass: 'D', HX: true }),
+  raum('tma', 'TMA', 46.7, 7.6, hoehe('m QNH', 1700), { Metric: { Alt: { Type: 'm STD', Altitude: 3950 } }, Imperial: { Alt: { Type: 'FL', Altitude: 130 } } }, { ASClass: 'D' }),
+  raum('gefahr', 'Q', 46.7, 8.02, hoehe('m AGL', 0), hoehe('m QNH', 3000), { DABS: true }),
+  raum('alt', 'R', 46.6, 7.9, hoehe('m AGL', 0), hoehe('m QNH', 3000), { Validity: [{ ValidFrom: null, ValidTo: '2021-03-24' }] }),
+  raum('info', 'W', 46.5, 7.9, hoehe('m AGL', 0), hoehe('m QNH', 3000), { Informational: true })
+] };
+export const MOCK_SHV_WILD = { type: 'FeatureCollection', features: [raum('wild', 'Wildschutzvereinbarung', 46.76, 7.88, hoehe('m AGL', 0), hoehe('m AGL', 300))] };
 /** Minimales ZIP mit einer Datei (Deflate), ohne Zusatzpakete. */
 export function makeZip(name, content) {
   const data = Buffer.from(content), comp = zlib.deflateRawSync(data), nm = Buffer.from(name);
@@ -90,7 +108,7 @@ export function rzcName(ms) {
 }
 
 export function startMock(scenario = 'good', port = 0) {
-  const state = { scenario, hits: [] };
+  const state = { scenario, hits: [], shv: MOCK_SHV, shvAnzahl: null, obstKml: MOCK_OBST_KML, luftAus: false, aixmAus: false };
   const day0 = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
   const N = 120;
   const times = Array.from({ length: N }, (_, i) => new Date(day0 + i * 3600000).toISOString().slice(0, 16));
@@ -158,17 +176,18 @@ export function startMock(scenario = 'good', port = 0) {
         { isSpecialPeriod: false, range: { startDate: day(t + 4 * 864e5), endDate: day(t + 60 * 864e5) }, availability: { type: 'SCHEDULED_RAILWAY', schedules: open } }
       ] });
     }
-    if (u.pathname === '/downloads/switzerland-airspace-metric.txt') {
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=latin1' });
-      return res.end(Buffer.from(MOCK_AIR, 'latin1'));
+    if (state.luftAus && /^\/api\/v2\/|luftfahrthindernis/.test(u.pathname)) { res.writeHead(500); return res.end('aus'); }
+    if (u.pathname === '/api/v2/geojson/airspaces') return json(state.shv);
+    if (u.pathname === '/api/v2/geojson/wildlife') return json(MOCK_SHV_WILD);
+    if (u.pathname === '/api/v2/native/airspaces') return json({ ApiVersion: 'v2', LastUpdate: '2026-12-18T10:09:10', Airspaces: Array(state.shvAnzahl ?? state.shv.features.length).fill({}) });
+    if (u.pathname.endsWith('/luftfahrthindernis_4326.aixm.zip')) {
+      if (state.aixmAus) { res.writeHead(503); return res.end('aus'); }
+      res.writeHead(200, { 'Content-Type': 'application/zip' });
+      return res.end(makeZip('daten.xml', MOCK_AIXM));
     }
     if (u.pathname === '/ch.bazl.luftfahrthindernis/luftfahrthindernis/luftfahrthindernis_4326.kmz') {
       res.writeHead(200, { 'Content-Type': 'application/vnd.google-earth.kmz' });
-      return res.end(makeZip('doc.kml', MOCK_OBST_KML));
-    }
-    if (u.pathname === '/downloads/switzerland-wildlife-meters.txt') {
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
-      return res.end(MOCK_WILD);
+      return res.end(makeZip('doc.kml', state.obstKml));
     }
     if (u.pathname === '/v1/forecast' || u.pathname === '/v1/dwd-icon') {
       const lats = u.searchParams.get('latitude').split(',').map(Number);

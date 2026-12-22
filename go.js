@@ -5,6 +5,7 @@
 import { VARIO_COLORS, varioBin, isCircling, vzFromAlt, bearing, distM, landingsGlide, airspaceState, cablesAhead, trackSegments, fmtAlt, fmtVz, fmtDur } from '/go-lib.js';
 import { readGrid, elevAt } from '/pano.js';
 import { estimateWind } from '/igc.js';
+import { luftZustand, giltZwischen } from '/luftstatus.js';
 import { uploadPending } from '/go-upload.js';
 
 const TILES = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-grau/default/current/3857/{z}/{x}/{y}.jpeg';
@@ -22,7 +23,7 @@ const lerpDeg = (a, b, u) => a + ((((b - a) % 360) + 540) % 360 - 180) * u;
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const num = Number.isFinite;
 
-let CUR = null, GRID = null, AIR = null;
+let CUR = null, GRID = null, AIR = null, AIR_META = null;
 
 async function loadGrid(host) {
   if (GRID) return GRID;
@@ -34,7 +35,13 @@ async function loadGrid(host) {
 }
 async function loadAir() {
   if (AIR) return AIR;
-  try { const r = await fetch('/api/airspace'); if (r.status === 200) AIR = (await r.json()).items || null; } catch { /* ohne Lufträume */ }
+  try {
+    const r = await fetch('/api/airspace');
+    if (r.status === 200) {
+      const j = await r.json(), heute = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
+      if (j.items?.length) { AIR = j.items.filter(a => giltZwischen(a.v, heute)); AIR_META = { at: j.at, dataAt: j.dataAt }; }
+    }
+  } catch { /* warn() zeigt, dass die Lufträume fehlen */ }
   return AIR;
 }
 
@@ -156,7 +163,9 @@ class GoMap {
   /* ---- Quellen */
   async start() {
     this.grid = await loadGrid(this.h);
-    loadAir().then(a => { this.air = a; if (this.fx.length) this.drawAir(this.fx.at(-1)); });
+    const air = () => loadAir().then(a => { this.air = a; this.airDone = true; if (this.fx.length) this.drawAir(this.fx.at(-1)); });
+    air();
+    this.every(60000, () => { if (!this.air) air(); });
     this.drawStations();
     if (this.mode === 'demo') return this.startDemo();
     this.every(30000, () => this.live());
@@ -523,7 +532,7 @@ class GoMap {
       if (r.status === 200 && !this.closed) {
         const j = await r.json();
         this.obst = (j.items || []).filter(it => it.k !== 'pt' && Array.isArray(it.g));
-        this.obstBox = box;
+        this.obstBox = box; this.obstMeta = { at: j.at, dataAt: j.dataAt, daily: true };
         const L = window.L;
         this.gObst.clearLayers();
         for (const it of this.obst) {
@@ -531,7 +540,8 @@ class GoMap {
           L.polyline(it.g, { renderer: this.rObst, interactive: false, color: it.k === 'rope' ? '#7b1fa2' : '#d50000', weight: it.k === 'rope' ? 3.5 : 2.5, dashArray: it.k === 'rope' ? null : '9 5' }).addTo(this.gObst);
         }
       }
-    } catch { /* ohne Kabel: kein Fehler im Flug, nächster Versuch beim nächsten Fix ausserhalb */ }
+    } catch { /* kein Fehler im Flug, nächster Versuch beim nächsten Fix ausserhalb; warn() zeigt, dass Kabel fehlen */ }
+    this.obstDone = true;
     this.obstBusy = false;
   }
   warn(f) {
@@ -553,8 +563,15 @@ class GoMap {
       const near = a.near.find(x => x.kind === 'block' && x.distM <= 1000);
       if (near && !a.inside.some(x => x.kind === 'block')) out.push({ lvl: 'orange', key: 'n' + near.name, t: `Luftraum ${esc(near.name)} in ${mTxt(near.distM)}`, s: near.floor > 0 ? `ab ${near.floor} m ü. M.` : 'ab Boden' });
     }
+    // Fehlende oder alte Daten heissen nicht «frei»: ruhiger Hinweis, solange nichts Dringenderes da ist
+    const b = this.obstBox, obstDa = b && f.lat >= b[0] && f.lat <= b[2] && f.lon >= b[1] && f.lon <= b[3];
+    const zu = [this.airDone && ['Lufträume', luftZustand(this.air ? AIR_META : {}).state], this.obstDone && ['Kabel', luftZustand(obstDa ? this.obstMeta : {}).state]].filter(x => x && x[1] !== 'ok');
+    for (const st of ['fehlt', 'veraltet']) {
+      const n = zu.filter(x => x[1] === st).map(x => x[0]);
+      if (n.length) out.push({ lvl: 'info', key: 'd' + st, t: `${n.join(' und ')}: Daten ${st === 'fehlt' ? 'fehlen' : 'veraltet'}`, s: 'nicht als frei verstehen' });
+    }
     if (this.batt != null && this.batt < 0.15) out.push({ lvl: 'orange', key: 'batt', t: `Akku ${Math.round(this.batt * 100)} %`, s: 'Aufnahme läuft weiter, dunkler Bildschirm spart Strom' });
-    const rank = { red: 0, orange: 1, green: 2 };
+    const rank = { red: 0, orange: 1, green: 2, info: 3 };
     out.sort((x, y) => rank[x.lvl] - rank[y.lvl]);
     const show = out.slice(0, 2), key = show.map(x => x.key + x.t + x.s).join('|');
     const tnow = performance.now();

@@ -234,7 +234,7 @@ test('Open-Meteo-Gewichtung: Orte x Variablen/10 x Tage/14, anteilig wie bei Ope
   assert.equal(openMeteoWeight('https://data.geo.admin.ch/x.csv'), 0);
 });
 
-test('Lufträume: Server liefert SHV-Lufträume und Wildschutz, Klasse E ausserhalb des Gebiets fehlt', async () => {
+test('Lufträume: Server liefert SHV-Lufträume und Wildschutz, abgelaufene und rein informative fehlen', async () => {
   const s = await boot('good', 18790);
   try {
     let r;
@@ -243,7 +243,7 @@ test('Lufträume: Server liefert SHV-Lufträume und Wildschutz, Klasse E ausserh
     const j = await r.json();
     assert.deepEqual(j.items.map(a => a.k).sort(), ['block', 'block', 'warn', 'wild']);
     assert.ok(j.items.every(a => a.p.length >= 3 && a.b.length === 4 && a.lo && a.hi));
-    assert.match(s.log(), /Lufträume: 4/);
+    assert.match(s.log(), /Lufträume: 5/);
   } finally { await s.stop(); }
 });
 
@@ -258,7 +258,7 @@ test('Hindernisse: Server lädt BAZL-KMZ, liefert Ausschnitt und Umkreis', async
     const sb = j.items.find(x => x.k === 'rope');
     assert.equal(sb.h, 42); assert.equal(sb.top, 1891); assert.equal(sb.m, 'Kugeln'); assert.equal(sb.g[0].length, 3); assert.ok(sb.len > 1800 && sb.len < 2000);
     assert.equal(j.items.find(x => x.k === 'pt').h, 80);
-    assert.match(s.log(), /Hindernisse: 3/);
+    assert.match(s.log(), /Hindernisse: 4/);
     const n = await (await fetch(s.base + '/api/obstacles?near=46.7,7.8&r=1500')).json();
     assert.deepEqual(n.items.map(x => x.id), ['TEST-1', 'TEST-3']);
     assert.equal(n.items[0].d, 0);

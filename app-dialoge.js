@@ -488,7 +488,7 @@ function volteHtml(l, wind) {
     <div class="volte-t">
       <p style="margin:0"><b>Volte</b> ${h != null ? `${side === 'R' ? 'rechts' : 'links'}, Endanflug nach ${dirLabel(h)}` : ''}
       <span class="fine">${mine ? '(deine Angabe)' : h != null ? `(Vorschlag gegen den Wind, ${esc(wind.src)}${R ? `; Seite nach Platzregel bei ${tal ? 'Talwind' : 'Bergwind'}` : vf.ob ? '; Seite nach den Kabeln, Platzregeln vor Ort prüfen' : '; Seite und Hindernisse vor Ort klären'})` : 'Keine Windangabe für einen Vorschlag.'}</span></p>
-      ${h != null ? volteCabText(vf) : ''}
+      ${h != null ? volteCabText(vf) : ''}${vf.ob ? '' : '<p class="fine" style="margin:4px 0 0">Kabel rund um den Landeplatz sind noch nicht geladen: nicht als frei verstehen.</p>'}
       ${R ? `<p class="fine" style="margin:4px 0 0">Platzregel: ${R.tal === 'R' ? 'Rechtsvolte' : 'Linksvolte'} bei Talwind, ${R.berg === 'R' ? 'Rechtsvolte' : 'Linksvolte'} bei Bergwind${R.src ? ' (' + esc(R.src) + ')' : ''}. Vor Ort an der Tafel prüfen.</p>` : ''}
       ${(l.notes || []).map((n, i) => i ? `<p class="fine" style="margin:4px 0 0">${esc(n)}</p>` : `<p class="volte-warn">${esc(n)}</p>`).join('')}
       ${h != null ? `<p class="fine" style="margin:4px 0 0">Gestrichelt: Gegenanflug und Queranflug, grün: Endanflug zum Landepunkt. Der blaue Pfeil zeigt, wohin der Wind weht.${vf.ob?.items.length ? ' Rot: Kabel und Seilbahnen.' : ''}</p>` : ''}

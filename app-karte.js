@@ -280,27 +280,35 @@ function syncLayerPanel() {
   $$('#layerPanel input[name="ov"]').forEach(i => { if (i.value in ov) i.checked = !!ov[i.value]; });
 }
 /* ---- Lufträume (SHV/FSVL, /api/airspace) auf der Karte und im Routenplaner (lib/airspace.js) */
-const AIR = { list: null, at: null, req: null, layer: null, n: 0, raster: null, rasterKey: '' };
+const AIR = { list: null, at: null, dataAt: null, loaded: 0, req: null, layer: null, n: 0, raster: null, rasterKey: '' };
 const AIR_STYLE = { block: { color: '#c62828', fillOpacity: 0.1, weight: 2 }, warn: { color: '#ef6c00', fillOpacity: 0.06, weight: 2, dashArray: '6 4' }, wild: { color: '#2e7d32', fillOpacity: 0.08, weight: 1.5, dashArray: '3 4' } };
 const AIR_RULE = { block: 'für Gleitschirme gesperrt (ohne Bewilligung)', warn: 'Gefahrengebiet: Aktivzeiten im DABS prüfen', wild: 'Wildschutz: nicht tief überfliegen, Abstand halten' };
 const airOn = kind => !!store.get('ov', {})[kind === 'wild' ? 'wild' : 'air'];   // standardmässig aus, damit die Karte übersichtlich bleibt
 const AIR_MAX_LO = 3000;   // höher beginnende Lufträume (CTA, obere TMA) nur antippen, nicht zeichnen
 async function airData() {
-  if (AIR.list) return AIR.list;
+  if (AIR.list && Date.now() - AIR.loaded < 3 * 3600000) return AIR.list;
   AIR.req ??= fetch('/api/airspace').then(r => (r.status === 200 ? r.json() : null)).then(j => {
     AIR.req = null;
-    if (!j?.items) return null;
-    AIR.at = j.at;
-    AIR.list = j.items.map(a => ({ name: a.n, cls: a.c, type: a.t, kind: a.k, freq: a.f, lo: a.lo, hi: a.hi, bbox: a.b, poly: a.p }));
+    if (!j?.items) return AIR.list;   // der letzte Stand bleibt, sein Alter zeigt airState()
+    AIR.at = j.at; AIR.dataAt = j.dataAt; AIR.loaded = Date.now();
+    AIR.list = j.items.map(a => ({ name: a.n, cls: a.c, type: a.t, kind: a.k, freq: a.f, lo: a.lo, hi: a.hi, bbox: a.b, poly: a.p, hx: a.hx, dabs: a.dabs, info: a.info, v: a.v }));
     return AIR.list;
-  }).catch(() => (AIR.req = null));
+  }).catch(() => { AIR.req = null; return AIR.list; });
   return AIR.req;
 }
+/** Zustand der Lufträume: fehlende oder alte Daten heissen nie «frei». */
+const airState = () => window.AFCLuft?.luftZustand(AIR.list ? AIR : {}) || { state: 'fehlt', text: 'Daten fehlen' };
+const NICHT_ENTHALTEN = () => window.AFCLuft?.NICHT_ENTHALTEN || 'DABS und NOTAM vor dem Flug prüfen.';
+const dmy = d => d.split('-').reverse().join('.');
+const airGilt = v => (v?.length ? ' · gilt ' + v.map(([a, b]) => [a && 'ab ' + dmy(a), b && 'bis ' + dmy(b)].filter(Boolean).join(' ')).join(', ') : '');
 async function updateAir() {
   if (!M.map) return;
   const n = ++AIR.n;
   const list = airOn('air') || airOn('wild') ? await airData() : null;
   if (n !== AIR.n) return;
+  const on = airOn('air') || airOn('wild'), chip = $('#airChip'), st = airState();
+  if (chip) { chip.hidden = !on || st.state === 'ok'; chip.textContent = st.state === 'fehlt' ? 'Lufträume: Daten fehlen, nicht als frei verstehen' : 'Lufträume ' + st.text; }
+  if (on && !AIR.list) setTimeout(() => { if (n === AIR.n) updateAir(); }, 15000);   // Server lädt noch oder keine Verbindung: später nochmals
   const btn = $('[data-act="airtoggle"]'); if (btn) btn.setAttribute('aria-pressed', String(airOn('air') || airOn('wild')));
   if (AIR.layer) { M.map.removeLayer(AIR.layer); AIR.layer = null; }
   if (!list) return;
@@ -321,7 +329,7 @@ function airHere(lat, lon) {
   const g = T.grid, ground = g ? g.elev[Math.round((lat - g.la0) / g.dla) * g.nx + Math.round((lon - g.lo0) / g.dlo)] || 0 : 0;
   const here = window.AFCAir.airspaceAt(AIR.list, lat, lon, ground).filter(a => AIR_STYLE[a.kind] && airOn(a.kind));
   if (!here.length) return '';
-  return `<h3 class="why-h">Luftraum hier</h3><ul class="air-list">${here.map(a => `<li style="--c:${AIR_STYLE[a.kind].color}"><b>${esc(a.name)}</b>${a.type || a.cls ? ` <span class="fine">(${esc(a.type || a.cls)})</span>` : ''}<br><span class="fine">${esc(a.lo.text)} bis ${esc(a.hi.text)} · ${AIR_RULE[a.kind]}${/\bHX\b/.test(a.name) ? ' · nur zeitweise aktiv (HX), Zeiten im DABS' : ''}${a.freq ? ' · ' + esc(a.freq) : ''}</span></li>`).join('')}</ul>`;
+  return `<h3 class="why-h">Luftraum hier</h3><ul class="air-list">${here.map(a => `<li style="--c:${AIR_STYLE[a.kind].color}"><b>${esc(a.name)}</b>${a.type || a.cls ? ` <span class="fine">(${esc(a.type || a.cls)})</span>` : ''}<br><span class="fine">${esc(a.lo.text)} bis ${esc(a.hi.text)} · ${AIR_RULE[a.kind]}${a.hx || /\bHX\b/.test(a.name) ? ' · nur zeitweise aktiv (HX), ohne Bestätigung als aktiv behandeln' : ''}${a.dabs ? ' · Aktivzeiten im DABS' : ''}${airGilt(a.v)}${a.freq ? ' · ' + esc(a.freq) : ''}${a.info ? '<br>' + esc(a.info) : ''}</span></li>`).join('')}</ul>`;
 }
 /** Raster der gesperrten Lufträume für den Routenplaner (gleiches Raster wie das Routenfeld). */
 async function airRaster(F) {
@@ -336,7 +344,9 @@ async function airRaster(F) {
 const OB = { layer: null, n: 0, at: null, key: '', rend: null, sel: null };
 const OB_MINZOOM = 11, OB_PTZOOM = 12;
 const OB_KIND = { rope: 'Seilbahn oder Skilift', wire: 'Kabel oder Leitung', pt: 'Hindernis' };
-const OB_NOTE = 'Erfasst sind nur meldepflichtige Hindernisse (in der Regel ab 25 m über Grund, in Siedlungen ab 60 m). Tiefere Kabel, Heuseile und viele Materialseilbahnen fehlen: vor Ort schauen.';
+const OB_NOTE = 'Erfasst sind nur meldepflichtige Hindernisse (in der Regel ab 25 m über Grund, in Siedlungen ab 60 m). Tiefere Kabel, Heuseile und viele Materialseilbahnen fehlen, ebenso alles ausserhalb der Schweiz: vor Ort schauen.';
+const obstState = j => window.AFCLuft?.luftZustand({ at: j?.at, dataAt: j?.dataAt, daily: true }) || { state: 'fehlt', text: 'Daten fehlen' };
+const obstEnde = d => (!d ? '' : d < new Date().toISOString().slice(0, 10) ? `Gemeldetes Ende ${dmy(d)} ist vorbei, das Hindernis steht aber noch im Datensatz: als vorhanden behandeln.` : `Befristet, voraussichtlich bis ${dmy(d)} (Schätzung, kann länger stehen).`);
 const obstOn = () => !!store.get('ov', {}).obst;
 const obstTitle = it => it.t ? it.t.charAt(0).toUpperCase() + it.t.slice(1) : OB_KIND[it.k];
 async function updateObst() {
@@ -357,11 +367,11 @@ async function updateObst() {
   try {
     const r = await fetch('/api/obstacles?b=' + b.map(v => v.toFixed(2)).join(','));
     j = await r.json().catch(() => ({}));
-    if (r.status === 202) { say('Kabel und Hindernisse werden geladen …'); setTimeout(() => { if (n === OB.n) { OB.key = ''; updateObst(); } }, 8000); return; }
+    if (r.status === 202) { say(j.error ? 'Kabel und Hindernisse: Daten fehlen, nicht als frei verstehen' : 'Kabel und Hindernisse werden geladen …'); setTimeout(() => { if (n === OB.n) { OB.key = ''; updateObst(); } }, 8000); return; }
     if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
-  } catch (e) { if (n === OB.n) say('Kabel und Hindernisse nicht verfügbar: ' + errTxt(e)); return; }
+  } catch (e) { if (n === OB.n) say('Kabel und Hindernisse: Daten fehlen, nicht als frei verstehen (' + errTxt(e) + ')'); return; }
   if (n !== OB.n || !obstOn()) return;
-  OB.at = j.at; OB.key = key;
+  OB.at = j.at; OB.dataAt = j.dataAt; OB.key = key;
   if (!M.map.getPane('obst')) { const pn = M.map.createPane('obst'); pn.style.zIndex = 440; }
   OB.rend ||= L.canvas ? L.canvas({ pane: 'obst', tolerance: 10 }) : undefined;
   const g = L.layerGroup();
@@ -379,20 +389,22 @@ async function updateObst() {
   }
   if (OB.layer) M.map.removeLayer(OB.layer);
   OB.layer = g.addTo(M.map);
-  say(j.more ? 'Sehr viele Hindernisse hier: näher heranzoomen für alle' : '');
+  const st = obstState(j);
+  say(st.state !== 'ok' ? 'Kabel und Hindernisse ' + st.text : j.more ? 'Sehr viele Hindernisse hier: näher heranzoomen für alle' : '');
 }
 function obstSheetHtml(it) {
   const row = (k, v) => (v == null || v === '' ? '' : `<div><b>${esc(String(v))}</b><span>${k}</span></div>`);
-  return `<div class="sheet-top"><div><h3>${esc(obstTitle(it))}</h3><p class="fine" style="margin:0">Luftfahrthindernis · Quelle BAZL${OB.at ? ', Stand ' + new Date(OB.at).toLocaleDateString('de-CH') : ''}</p></div></div>
-    <div class="kv">${row('m über Grund (höchster Punkt)', it.h)}${row('m ü. M. (höchster Punkt)', it.top)}${row('m lang', it.len)}${row('Markierung', it.m)}${row('Befeuerung', it.l)}${row('Nummer BAZL', it.id)}</div>
+  return `<div class="sheet-top"><div><h3>${esc(obstTitle(it))}</h3><p class="fine" style="margin:0">Luftfahrthindernis · Quelle BAZL, ${esc(obstState(OB).text)}</p></div></div>
+    <div class="kv">${row('m über Grund (höchster Punkt)', it.h)}${row('m ü. M. (höchster Punkt)', it.top)}${row('m lang', it.len)}${row('Markierung', it.m)}${row('Befeuerung', it.l)}${row('Nummer BAZL', it.id)}${row('erfasst seit', it.ab && dmy(it.ab))}</div>
+    ${it.ende ? `<p>${obstEnde(it.ende)}</p>` : ''}
     <p class="fine">${OB_NOTE}</p>
     <div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
 }
 /** Kabel und Hindernisse um Start- und Landeplatz in der Startplatz-Ansicht. */
 const fmtM = d => (d >= 1000 ? (d / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(d / 10) * 10 + ' m');
 function obstNearList(items, what) {
-  if (!items.length) return `<p class="fine" style="margin:0 0 6px">${what}: keine erfassten Kabel oder Hindernisse.</p>`;
-  return `<p style="margin:0 0 4px"><b>${what}</b></p><ul class="obst-list">${items.map(it => `<li class="ob-${it.k}"><b>${esc(obstTitle(it))}</b> ${it.d < 30 ? 'direkt hier' : fmtM(it.d) + ' ' + DIR8_ADJ[Math.round(it.deg / 45) % 8]}${it.h != null ? ` <span class="fine">· ${it.h} m über Grund</span>` : ''}</li>`).join('')}</ul>`;
+  if (!items.length) return `<p class="fine" style="margin:0 0 6px">${what}: keine erfassten Kabel oder Hindernisse. Das heisst nicht frei.</p>`;
+  return `<p style="margin:0 0 4px"><b>${what}</b></p><ul class="obst-list">${items.map(it => `<li class="ob-${it.k}"><b>${esc(obstTitle(it))}</b> ${it.d < 30 ? 'direkt hier' : fmtM(it.d) + ' ' + DIR8_ADJ[Math.round(it.deg / 45) % 8]}${it.h != null ? ` <span class="fine">· ${it.h} m über Grund</span>` : ''}${it.ende ? ' <span class="fine">· befristet</span>' : ''}</li>`).join('')}</ul>`;
 }
 /* Thermiksäule aus ICON-CH1 (MeteoSchweiz, 1 km, 80 Schichten). Nur zum Anschauen, zählt (noch) nicht zum Score. */
 const ICH = new Map();
@@ -576,12 +588,13 @@ async function fillObstNear(s) {
     const a = await get(s.lat, s.lon, 1500), b = l ? await get(l.lat, l.lon, 1000) : null;
     const ka = a.items.filter(x => x.k !== 'pt').length + (b ? b.items.filter(x => x.k !== 'pt').length : 0);
     const near = [...a.items, ...(b ? b.items : [])].filter(x => x.k !== 'pt').reduce((m, x) => Math.min(m, x.d), Infinity);
-    st = { id: s.id, at: Date.now(), lvl: ka ? 'warn' : '', sum: ka ? `${ka === 1 ? 'ein Kabel' : ka + ' Kabel oder Seilbahnen'} in der Nähe, das nächste ${near < 30 ? 'direkt hier' : fmtM(near)}` : 'keine erfassten Kabel in der Nähe',
-      html: `${obstNearList(a.items.slice(0, 5), 'Um den Start (1,5 km)')}${b ? obstNearList(b.items.slice(0, 5), 'Um den Landeplatz ' + l.name + ' (1 km)') : ''}
+    const zu = obstState(a), alt = zu.state !== 'ok';
+    st = { id: s.id, at: Date.now(), lvl: ka || alt ? 'warn' : '', sum: (alt ? 'Daten veraltet · ' : '') + (ka ? `${ka === 1 ? 'ein Kabel' : ka + ' Kabel oder Seilbahnen'} in der Nähe, das nächste ${near < 30 ? 'direkt hier' : fmtM(near)}` : 'keine erfassten Kabel in der Nähe'),
+      html: `${alt ? `<p class="volte-warn" style="margin:0 0 6px">Hindernisdaten ${esc(zu.text)}. Neue Kabel können fehlen.</p>` : ''}${obstNearList(a.items.slice(0, 5), 'Um den Start (1,5 km)')}${b ? obstNearList(b.items.slice(0, 5), 'Um den Landeplatz ' + l.name + ' (1 km)') : ''}
       ${ka ? `<p class="volte-warn" style="margin:6px 0">${ka === 1 ? 'Ein Kabel' : ka + ' Kabel oder Seilbahnen'} in der Nähe: Lage vor dem Start auf der Karte anschauen.</p>` : ''}
-      <p class="fine" style="margin:4px 0">${OB_NOTE}</p>
+      <p class="fine" style="margin:4px 0">${alt ? '' : 'BAZL, ' + esc(zu.text) + '. '}${OB_NOTE}</p>
       <button class="btn sec" type="button" data-act="obstmap" data-id="${esc(s.id)}">Kabel auf der Karte zeigen</button>` };
-  } catch (e) { st = { id: s.id, at: 0, lvl: '', sum: 'Hindernisdaten nicht verfügbar', html: `<p class="fine" style="margin:0">Hindernisdaten nicht verfügbar (${esc(errTxt(e))}).</p>` }; }
+  } catch (e) { st = { id: s.id, at: 0, lvl: 'warn', sum: 'Daten fehlen, nicht als frei verstehen', html: `<p class="volte-warn" style="margin:0">Hindernisdaten fehlen (${esc(errTxt(e))}). Das heisst nicht, dass es hier keine Kabel hat: vor Ort schauen.</p>` }; }
   NEAR.obst = st;
   if ($('#obstNear') === el) nearShow('obst', st);
 }
@@ -1433,7 +1446,7 @@ async function computeRoute() {
     const air = await airRaster(F);
     if (req !== RT.req) return;
     const res = window.AFCRoute.planRoute(F, RT.a, RT.b, { mode: RT.mode, startAlt: RT.alt ?? g.elev[ga] ?? null, glide: perf.glide, airspeed: perf.airspeed, later, air });
-    res.perf = perf; res.laterHours = later.length; res.airOk = !!air;
+    res.perf = perf; res.laterHours = later.length; res.airOk = !!air; res.airSt = airState();
     if (req !== RT.req) return;
     RT.res = res; mapMsg(''); drawRoute(); mapSheet('route'); syncWindBar();
     if (res.ok) M.map.fitBounds(L.latLngBounds(res.path), { paddingTopLeft: [40, 40], paddingBottomRight: [40, Math.min(360, $('#mapSheet').offsetHeight + 40)] });
@@ -1464,7 +1477,7 @@ function routeSheetHtml() {
     <div class="kv"><div><b>${r.distKm} km</b><span>Strecke</span></div><div><b>${t}</b><span>Flugzeit (Schätzung)</span></div><div><b>${r.climbs ? r.climbs + '×' : 'Gleitflug'}</b><span>${r.climbs ? 'Thermik nötig' : 'ohne Thermik möglich'}</span></div><div><b>${r.arriveAgl} m</b><span>Ankunft über Grund</span></div></div>
     ${seg}
     ${r.issues.length ? `<h3 class="why-h">Kritische Stellen</h3><ol class="rt-issues">${r.issues.map(i => `<li style="--c:${ISSUE_COL[i.kind]}">${esc(i.text)}</li>`).join('')}</ol>` : '<p>Keine kritischen Stellen gefunden: Thermik, Arbeitshöhe, Wind und Landeplätze passen auf der ganzen Strecke.</p>'}
-    <p class="fine">${RT.mode === 'safe' ? 'Sicher: bleibt bei Thermik, genug Abstand zum Gelände und Landeplätzen im Gleitbereich (300 m Reserve).' : 'Schnell: kürzeste Flugzeit, nimmt schwächere Abschnitte in Kauf.'} Gerechnet mit ${esc(window.AFCPilot?.GLIDERS?.[r.perf.key] || 'EN-B')} (Gleitzahl ${r.perf.glide}, ${r.perf.airspeed} km/h)${store.get('pilot')?.glider ? '' : ', Schirm im Profil ändern'}. ${r.laterHours ? `Wetter ab Start bis ${W.hour + r.laterHours} Uhr berücksichtigt.` : 'Schätzung für eine Uhrzeit.'} ${r.airOk ? 'Lufträume (SHV) sind berücksichtigt: Aktivzeiten und NOTAM im DABS selbst prüfen.' : '<b>Lufträume konnten nicht geladen werden</b>, vor dem Flug selbst prüfen.'}</p>`;
+    <p class="fine">${RT.mode === 'safe' ? 'Sicher: bleibt bei Thermik, genug Abstand zum Gelände und Landeplätzen im Gleitbereich (300 m Reserve).' : 'Schnell: kürzeste Flugzeit, nimmt schwächere Abschnitte in Kauf.'} Gerechnet mit ${esc(window.AFCPilot?.GLIDERS?.[r.perf.key] || 'EN-B')} (Gleitzahl ${r.perf.glide}, ${r.perf.airspeed} km/h)${store.get('pilot')?.glider ? '' : ', Schirm im Profil ändern'}. ${r.laterHours ? `Wetter ab Start bis ${W.hour + r.laterHours} Uhr berücksichtigt.` : 'Schätzung für eine Uhrzeit.'} ${r.airOk ? `${r.airSt.state === 'ok' ? 'Lufträume (SHV) sind berücksichtigt' : '<b>Lufträume (SHV) sind ' + esc(r.airSt.text) + '</b>'}. ${NICHT_ENTHALTEN()}` : '<b>Lufträume fehlen in dieser Route</b>: nicht als frei verstehen, vor dem Flug selbst prüfen.'} Kabel und Hindernisse rechnet die Route nicht ein.</p>`;
 }
 
 const thermalBounds = g => [[g.la0 - g.dla / 2, g.lo0 - g.dlo / 2], [g.la0 + (g.ny - 0.5) * g.dla, g.lo0 + (g.nx - 0.5) * g.dlo]];
@@ -1682,7 +1695,7 @@ function mapSheet(kind, id) {
   } else if (kind === 'route') {
     h = routeSheetHtml() + `<div class="sheet-act"><button class="btn sec" type="button" data-act="route">Neue Route</button><button class="btn sec" type="button" data-act="routeoff">Schliessen</button></div>`;
   } else if (kind === 'air') {
-    h = `<div class="sheet-top"><div><h3>Luftraum</h3><p class="fine" style="margin:0">Quelle SHV/FSVL${AIR.at ? ', geladen ' + new Date(AIR.at).toLocaleDateString('de-CH') : ''}</p></div></div>${airHere(id.lat, id.lng)}<p class="fine">Aktivzeiten (z.B. Militär) und NOTAM vor dem Flug im DABS prüfen.</p><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
+    h = `<div class="sheet-top"><div><h3>Luftraum</h3><p class="fine" style="margin:0">Quelle SHV/FSVL, ${esc(airState().text)}</p></div></div>${airHere(id.lat, id.lng)}<p class="fine">${NICHT_ENTHALTEN()}</p><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   } else if (kind === 'thermal') {
     const t = thermalWhy(id.lat, id.lng);
     if (!t) { el.hidden = true; return; }

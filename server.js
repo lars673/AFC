@@ -39,8 +39,9 @@ import { watchCheck, WATCH_FROM, WATCH_TO, WATCH_MAX } from './lib/watch.js';
 import { chooseLearnMode, thermalLearn, stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS, siteLearn, siteLearnCheck } from './lib/learn.js';
 import { fetchRegionalHistory, eventDays } from './lib/backfill.js';
 import { cleanPost, siteDay, POST_KINDS } from './lib/community.js';
-import { parseOpenAir, clipToBox, bboxOf } from './lib/airspace.js';
-import { zipHas, parseObstacleKmz, indexObstacles, obstaclesInBox, obstaclesNear } from './lib/obstacles.js';
+import { parseShv } from './lib/shvluft.js';
+import { luftZustand, giltZwischen, pruefeEintraege, ablehnung, unterschied, regionen } from './lib/luftstatus.js';
+import { zipHas, zipName, grundNr, parseObstacleAixm, parseObstacleKmz, indexObstacles, obstaclesInBox, obstaclesNear } from './lib/obstacles.js';
 import { httpGet } from './lib/http.js';
 import { createBahnen, bahnPayload, jungfrauPerioden, jungfrauHeute } from './lib/bahnen.js';
 import { createWelt, serveWelt, bucketFromEnv, remoteFromUrl, syncWelt } from './lib/welt.js';
@@ -211,6 +212,7 @@ CREATE TABLE IF NOT EXISTS waitlist (id INTEGER PRIMARY KEY AUTOINCREMENT, email
 CREATE TABLE IF NOT EXISTS wl_codes (uid TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS widget_keys (hash TEXT PRIMARY KEY, uid TEXT NOT NULL UNIQUE, created TEXT NOT NULL, last_used TEXT);
 CREATE TABLE IF NOT EXISTS igc_files (uid TEXT NOT NULL DEFAULT '', flight_id TEXT NOT NULL, name TEXT, size INTEGER NOT NULL, gz BLOB NOT NULL, created TEXT NOT NULL, PRIMARY KEY(uid, flight_id));
+CREATE TABLE IF NOT EXISTS luft_log (id INTEGER PRIMARY KEY, at TEXT NOT NULL, src TEXT NOT NULL, kind TEXT NOT NULL, count INTEGER, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS usage_ev (uid TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, secs INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(uid, day, kind, key));
 CREATE INDEX IF NOT EXISTS idx_sessions_uid ON sessions(uid);
 CREATE INDEX IF NOT EXISTS idx_feedback_at ON feedback(at);`);
@@ -279,7 +281,7 @@ const ingest = {
   stations: { ok: false, at: null, error: null, note: null },
   windgrid: { ok: false, at: null, error: null },
   msdirect: { ok: false, at: null, error: null, ch1: null, ch2: null, secs: null },
-  airspace: { ok: false, at: null, error: null, count: 0 },
+  airspace: { ok: false, at: null, error: null, count: 0, dataAt: null },
   msfc: { ok: false, at: null, error: null, run: null, points: 0, active: false },
   obstacles: { ok: false, at: null, error: null, count: 0, dataAt: null },
   iconch: { ok: false, at: null, error: null, run: null, places: 0, secs: null },
@@ -857,67 +859,126 @@ async function myafcRoute(req, res) {
 }
 
 /* ------------------------------------------------------------------ Windkarte */
-/* ---- Lufträume (SHV/FSVL, OpenAir, Meter) einmal täglich; bei Fehlern die letzte gespeicherte Datei */
+/* ---- Luftfahrtdaten: Lufträume (SHV/FSVL) und Hindernisse (BAZL) für die ganze Schweiz.
+   Jeder Abruf wird geprüft (lib/luftstatus.js). Nur ein guter Stand ersetzt den alten, sonst bleibt der letzte gute Stand
+   mit seinem echten Alter. Der gute Stand liegt als luft-<Quelle>.json.gz im Datenordner, das Protokoll in luft_log. */
+const LUFT = { airspace: null, obstacles: null };   // letzter guter Stand: { at, dataAt, version, count, regions, items, … }
+const luftFile = src => path.join(dataDir, `luft-${src}.json.gz`);
+const LUFT_ANNEHMEN = new Set((process.env.AFC_LUFT_ANNEHMEN || '').split(',').map(x => x.trim()).filter(Boolean));   // nach Prüfung von Hand: kleineren Datensatz einmal annehmen
+const luftLog = (src, kind, count, data) => dbRun('INSERT INTO luft_log(at,src,kind,count,data) VALUES(?,?,?,?,?)', [nowIso(), src, kind, count, JSON.stringify(data)]);
+/** Fehler nur festhalten, wenn er neu ist: Bei einem langen Ausfall steht er einmal im Protokoll, nicht stündlich. */
+function luftFehler(src, kind, msg) {
+  const last = dbGet('SELECT kind, data FROM luft_log WHERE src=? ORDER BY id DESC LIMIT 1', [src]);
+  if (last?.kind !== kind || JSON.parse(last.data).grund !== msg) luftLog(src, kind, LUFT[src]?.count ?? null, { grund: msg });
+}
+async function luftLaden(src) {
+  if (LUFT[src]) return;
+  try { LUFT[src] = JSON.parse(zlib.gunzipSync(await fs.readFile(luftFile(src)))); } catch (e) { if (e.code !== 'ENOENT') console.warn(`Luftfahrtdaten ${src}: Zwischenspeicher nicht lesbar`, errMsg(e)); }
+}
+/** Neuen Stand prüfen und übernehmen. Wirft, wenn er den alten nicht ersetzen darf. */
+async function luftUebernehmen(src, neu, min) {
+  const alt = LUFT[src], q = pruefeEintraege(neu.items);
+  const nein = ablehnung(q, alt, { min });
+  if (nein && !(LUFT_ANNEHMEN.has(src) && q.items.length)) { luftFehler(src, 'abgelehnt', nein); throw Object.assign(new Error('neuer Datensatz abgelehnt: ' + nein), { protokolliert: true }); }
+  const stand = { ...neu, at: nowIso(), items: q.items, maengel: q.maengel, count: q.items.length, regions: regionen(q.items) };
+  // Vergleich über JSON: so sieht der geladene Stand gleich aus wie der frisch gelesene
+  const d = unterschied(alt?.items, stand.items), n = { neu: d.neu.length, geaendert: d.geaendert.length, entfernt: d.entfernt.length };
+  const tmp = luftFile(src) + '.tmp';
+  await fs.writeFile(tmp, zlib.gzipSync(JSON.stringify(stand))); await fs.rename(tmp, luftFile(src));
+  LUFT[src] = stand;
+  // Zwischenspeicher aus Version 13.1 und älter: ersetzt durch luft-<Quelle>.json.gz
+  for (const f of src === 'airspace' ? ['airspace-air.txt', 'airspace-wild.txt'] : ['luftfahrthindernis.kmz']) await fs.rm(path.join(dataDir, f), { force: true });
+  if (!alt || n.neu || n.geaendert || n.entfernt) luftLog(src, alt ? 'geaendert' : 'erster', stand.count, { ...n, version: stand.version, ...(alt ? { ids: { neu: d.neu.slice(0, 200), geaendert: d.geaendert.slice(0, 200), entfernt: d.entfernt.slice(0, 200) } } : {}), ...(nein ? { trotz: nein } : {}) });
+  return stand;
+}
+/** Zustand für App, /api/health und Statusseite. at = letzter erfolgreicher Abruf (nicht: letzter Versuch). */
+function luftIngest(src, err) {
+  const s = LUFT[src], last = dbGet("SELECT at, data FROM luft_log WHERE src=? AND kind='geaendert' ORDER BY id DESC LIMIT 1", [src]);
+  const c = last && JSON.parse(last.data);
+  ingest[src] = { ok: !!s, at: s?.at || null, checkedAt: nowIso(), error: err, count: s?.count || 0, dataAt: s?.dataAt || null, version: s?.version || null, change: c ? { at: last.at, neu: c.neu, geaendert: c.geaendert, entfernt: c.entfernt } : null };
+}
+const luftAlt = (src, h) => !LUFT[src] || Date.now() - Date.parse(LUFT[src].at) > h * 3600000;
+const shvGet = async file => (await httpGet(AIR_BASE() + file, { timeoutMs: 30000, accept: 'application/json' })).json();
+
 const AIR_BASE = () => (process.env.AFC_AIRSPACE_URL || 'https://airspace.shv-fsvl.ch').replace(/\/$/, '');
-const AIR_FILES = [['air', '/downloads/switzerland-airspace-metric.txt'], ['wild', '/downloads/switzerland-wildlife-meters.txt']];
-const AIR_BOX = [46.0, 6.6, 47.2, 8.9];   // Berner Oberland mit Rand
-const decodeText = buf => { const t = new TextDecoder('utf-8').decode(buf); return t.includes('\uFFFD') ? new TextDecoder('latin1').decode(buf) : t; };
 async function collectAirspace() {
-  const items = [], errors = [];
-  for (const [kind, file] of AIR_FILES) {
-    const local = path.join(dataDir, 'airspace-' + kind + '.txt');
-    let text = null;
+  await luftLaden('airspace');
+  let err = null;
+  if (luftAlt('airspace', 11)) {
     try {
-      text = decodeText(new Uint8Array(await (await httpGet(AIR_BASE() + file, { timeoutMs: 30000 })).arrayBuffer()));
-      if (!/^\s*AC\s/m.test(text)) throw new Error('keine OpenAir-Datei');
-      await fs.writeFile(local, text);
+      const [geo, wild, nat] = await Promise.all(['/api/v2/geojson/airspaces', '/api/v2/geojson/wildlife', '/api/v2/native/airspaces'].map(shvGet));
+      const a = parseShv(geo), w = parseShv(wild, true);
+      if (Array.isArray(nat?.Airspaces) && nat.Airspaces.length !== geo.features.length) throw new Error(`unvollständig: ${geo.features.length} von ${nat.Airspaces.length} Lufträumen`);
+      if (!a.items.length || !w.items.length) throw new Error('Lufträume oder Wildschutzzonen fehlen in der Antwort');
+      const t = Date.parse(String(nat?.LastUpdate || '') + 'Z');
+      const s = await luftUebernehmen('airspace', { dataAt: Number.isFinite(t) ? new Date(t).toISOString() : null, version: nat?.LastUpdate || null, items: [...a.items, ...w.items], ausgelassen: a.ausgelassen }, process.env.AFC_AIRSPACE_URL ? 1 : 200);
+      const by = s.items.reduce((m, x) => ((m[x.k] = (m[x.k] || 0) + 1), m), {});
+      console.log(`Lufträume: ${s.count} (${Object.entries(by).map(([k, v]) => k + ' ' + v).join(', ')}), Stand ${s.version || 'unbekannt'}`);
     } catch (e) {
-      errors.push(errMsg(e));
-      text = await fs.readFile(local, 'utf8').catch(() => null);
+      err = errMsg(e);
+      if (!e.protokolliert) luftFehler('airspace', 'fehler', err);
+      console.warn('Lufträume: ' + err + (LUFT.airspace ? `, es gilt der Stand vom ${LUFT.airspace.at}` : ', keine Daten'));
     }
-    if (!text) continue;
-    for (const a of clipToBox(parseOpenAir(text), AIR_BOX)) items.push({ ...a, kind: kind === 'wild' ? 'wild' : a.kind });
   }
-  if (items.length) {
-    const round = v => Math.round(v * 1e5) / 1e5;
-    state.airspace = packJson({ ok: true, at: nowIso(), source: 'SHV/FSVL airspace.shv-fsvl.ch', items: items.map(a => ({ n: a.name, c: a.cls, t: a.type || undefined, k: a.kind, f: a.freq, lo: a.lo, hi: a.hi, b: bboxOf(a.poly).map(round), p: a.poly.map(([la, lo]) => [round(la), round(lo)]) })) });
-    const by = items.reduce((m, a) => ((m[a.kind] = (m[a.kind] || 0) + 1), m), {});
-    console.log(`Lufträume: ${items.length} (${Object.entries(by).map(([k, v]) => k + ' ' + v).join(', ')})${errors.length ? ', aus Zwischenspeicher: ' + errors.join('; ') : ''}`);
-  }
-  ingest.airspace = { ok: items.length > 0, at: nowIso(), error: errors.length ? errors.join('; ') : null, count: items.length };
+  state.airPacked = null;
+  luftIngest('airspace', err);
+}
+/** Lufträume für die App: alles, was heute oder in den nächsten 10 Tagen gilt (v = Gültigkeit). Abgelaufene fehlen. */
+function airspacePayload() {
+  const s = LUFT.airspace, day = zurichDay();
+  if (state.airPacked?.day !== day) state.airPacked = { day, pk: packJson({ ok: true, at: s.at, dataAt: s.dataAt, version: s.version, source: 'SHV/FSVL airspace.shv-fsvl.ch', items: s.items.filter(a => giltZwischen(a.v, day, zurichDay(Date.now() + 10 * 86400000))) }) };
+  return state.airPacked.pk;
 }
 
-/* ---- Luftfahrthindernisse (BAZL, KMZ von data.geo.admin.ch). Das BAZL stellt sie täglich ab 04 Uhr neu bereit;
-   AFC holt sie einmal am Tag (höchstens alle 20 h neu) und nimmt bei Fehlern die zuletzt gespeicherte Datei. */
+/* Das BAZL stellt die Hindernisse täglich ab 04 Uhr neu bereit: KMZ mit Geometrie und Merkmalen, AIXM mit Enddatum
+   und Bäumen um Flugplätze, die in der KMZ fehlen. Fehlt nur die AIXM, gelten deren letzte Angaben weiter. */
 const OBST_URL = () => process.env.AFC_OBSTACLE_URL || 'https://data.geo.admin.ch/ch.bazl.luftfahrthindernis/luftfahrthindernis/luftfahrthindernis_4326.kmz';
 const OBST_BOX = [45.8, 5.9, 47.85, 10.55];   // ganze Schweiz
 async function collectObstacles() {
-  const local = path.join(dataDir, 'luftfahrthindernis.kmz');
-  let buf = null, err = null, fileAt = null;
-  const st = await fs.stat(local).catch(() => null), fresh = st && Date.now() - st.mtimeMs < 20 * 3600000;
-  if (fresh && state.obstacles) return;   // aktuelle Daten sind schon geladen
-  if (!fresh) {
+  await luftLaden('obstacles');
+  let err = null;
+  if (luftAlt('obstacles', 20)) {
     try {
-      buf = Buffer.from(await (await httpGet(OBST_URL(), { timeoutMs: 180000, accept: 'application/vnd.google-earth.kmz, application/zip, */*' })).arrayBuffer());
-      if (!zipHas(buf)) throw new Error('keine KML-Datei im Download');
-      await fs.writeFile(local + '.tmp', buf); await fs.rename(local + '.tmp', local);
-      fileAt = nowIso();
-    } catch (e) { err = errMsg(e); buf = null; }
-  }
-  if (!buf && st) { buf = await fs.readFile(local).catch(() => null); fileAt = new Date(st.mtimeMs).toISOString(); }
-  if (buf) {
-    try {
-      const items = await parseObstacleKmz(buf, OBST_BOX);
+      const get = async url => { const r = await httpGet(url, { timeoutMs: 180000, accept: 'application/vnd.google-earth.kmz, application/zip, */*' }); return { buf: Buffer.from(await r.arrayBuffer()), mod: Date.parse(r.headers.get('last-modified') || '') }; };
+      const kmz = await get(OBST_URL());
+      if (!zipHas(kmz.buf)) throw new Error('keine KML-Datei im Download');
+      const items = await parseObstacleKmz(kmz.buf, OBST_BOX), alt = LUFT.obstacles;
       if (!items.length) throw new Error('keine Hindernisse in der Datei erkannt');
-      state.obstacles = indexObstacles(items);
-      state.obstaclesAt = fileAt;
-      state.obstPayloads = new Map();
-      const by = items.reduce((m, a) => ((m[a.k] = (m[a.k] || 0) + 1), m), {});
-      console.log(`Hindernisse: ${items.length} (Seilbahnen ${by.rope || 0}, Kabel ${by.wire || 0}, Punkte ${by.pt || 0})${err ? ', aus Zwischenspeicher: ' + err : ''}`);
-    } catch (e) { err = (err ? err + '; ' : '') + errMsg(e); }
+      const known = new Set(items.map(it => grundNr(it.id)));
+      let ende, extra, aixm = null;
+      try {
+        const x = await parseObstacleAixm((await get(OBST_URL().replace(/\.kmz$/, '.aixm.zip'))).buf, known);
+        ({ ende, extra } = x); aixm = { dataAt: x.dataAt, total: x.total, inaktiv: x.inaktiv };
+      } catch (e) {
+        err = 'Enddaten nicht aktualisiert: ' + errMsg(e);
+        ende = new Map((alt?.items || []).filter(it => it.ende).map(it => [grundNr(it.id), it.ende]));
+        extra = (alt?.items || []).filter(it => it.x && !known.has(grundNr(it.id)));
+        aixm = alt?.aixm || null;
+      }
+      const alle = [...items, ...extra.map(it => ({ ...it, x: 1 }))].map(it => { const e = ende.get(grundNr(it.id)); return e ? { ...it, ende: e } : it; });
+      const s = await luftUebernehmen('obstacles', { dataAt: Number.isFinite(kmz.mod) ? new Date(kmz.mod).toISOString() : null, version: zipName(kmz.buf)?.replace(/\.kml$/i, '') || null, aixm, items: alle }, process.env.AFC_OBSTACLE_URL ? 1 : 8000);
+      const by = s.items.reduce((m, a) => ((m[a.k] = (m[a.k] || 0) + 1), m), {});
+      console.log(`Hindernisse: ${s.count} (Seilbahnen ${by.rope || 0}, Kabel ${by.wire || 0}, Punkte ${by.pt || 0}, befristet ${s.items.filter(x => x.ende).length}), Stand ${s.version || 'unbekannt'}${err ? ', ' + err : ''}`);
+    } catch (e) {
+      err = errMsg(e);
+      if (!e.protokolliert) luftFehler('obstacles', 'fehler', err);
+      console.warn('Hindernisse: ' + err + (LUFT.obstacles ? `, es gilt der Stand vom ${LUFT.obstacles.at}` : ', keine Daten'));
+    }
+  } else if (state.obstacles) return;   // aktuelle Daten sind schon geladen
+  if (LUFT.obstacles && state.obstStand !== LUFT.obstacles.at) {
+    state.obstacles = indexObstacles(LUFT.obstacles.items);
+    state.obstStand = LUFT.obstacles.at;
+    state.obstPayloads = new Map();
   }
-  if (!state.obstacles && err) console.log('Hindernisse nicht verfügbar: ' + err);
-  ingest.obstacles = { ok: !!state.obstacles, at: nowIso(), error: err, count: state.obstacles?.items.length || 0, dataAt: state.obstaclesAt || null };
+  luftIngest('obstacles', err);
+}
+/** Stand aller Luftfahrtdaten mit den letzten Änderungen (Profil › Datenquellen). */
+function luftStatus() {
+  const q = (src, name, daily) => { const i = ingest[src], s = LUFT[src]; return { id: src, name, ...luftZustand({ ...i, daily }), at: i.at, checkedAt: i.checkedAt || null, dataAt: i.dataAt, version: i.version || null, count: i.count, regions: s?.regions || null, maengel: s?.maengel || null, error: i.error }; };
+  return {
+    now: nowIso(), quellen: [q('obstacles', 'Kabel und Hindernisse (BAZL)', true), q('airspace', 'Lufträume und Wildschutz (SHV)', false)],
+    protokoll: dbAll("SELECT at, src, kind, count, data FROM luft_log ORDER BY id DESC LIMIT 12").map(r => { const { ids, ...d } = JSON.parse(r.data); return { at: r.at, src: r.src, kind: r.kind, count: r.count, ...d }; })
+  };
 }
 /* Bahn-Hinweis (12.23): Jungfraubahnen live (Zustand heute alle 20 min, Saison- und Revisionsplan alle 12 h).
    Fällt die Quelle aus, gelten die Fahrpläne aus lib/bahnen.json. Zählt nie zum Score. */
@@ -957,7 +1018,7 @@ function bahnResponse() {
   return state.bahnPayload;
 }
 
-const obstOut = it => ({ id: it.id, t: it.t, k: it.k, h: it.h, top: it.top, m: it.m, l: it.l, len: it.len, g: it.g, ...(it.d != null ? { d: it.d, deg: it.deg } : {}) });
+const obstOut = it => ({ id: it.id, t: it.t, k: it.k, h: it.h, top: it.top, m: it.m, l: it.l, len: it.len, ab: it.ab, ende: it.ende, g: it.g, ...(it.d != null ? { d: it.d, deg: it.deg } : {}) });
 
 async function collectWindGrid() {
   try {
@@ -2398,7 +2459,7 @@ const STATIC = new Map([
   ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/nutzung', ['nutzung.html', 'text/html; charset=utf-8']], ['/impressum', ['impressum.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
   ['/pilot.js', ['lib/pilot.js', 'text/javascript; charset=utf-8']],
   ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']],
-  ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']],
+  ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']], ['/luftstatus.js', ['lib/luftstatus.js', 'text/javascript; charset=utf-8']],
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],
   ['/igc.js', ['lib/igc.js', 'text/javascript; charset=utf-8']],
   // AFC Go: Flugkarte (lädt erst beim Öffnen), Flug-Logik, Gelände, Demo-Flug, Hochladen vom iPhone
@@ -2718,11 +2779,11 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method === 'GET' && p === '/api/obstacles') {
         if (!state.obstacles) return sendJson(req, res, 202, { warming: true, error: ingest.obstacles.error });
-        const at = state.obstaclesAt, near = u.searchParams.get('near');
+        const { at, dataAt } = LUFT.obstacles, near = u.searchParams.get('near');
         if (near) {
           const [la, lo] = near.split(',').map(Number), r = Math.min(5000, Math.max(100, Number(u.searchParams.get('r')) || 1500));
           if (!Number.isFinite(la) || !Number.isFinite(lo)) return sendJson(req, res, 400, { error: 'near=lat,lon fehlt' });
-          return sendJson(req, res, 200, { at, items: obstaclesNear(state.obstacles, la, lo, r).map(obstOut) });
+          return sendJson(req, res, 200, { at, dataAt, items: obstaclesNear(state.obstacles, la, lo, r).map(obstOut) });
         }
         const b = (u.searchParams.get('b') || '').split(',').map(Number);
         if (b.length !== 4 || b.some(v => !Number.isFinite(v)) || b[2] - b[0] > 1 || b[3] - b[1] > 1.5) return sendJson(req, res, 400, { error: 'b=süd,west,nord,ost fehlt oder Ausschnitt zu gross' });
@@ -2730,16 +2791,17 @@ const server = http.createServer(async (req, res) => {
         let pk = state.obstPayloads.get(key);
         if (!pk) {
           const r = obstaclesInBox(state.obstacles, b[0], b[1], b[2], b[3]);
-          pk = packJson({ at, more: r.more, items: r.items.map(obstOut) });
+          pk = packJson({ at, dataAt, more: r.more, items: r.items.map(obstOut) });
           if (state.obstPayloads.size > 300) state.obstPayloads.clear();
           state.obstPayloads.set(key, pk);
         }
         return sendPacked(req, res, pk);
       }
       if (req.method === 'GET' && p === '/api/airspace') {
-        if (!state.airspace) return sendJson(req, res, 202, { warming: true, error: ingest.airspace.error });
-        return sendPacked(req, res, state.airspace);
+        if (!LUFT.airspace) return sendJson(req, res, 202, { warming: true, error: ingest.airspace.error });
+        return sendPacked(req, res, airspacePayload());
       }
+      if (req.method === 'GET' && p === '/api/luft') return sendJson(req, res, 200, luftStatus());
       if (req.method === 'GET' && p === '/api/health') {
         const row = dbGet('SELECT MAX(time) t FROM observations');
         const obsAge = row?.t ? Math.round((Date.now() - Date.parse(row.t)) / 60000) : null;
@@ -3326,6 +3388,7 @@ function healthProblems(now = Date.now()) {
   const t = dbGet('SELECT MAX(time) t FROM observations')?.t;
   const obsAge = t ? (now - Date.parse(t)) / 3600000 : Infinity;
   if (obsAge > 3) out.push({ id: 'obs', title: 'AFC: Messwerte fehlen', body: `Die letzten Messwerte der Stationen sind ${Number.isFinite(obsAge) ? Math.round(obsAge) + ' Stunden alt' : 'nicht vorhanden'}. Föhn und Wind am Berg werden nicht live geprüft.` });
+  for (const q of luftStatus().quellen) if (q.state !== 'ok') out.push({ id: 'luft-' + q.id, title: 'AFC: Luftfahrtdaten ' + q.state, body: `${q.name}: ${q.text}${q.error ? ` (${String(q.error).slice(0, 120)})` : ''}. Die App zeigt den Hinweis auf Karte und Route.` });
   if (lbBackup.error) out.push({ id: 'backup', title: 'AFC: Flugbuch-Sicherung fehlgeschlagen', body: `Die Sicherung auf dem Mac hat nicht geklappt (${lbBackup.error}). Bitte im Flugbuch «Sicherungsdatei» antippen und die Datei selbst aufbewahren.` });
   let bc = null; try { bc = JSON.parse(kvGet('backup-check') || 'null'); } catch {}
   if (bc && !bc.ok) out.push({ id: 'backupcheck', title: 'AFC: Sicherung fehlerhaft', body: `Die Prüfung der letzten Sicherung (${bc.at?.slice(0, 16).replace('T', ' ')}) hat nicht gepasst${bc.error ? ': ' + String(bc.error).slice(0, 80) : ''}. Bitte Claude Bescheid geben.` });
@@ -3450,6 +3513,7 @@ async function maintenance() {
     dbRun('DELETE FROM model_fc WHERE target<?', [cut]);
     const cut120 = new Date(Date.now() - 120 * 86400000).toISOString();
     dbRun('DELETE FROM reg_fc WHERE target<?', [cut120]); dbRun('DELETE FROM reg_obs WHERE time<?', [cut120]);
+    dbRun('DELETE FROM luft_log WHERE at<?', [new Date(Date.now() - 400 * 86400000).toISOString()]);
     dbRun('DELETE FROM usage_ev WHERE day<?', [new Date(Date.now() - USAGE_KEEP_DAYS * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM ogn_day WHERE date<?', [new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM day_pred WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);
@@ -3495,8 +3559,8 @@ async function start() {
   if (ICH_ON) { setTimeout(() => tick('ich', () => collectIconCh()), 90000).unref(); timers.push(setInterval(() => tick('ich', () => collectIconCh()), 20 * 60000)); timers.push(setInterval(() => tick('sonde', collectSonde), 30 * 60000)); timers.push(setInterval(() => tick('kenda', () => collectKenda()), 15 * 60000)); setTimeout(() => tick('kenda', () => collectKenda()), 150000).unref(); setTimeout(() => tick('sonde', collectSonde), 120000).unref(); }
   if (MSD_ON) { setTimeout(() => tick('msd', () => collectMsDirect()), 240000).unref(); timers.push(setInterval(() => tick('msd', () => collectMsDirect()), 20 * 60000)); }
   timers.push(setInterval(maintenance, 24 * 3600000));
-  timers.push(setInterval(() => tick('air', collectAirspace), 24 * 3600000));
-  timers.push(setInterval(() => tick('obst', collectObstacles), 3 * 3600000));   // prüft alle 3 h, lädt höchstens alle 20 h neu
+  timers.push(setInterval(() => tick('air', collectAirspace), 3600000));   // prüft stündlich, lädt höchstens alle 11 h neu
+  timers.push(setInterval(() => tick('obst', collectObstacles), 3600000));   // prüft stündlich, lädt höchstens alle 20 h neu
   if (BAHNEN_LIVE) timers.push(setInterval(() => tick('bahnen', collectBahnen), 20 * 60000));
   setTimeout(maintenance, 60000).unref();
   if (BACKTEST_AUTO) timers.push(setInterval(() => maybeBacktest(), 3600000));

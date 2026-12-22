@@ -47,6 +47,7 @@ html.gox-open, html.gox-open body { overflow: hidden; }
 .gox-w { display: grid; gap: 1px; padding: 10px 14px; border-radius: 16px; color: #fff; background: var(--g-no); box-shadow: var(--g-shadow); animation: gox-drop var(--t2, .28s) var(--g-ease); }
 .gox-w[data-l="orange"] { background: #b9480b; }
 .gox-w[data-l="green"] { background: #2e7d32; }
+.gox-w[data-l="info"] { background: #4a5560; }
 .gox-w b { font-size: 17px; font-weight: 650; }
 .gox-w small { font-size: 13.5px; opacity: .93; }
 @keyframes gox-drop { from { opacity: 0; transform: translateY(-8px); } }

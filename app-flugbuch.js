@@ -267,7 +267,15 @@ function sourcesHtml() {
     ['Föhnindex (MeteoSchweiz)', s.foehn],
     ['Stationsliste', s.stations, s.stations?.note]
   ];
-  return `<div class="srcs">${items.map(([n, x, d]) => `<div><span class="dot ${x?.ok ? (x.error ? 'warn' : 'ok') : 'bad'}"></span><span>${esc(n)}<small>${x?.at ? 'Stand ' + timeOf(x.at) + ' Uhr' : 'noch nie geladen'}${d ? ' · ' + esc(d) : ''}${x?.error ? ' · ' + esc(x.error) : ''}</small></span></div>`).join('')}</div>`;
+  const luft = [['Kabel und Hindernisse (BAZL)', s.obstacles, true], ['Lufträume und Wildschutz (SHV)', s.airspace, false]];
+  const offen = [['DABS und NOTAM (Skyguide)', 'nicht angebunden: vor dem Flug auf skybriefing.com prüfen'], ['Zusätzliche Kabel von Rega und Helikopterverband (SHA)', 'nicht angebunden: kein Zugang zu diesen Daten']];
+  return `<div class="srcs">${items.map(([n, x, d]) => `<div><span class="dot ${x?.ok ? (x.error ? 'warn' : 'ok') : 'bad'}"></span><span>${esc(n)}<small>${x?.at ? 'Stand ' + timeOf(x.at) + ' Uhr' : 'noch nie geladen'}${d ? ' · ' + esc(d) : ''}${x?.error ? ' · ' + esc(x.error) : ''}</small></span></div>`).join('')}${luft.map(luftRow).join('')}${offen.map(([n, t]) => `<div><span class="dot"></span><span>${n}<small>${t}</small></span></div>`).join('')}</div>`;
+}
+/** Zeile für eine Quelle der Luftfahrtdaten: Datenstand des Anbieters, letzter Abruf, Anzahl, letzte Änderung. */
+function luftRow([name, x, daily]) {
+  const z = window.AFCLuft?.luftZustand({ ...x, daily }) || { state: 'fehlt', text: 'Daten fehlen' }, c = x?.change;
+  const de = t => new Date(t).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit' });
+  return `<div><span class="dot ${z.state === 'ok' ? (x.error ? 'warn' : 'ok') : 'bad'}"></span><span>${name}<small>${esc(z.text)}${x?.at ? ` · geladen ${de(x.at)} ${timeOf(x.at)} Uhr · ${x.count.toLocaleString('de-CH')} Einträge` : ''}${c ? ` · letzte Änderung ${de(c.at)}: ${c.neu} neu, ${c.geaendert} geändert, ${c.entfernt} entfernt` : ''}${x?.error ? ' · ' + esc(x.error) : ''}</small></span></div>`;
 }
 /* ---- Status: Open-Meteo-Verbrauch und Update-Hinweis (/api/status) */
 const ST = { data: null, busy: false };
