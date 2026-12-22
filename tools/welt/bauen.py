@@ -15,7 +15,7 @@ from PIL import Image
 from scipy.ndimage import map_coordinates
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lv95 import E0, N0, S0, ZMAX, size, bounds
+from lv95 import E0, N0, S0, ZMAX, size, bounds, ordner_pruefen
 import zonen
 import seen as seen_mod
 
@@ -43,9 +43,31 @@ QUELLE = {11: (0.2, 'alti05', 1.0), 10: (0.4, 'alti2', 2.0), 9: (0.8, 'alti2', 4
 class Quellen:
     """Liest 1-km-Kacheln (COG) in einer gewünschten Auflösung und hält sie für die laufende Stufe im Speicher."""
 
-    def __init__(self, daten):
+    def __init__(self, daten, ausland=True):
         self.url = {k: json.load(open(os.path.join(daten, k + '.json'))) for k in ('dop10', 'alti2', 'alti05')}
         self.mem = {}
+        # Hintergrund jenseits der Grenze (ausland.py), falls es ihn für dieses Blatt gibt
+        ab, ah = os.path.join(daten, 'aus_bild.npy'), os.path.join(daten, 'aus_hoehe.npy')
+        self.aus = (np.load(ab, mmap_mode='r'), np.load(ah, mmap_mode='r')) if ausland and os.path.exists(ab) and os.path.exists(ah) else None
+
+    def hintergrund(self, art, ke, kn, res):
+        """Ausschnitt eines km-Quadrats aus dem Hintergrund, in der gewünschten Auflösung."""
+        k0, m0, nk = int(E0 // 1000), int(N0 // 1000), int(S0 // 1000) + 1
+        i, j = m0 + nk - 1 - kn, ke - k0
+        if not self.aus or not (0 <= i < nk and 0 <= j < nk):
+            return None
+        a = self.aus[0] if art == 'dop10' else self.aus[1]
+        r = 10.0 if art == 'dop10' else 25.0
+        q, n = int(1000 / r), int(round(1000 / res))
+        # mit einem Pixel Rand lesen, damit benachbarte Quadrate ohne Kante aneinanderschliessen
+        ii = np.clip(np.arange(i * q - 2, (i + 1) * q + 2), 0, nk * q - 1); jj = np.clip(np.arange(j * q - 2, (j + 1) * q + 2), 0, nk * q - 1)
+        w = np.asarray(a[..., ii[0]:ii[-1] + 1, :][..., jj[0]:jj[-1] + 1]).astype(np.float32)
+        w = np.pad(w, [(0, 0)] * (w.ndim - 2) + [(int((ii == ii[0]).sum()) - 1, int((ii == ii[-1]).sum()) - 1), (int((jj == jj[0]).sum()) - 1, int((jj == jj[-1]).sum()) - 1)], mode='edge')
+        f = q / n; k = (np.arange(n) + 0.5) * f - 0.5 + 2
+        R, C = np.meshgrid(k, k, indexing='ij')
+        if art != 'dop10':
+            return map_coordinates(w, [R, C], order=1, mode='nearest').astype(np.float32)
+        return np.stack([map_coordinates(b, [R, C], order=1, mode='nearest') for b in w]).round().clip(0, 255).astype(np.uint8)
 
     def leeren(self):
         self.mem.clear()
@@ -71,6 +93,18 @@ class Quellen:
                     if versuch == 4:
                         print('FEHLER', art, ke, kn, e, file=sys.stderr)
                     time.sleep(2 + versuch * 3)
+        if self.aus:
+            if arr is None:
+                arr = self.hintergrund(art, ke, kn, res)
+            else:                                             # Grenzquadrat: Lücken im Schweizer Bild auffüllen
+                leer = np.isnan(arr) if art != 'dop10' else (arr.max(axis=0) <= 1) | (arr.min(axis=0) >= 254)
+                if art == 'dop10' and leer.any():             # nur zusammenhängende Flächen am Rand, nicht einzelne weisse oder schwarze Pixel
+                    from scipy.ndimage import binary_opening, binary_dilation
+                    leer = binary_dilation(binary_opening(leer, iterations=max(1, int(6 / res))), iterations=max(2, int(8 / res))) & (binary_dilation(leer, iterations=2))
+                if leer.any():
+                    h = self.hintergrund(art, ke, kn, res)
+                    if h is not None:
+                        arr = np.where(leer, h, arr)
         self.mem[key] = arr
         return arr
 
@@ -302,8 +336,8 @@ def main():
     a = ap.parse_args()
     lo, hi = map(int, a.stufen.split('-'))
     stufen = list(range(lo, hi + 1))
+    ordner_pruefen(a.daten, a.out)
     K = zonen.kacheln(a.repo)
-    os.makedirs(a.out, exist_ok=True)
     json.dump({'e0': E0, 'n0': N0, 's0': S0, 'zmax': ZMAX, 'nv': NV, 'img': IMG}, open(os.path.join(a.out, 'welt.json'), 'w'))
     if lo <= 5 and not a.nur:
         grob(a.daten, a.out, a.daten, K)

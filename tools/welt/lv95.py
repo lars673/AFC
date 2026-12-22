@@ -9,6 +9,16 @@ E0, N0 = map(float, BLAETTER[BLATT])
 S0 = 131_072.0   # Seitenlänge der Wurzelkachel in m
 ZMAX = 11
 
+def ordner_pruefen(*ordner):
+    """Jeder Arbeitsordner gehört zu genau einem Blatt: verhindert, dass Kacheln zweier Regionen gemischt werden."""
+    for d in ordner:
+        os.makedirs(d, exist_ok=True)
+        f = os.path.join(d, 'blatt.txt')
+        if not os.path.exists(f):
+            open(f, 'w').write(BLATT)
+        elif open(f).read().strip() != BLATT:
+            raise SystemExit(f'{d} gehört zum Blatt {open(f).read().strip()}, gesetzt ist AFC_WELT_BLATT={BLATT}')
+
 def wgs_to_lv95(lat, lon):
     p = (lat * 3600 - 169028.66) / 10000
     l = (lon * 3600 - 26782.5) / 10000

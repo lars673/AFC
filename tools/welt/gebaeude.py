@@ -68,6 +68,9 @@ def blatt(args):
         subprocess.check_call(['unzip', '-q', '-o', z, '-d', tmp])
         gdb = next(os.path.join(tmp, d) for d in os.listdir(tmp) if d.endswith('.gdb'))
         csvp = os.path.join(tmp, 'b.csv')
+        if 'Building_solid' not in subprocess.check_output(['ogrinfo', gdb], text=True, stderr=subprocess.DEVNULL):
+            print(f'{sheet}: keine Häuser als Körper', flush=True)       # Blätter im Hochgebirge
+            return sheet, {}
         subprocess.check_call(['ogr2ogr', '-f', 'CSV', csvp, gdb, 'Building_solid', '-select', 'OBJEKTART', '-lco', 'GEOMETRY=AS_WKT'],
                               stderr=subprocess.DEVNULL)
         import csv
