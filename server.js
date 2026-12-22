@@ -1696,6 +1696,16 @@ async function mediaRoute(req, res, p, u) {
       const iso = t => new Date(t).toISOString();
       return sendJson(req, res, 200, { ok: true, vis: iso(si.vis), clm: iso(si.clm), day: si.day, frames: (si.frames || []).map(f => ({ vis: iso(f.vis), clm: iso(f.clm) })), source: SAT_SOURCE });
     }
+    const wm = p.match(/^\/api\/sat\/wolken\/(\d{12})-(\d{12})\.png$/);
+    if (wm) {
+      // Ein kleines Wolkenbild für Panorama, Karte und 3D (statt drei grosser Bilder), siehe composeClouds in lib/sat.js
+      const ts = s => Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +s.slice(10, 12));
+      const tv = ts(wm[1]), tc = ts(wm[2]), ok = t => t > Date.now() - 3 * 86400000 && t < Date.now() + 3600000 && !(t % (5 * 60000));
+      if (!ok(tv) || !ok(tc)) return sendJson(req, res, 400, { error: 'Zeit ungültig' });
+      const r = regionOf(u);
+      if (!r) return sendJson(req, res, 400, { error: 'Region unbekannt' });
+      return img(200, { type: 'image/png', buf: await SAT(r).clouds(tv, tc) }, 86400);
+    }
     const sm = p.match(/^\/api\/sat\/(vis|clm|snow)\/(\d{12})\.png$/);
     if (sm) {
       const s = sm[2], t = Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +s.slice(10, 12));

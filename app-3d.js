@@ -468,6 +468,9 @@ async function skyMount(h) {
     if (SKY.ready) { slot.classList.add('on'); slot.querySelector('.sky-snap')?.remove(); }
     skyObserve(); skyWake(); skyApply(); return;
   }
+  // Während dem Auftakt beim Öffnen noch nicht aufbauen: das Einrichten der 3D-Szene blockiert kurz und liesse die Animation
+  // ruckeln. Bis dahin steht das zuletzt gespeicherte Bild (sky-snap) im Fenster.
+  if (!noMotion() && (!S.shown || document.querySelector('.view.live-first'))) { clearTimeout(SKY.waitT); SKY.waitT = setTimeout(() => skyMount(h), 500); return; }
   skyEnd();
   const tok = SKY.tok;
   SKY.id = s.id; SKY.act = Date.now(); SKY.gl = null; SKY.glT = null;

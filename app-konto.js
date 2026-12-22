@@ -57,6 +57,8 @@ function applyServerPrefs(j) {
 async function authInit() {
   const q = new URLSearchParams(location.search), code = q.get('invite') || q.get('reset'), klasse = q.get('klasse');
   const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 5000);
+  // Wer schon angemeldet war: das eigene Konto gleichzeitig anfragen statt nacheinander (spart eine Netzrunde)
+  const meP = ME.user && !code && !klasse ? rawFetch('/api/me', { cache: 'no-store' }).then(x => (x.ok ? x.json() : null)).catch(() => null) : null;
   try {
     const r = await rawFetch('/api/auth/state' + (code ? '?invite=' + encodeURIComponent(code) : klasse ? '?klasse=' + encodeURIComponent(klasse) : ''), { cache: 'no-store', signal: ctl.signal });
     const st = await r.json();
@@ -76,7 +78,7 @@ async function authInit() {
     }
     if (st.auth && !st.user) { for (const k of PERSONAL) store.del(k); ME.user = null; showGate('login'); return false; }
     if (!st.auth) { ME.user = null; ME.go = true; store.del('me'); renderMe(); return true; }   // ohne Konten (eigener Server): alles an
-    const j = await rawFetch('/api/me', { cache: 'no-store' }).then(x => x.json());
+    const j = (await meP) || await rawFetch('/api/me', { cache: 'no-store' }).then(x => x.json());
     setMe(j); applyServerPrefs(j);
     return true;
   } catch { renderMe(); return true; }   // kein Empfang: mit dem gespeicherten Stand weiter

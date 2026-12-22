@@ -62,6 +62,9 @@ async function introFlight() {
   if (['decide', 'map', 'learn', 'go', 'book', 'group', 'profile'].includes(t)) { S.tab = t === 'map' && RUHIG() ? 'decide' : t; if (t === 'map' && RUHIG()) sheetSnap(0, true); }   // «lage» gibt es nicht mehr: dann Entscheid
   applyTheme();
   renderMe();
+  // Wer schon angemeldet war, sieht den letzten Stand sofort, noch bevor das Netz antwortet (am Startplatz oft langsam).
+  // Ist die Anmeldung abgelaufen, legt sich danach die Anmeldung darüber.
+  if (ME.user && !/[?&](invite|reset|klasse)=/.test(location.search)) showCachedPlan();
   // Konten: zuerst klären, wer da ist (ohne Empfang mit dem gespeicherten Stand weiter)
   if (!(await authInit())) {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -88,6 +91,14 @@ async function introFlight() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
     navigator.serviceWorker.addEventListener('message', e => { if (e.data?.type === 'open') applyDeepLink(e.data.url); });
+    // Neue Version: der Service Worker startet die App aus dem Speicher, holt die neue Fassung im Hintergrund und übernimmt.
+    // Dann beim nächsten Zurückkommen in die App neu laden (nie mitten in der Bedienung, nicht beim allerersten Einrichten).
+    if (navigator.serviceWorker.controller) {
+      let fresh = false;
+      const later = () => fresh && document.hidden && S.tab !== 'go' && !document.querySelector('dialog[open]');   // AFC Go und offene Dialoge nie neu laden
+      navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = true; if (later()) location.reload(); });
+      document.addEventListener('visibilitychange', () => { if (later()) location.reload(); });
+    }
   }
   pushInit().then(() => { renderPush(); pushSync(); });
   loadWatch().then(() => { if (S.tab === 'decide') renderDecide(); });

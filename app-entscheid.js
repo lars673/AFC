@@ -49,7 +49,9 @@ function renderBanner() {
   let msg = '', bad = false;
   const at = S.plan && (S.plan.fetchedAt || (S.cachedAt && new Date(S.cachedAt).toISOString()));
   const when = at ? (new Date(at).toDateString() === new Date().toDateString() ? `${timeOf(at)} Uhr` : `${new Date(at).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit' })} ${timeOf(at)} Uhr`) : 'früher';
-  if (S.refreshing && S.plan) msg = `Zeige letzten Stand von ${when}, neue Daten werden geladen …`;
+  // Gespeicherter Stand beim Öffnen: still ersetzen, wenn er jung ist und der neue schnell kommt (die Zeit steht oben).
+  // Nur wenn er älter als 30 Minuten ist und das Laden länger als 1,5 s dauert, steht der Hinweis da.
+  if (S.refreshing && S.plan) { if (Date.now() - (S.cachedAt || 0) > 30 * 60000 && performance.now() - (S.cachedShownAt || 0) > 1500) msg = `Zeige letzten Stand von ${when}, neue Daten werden geladen …`; }
   else if (S.offline && S.plan) {
     msg = `${/^(Keine Verbindung|AFC ist gerade)/.test(S.err) ? S.err : `Keine Verbindung (${S.err})`}. Letzter Stand von ${when} – nicht für den Startentscheid verwenden.`; bad = true;
   } else if (S.offline) { msg = /^(Keine Verbindung|AFC ist gerade)/.test(S.err) ? S.err + '.' : `Daten nicht erreichbar: ${S.err}`; bad = true; }

@@ -38,3 +38,22 @@ test('Satellit: Film der letzten zwei Stunden, nur bei Tag, älteste zuerst', ()
   assert.ok(early.length < 13 && early.length >= 1, String(early.length));
   assert.equal(early.at(-1).vis, Date.UTC(2026, 10, 27, 9, 0));
 });
+
+test('Wolkenbild für die App: ein kleines PNG mit Helligkeit (rot) und Wolkenanteil (grün), gleiche Rechnung wie früher in der App', async () => {
+  const { composeClouds, encodePngRgb } = await import('../lib/sat.js');
+  const { decodePng } = await import('../lib/gewitter.js');
+  const w = 40, h = 20, mk = f => { const rgba = new Uint8Array(w * h * 4); for (let j = 0; j < w * h; j++) rgba.set([...f(j % w, Math.floor(j / w)), 255], j * 4); return { w, h, rgba }; };
+  const vis = mk(x => [100 + x, 0, 0]);
+  const snow = mk(x => (x < 20 ? [200, 120, 80] : [220, 230, 255]));    // links Schnee (rot-orange), rechts Wolke (weiss-blau)
+  const c = composeClouds(vis, snow, null);
+  assert.equal(c.rgb[(5 * w + 3) * 3 + 1], 0, 'Schnee ist keine Wolke');
+  assert.equal(c.rgb[(5 * w + 3) * 3], 0, 'ohne Wolke keine Helligkeit');
+  assert.equal(c.rgb[(5 * w + 30) * 3 + 1], 255, 'Wolke');
+  assert.equal(c.rgb[(5 * w + 30) * 3], 130, 'Helligkeit aus dem sichtbaren Bild');
+  const png = await encodePngRgb(c.w, c.h, c.rgb), back = await decodePng(png);
+  assert.equal(back.w, w); assert.equal(back.h, h);
+  for (let j = 0; j < w * h; j++) { assert.equal(back.rgba[j * 4], c.rgb[j * 3]); assert.equal(back.rgba[j * 4 + 1], c.rgb[j * 3 + 1]); }
+  const m = composeClouds(vis, null, mk(x => [x < 20 ? 40 : 220, 0, 0]));   // ohne Snow RGB: Wolkenmaske
+  assert.equal(m.rgb[(2 * w + 1) * 3 + 1], 0); assert.equal(m.rgb[(2 * w + 25) * 3 + 1], 255);
+  assert.throws(() => composeClouds(vis, null, null));
+});
