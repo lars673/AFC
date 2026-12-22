@@ -473,8 +473,10 @@ test('Benachrichtigungen: anmelden, Test, Ausrüstung fällig nur einmal, abgela
     // Trefferquote: Prognose einmal pro Tag festhalten, Kurzbewertung ohne Score bekommt den festgehaltenen Score, Urteil zählt.
     // Vormittags der Morgen-Stand für heute, sonst (heute hat dann keine kommenden Stunden mehr) der Vorabend-Stand für morgen.
     const morning = Number(zpOf(Date.now()).hour) < 13;   // ab 13 Uhr ist die Prognose beim Vorabend-Stand (19 Uhr) höchstens 6 Stunden alt
-    const snapAt = morning ? noon - 3 * 3600000 : noon + 8 * 3600000, judgeAt = morning ? noon + 7 * 3600000 : noon + 31 * 3600000;
-    assert.equal(zpOf(snapAt).hour, morning ? '08' : '19');
+    // Kurz nach Mitternacht wäre die Prognose um 8 Uhr schon über 6 Stunden alt: dann gilt der Vorabend von gestern für heute.
+    const nacht = Number(zpOf(Date.now()).hour) < 3;
+    const snapAt = nacht ? noon - 16 * 3600000 : morning ? noon - 3 * 3600000 : noon + 8 * 3600000, judgeAt = morning ? noon + 7 * 3600000 : noon + 31 * 3600000;
+    assert.equal(zpOf(snapAt).hour, morning && !nacht ? '08' : '19');
     const dz = zpOf(morning ? noon : noon + 86400000), predDate = `${dz.year}-${dz.month}-${dz.day}`;
     const dp = (await (await post('/api/push/run', { phase: 'daypred', now: new Date(snapAt).toISOString() })).json()).sent;
     assert.ok(dp > 0, 'Gebiete festgehalten');
@@ -484,7 +486,7 @@ test('Benachrichtigungen: anmelden, Test, Ausrüstung fällig nur einmal, abgela
     const tr = (await (await post('/api/push/run', { phase: 'treffer', now: new Date(judgeAt).toISOString() })).json()).sent;
     assert.ok(tr >= 1);
     const gj = await (await fetch(s.base + '/api/genau')).json();
-    const dk = gj.daily[morning ? 'morgen' : 'vorabend'];
+    const dk = gj.daily[morning && !nacht ? 'morgen' : 'vorabend'];
     assert.ok(dk.n >= 1 && dk.src.piloten >= 1);
     // Selbstüberwachung: im guten Szenario keine Störung, also keine Meldung
     const stat = await (await fetch(s.base + '/api/status')).json();
