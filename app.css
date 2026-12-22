@@ -2401,3 +2401,4 @@ html.is-staging body::after{content:'Testserver';position:fixed;top:env(safe-are
 .reg-row { display: flex; gap: 6px; } .reg-row .sheet-row { flex: 1; }
 .reg-heim { flex: none; min-width: 104px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--muted); font: inherit; font-size: 13px; }
 .reg-heim[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+@media (min-width: 900px) { .sheet:has(#regList) { right: auto; width: 400px; } #regList { max-height: 34vh; } }

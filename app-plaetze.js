@@ -170,7 +170,7 @@ function regGo(id) {
   if (!M.map) return;
   if (id === 'be') return M.map.setView([46.62, 7.85], 10);
   const r = regList().find(x => x.id === id);
-  if (!r) return M.map.fitBounds(CH_BOX, { paddingBottomRight: [0, wide() ? 0 : Math.round(M.map.getSize().y * 0.62)] });   // auf dem Handy liegt unten das Blatt
+  if (!r) return M.map.fitBounds(CH_BOX, { paddingTopLeft: [wide() ? 410 : 0, 0], paddingBottomRight: [0, wide() ? 0 : Math.round(M.map.getSize().y * 0.62)] });   // auf dem Handy liegt unten das Blatt
   const [a, b] = regBox(r), at = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   M.map.setView(at, Math.max(9, M.map.getBoundsZoom([a, b])));
 }

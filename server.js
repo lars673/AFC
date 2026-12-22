@@ -1011,6 +1011,7 @@ function airspacePayload() {
    Vereins. Die 43 Plätze aus lib/sites.json bleiben, wie sie sind, und bekommen nur die Angaben des SHV dazu. */
 const PLAETZE_ON = process.env.AFC_PLAETZE !== '0';
 const GELAENDE_FILE = () => path.join(dataDir, 'plaetze-gelaende.json');
+const PLATZ_WETTER_FILE = () => path.join(dataDir, 'platz-wetter.json');
 const PLATZ = { byId: new Map(), bySite: {}, belegt: new Set(), gelaende: {}, wetter: null, cache: {}, pk: null };
 function plaetzeEinrichten() {
   const items = LUFT.plaetze?.items || [], starts = items.filter(x => x.y === 'start');
@@ -1022,6 +1023,7 @@ async function collectPlaetze() {
   if (!PLAETZE_ON) return;
   await luftLaden('plaetze');
   if (!Object.keys(PLATZ.gelaende).length) for (const f of [path.join(ROOT, 'lib', 'plaetze-gelaende.json'), GELAENDE_FILE()]) try { Object.assign(PLATZ.gelaende, JSON.parse(await fs.readFile(f, 'utf8'))); } catch { /* noch keine eigenen Werte */ }
+  if (!PLATZ.wetter) try { const w = JSON.parse(await fs.readFile(PLATZ_WETTER_FILE(), 'utf8')); if (w.byId) PLATZ.wetter = w; } catch { /* kein Zwischenspeicher */ }
   let err = null;
   if (luftAlt('plaetze', 11)) {
     try {
@@ -1054,17 +1056,18 @@ async function gelaendeNachrechnen() {
 async function collectPlatzWetter(now = Date.now()) {
   const pts = [...PLATZ.byId.values()].filter(x => x.y === 'start' && !PLATZ.belegt.has(x.id)).map(x => ({ id: x.id, lat: x.lat, lon: x.lon, alt: x.alt ?? PLATZ.gelaende[x.id]?.demAlt ?? null }));
   if (!ICH_ON || !PLAETZE_ON || !pts.length) return;
-  let fehler = null;
+  let fehler = null, neu = false;
   const day0 = Math.floor(now / 86400000) * 86400000;
   for (const m of ['ch1', 'ch2']) {
     try {
       if (PLATZ.cache[m]?.ref === await latestRef(m, now) && PLATZ.cache[m].n === pts.length) continue;
       const max = MODELS[m].maxStep;
-      PLATZ.cache[m] = { ...await fetchSurface(m, pts, { now, log: t => console.log('Plätze:', t), hours: ref => Array.from({ length: max + 1 }, (_, h) => h).filter(h => ref + h * 3600000 >= now - 6 * 3600000) }), n: pts.length };
+      PLATZ.cache[m] = { ...await fetchSurface(m, pts, { now, log: t => console.log('Plätze:', t), hours: ref => Array.from({ length: max + 1 }, (_, h) => h).filter(h => ref + h * 3600000 >= now - 6 * 3600000) }), n: pts.length }; neu = true;
     } catch (e) { fehler = errMsg(e); }
   }
   const { ch1, ch2 } = PLATZ.cache;
   if (ch1 || ch2) PLATZ.wetter = { at: now, ch1: ch1?.ref ?? null, ch2: ch2?.ref ?? null, day0, byId: Object.fromEntries(pts.map(p => [p.id, mergeSeries(ch1?.byId[p.id], ch2?.byId[p.id], { day0 })])) };
+  if (neu) await fs.writeFile(PLATZ_WETTER_FILE() + '.tmp', JSON.stringify(PLATZ.wetter)).then(() => fs.rename(PLATZ_WETTER_FILE() + '.tmp', PLATZ_WETTER_FILE())).catch(() => {});   // nach einem Neustart sofort wieder da
   ingest.platzwetter = { ok: !!PLATZ.wetter, at: nowIso(), error: fehler, run: ch1 || ch2 ? new Date(Math.max(ch1?.ref || 0, ch2?.ref || 0)).toISOString() : null };
 }
 const plaetze = async () => { await collectPlaetze(); await collectPlatzWetter(); };
