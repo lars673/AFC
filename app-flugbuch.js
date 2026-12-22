@@ -257,9 +257,10 @@ async function myNew() {
 function sourcesHtml() {
   const s = S.plan?.sources;
   if (!s) return '<div class="empty">Keine Angaben.</div>';
+  const direkt = / direkt$/.test(s.forecast?.model || '');
   const items = [
-    ['Prognose (MeteoSchweiz ICON über Open-Meteo)', s.forecast, s.forecast?.model],
-    ['Höhenwind auf Druckflächen (DWD ICON)', s.pressure],
+    [`Prognose (MeteoSchweiz ICON${direkt ? '' : ' über Open-Meteo'})`, s.forecast, s.forecast?.model],
+    [`Höhenwind auf Druckflächen (${direkt ? 'MeteoSchweiz ICON' : 'DWD ICON'})`, s.pressure],
     ['Wind, Thermik und Wolken der Karte (ICON-CH1 und CH2)', s.windgrid],
     ['Zweites Modell (ECMWF) für den Modellvergleich', s.ecmwf],
     ['Wettervarianten (Ensemble) für «wie sicher»', s.ensemble, s.ensemble?.members ? `${s.ensemble.members} Varianten, ${String(s.ensemble.model || '').replace(/_/g, ' ')}` : ''],

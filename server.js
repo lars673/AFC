@@ -52,7 +52,7 @@ import { createSplats, serveSplat } from './lib/splats.js';
 import { fetchEnsemble, ensembleCheck, pairDiff, ENS_MIN } from './lib/ensemble.js';
 import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
 import { accuracyData, accuracyHtml } from './lib/genau.js';
-import { waehleRaw, mitEcmwf, vergleicheScores } from './lib/quelle.js';
+import { waehleRaw, mitEcmwf, vergleicheScores, laufVon, MS_FRISCH } from './lib/quelle.js';
 import { stationTruth, ognTruth, pilotTruth, judge, summarize as trefferSummary, FLY_FROM, FLY_TO } from './lib/treffer.js';
 import { askMyAfc, myafcError, findSite, toolOverview, toolSite, toolRegion, toolStations, toolProfile, toolSites, MYAFC_MODEL, MYAFC_DAILY } from './lib/myafc.js';
 import { testProgress, testBreakdown } from './lib/testphase.js';
@@ -697,6 +697,13 @@ function msdPoints() {
 // Womit der Score rechnet: 'om' (Open-Meteo) oder 'ms' (MeteoSchweiz direkt). Umstellen erst, wenn scoreVergleich() «bereit» sagt.
 const QUELLE = process.env.AFC_QUELLE === 'ms' ? 'ms' : 'om';
 const scoreRaw = (now = Date.now()) => waehleRaw({ om: state.raw, ms: state.rawMs, modus: QUELLE, now });
+/** Stand der Quellen für die App. Rechnet der Score mit MeteoSchweiz direkt, zählen deren Boden- und Höhenwerte statt Open-Meteo. */
+function quellenStand() {
+  const raw = scoreRaw(), m = ingest.msdirect;
+  if (raw?.model !== 'meteoswiss_direct') return ingest;
+  const x = { ok: true, at: m.at || new Date(raw.fetchedAt).toISOString(), error: m.ok || !m.at ? null : m.error, model: 'ICON-CH1 und ICON-CH2 direkt' };
+  return { ...ingest, forecast: { ...x, points: Object.keys(raw.sites).length }, pressure: { ...x, ok: Object.values(raw.areas).some(a => a.pl) } };
+}
 /** Scores beider Quellen gegen die Messung, letzte 60 Tage (Admin und /status.json). */
 function scoreVergleich() {
   if (state.quVgl && Date.now() - state.quVglAt < 10 * 60000) return state.quVgl;
@@ -1442,7 +1449,7 @@ function planResponse(levelId) {
   if (!model?.ok) return null;
   const payload = model.planPayload(levelId);
   payload.version = SERVER_VERSION;
-  payload.sources = ingest;
+  payload.sources = quellenStand();
   payload.stations = stationsPayload(true);
   payload.quality = qualitySummary();
   payload.siteCount = RANKED.length;
@@ -3249,7 +3256,7 @@ async function loadSnapshot() {
   try { const l = JSON.parse(await fs.readFile(SLF_LISTE(), 'utf8')); if (Object.keys(l).length >= 5) state.slfStations = l; } catch { /* feste Liste */ }
   try {
     const raw = JSON.parse(await fs.readFile(path.join(dataDir, 'raw-ms.json'), 'utf8'));
-    if (Date.now() - raw.fetchedAt < 6 * 3600000 && raw.ref?.sea) state.rawMs = raw;
+    if (Date.now() - laufVon(raw) < MS_FRISCH && raw.ref?.sea) state.rawMs = raw;
   } catch { /* kein Zwischenspeicher */ }
   try {
     const e = JSON.parse(await fs.readFile(ENS_FILE(), 'utf8'));
@@ -3421,7 +3428,7 @@ function snapshotDayPred(now = Date.now()) {
 }
 /** Derselbe Tag mit MeteoSchweiz direkt gerechnet: nur festhalten und später vergleichen, der Score der App bleibt gleich. */
 function schattenPred(date, kind, made, now) {
-  if (!state.rawMs || now - state.rawMs.fetchedAt > 6 * 3600000) return;
+  if (!state.rawMs || now - laufVon(state.rawMs) > MS_FRISCH) return;
   try {
     const plan = modelFor(mitEcmwf(state.rawMs, state.raw, now), now).planPayload(DEFAULT_LEVEL), di = plan.dates.indexOf(date);
     if (di < 0) return;

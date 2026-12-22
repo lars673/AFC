@@ -951,7 +951,8 @@ function syncWindBar() {
   }
   $('#windBar').classList.toggle('any', W.level !== 'off' || T.modes.size > 0 || FILM.playing);
   const parts = [W.level === 'off' ? null : (nw ? 'Wind jetzt ' : 'Wind ') + ({ '10m': 'Boden', 800: '2000 m', 700: '3000 m' })[W.level], T_MODES.filter(m => T.modes.has(m)).map(m => T_NAMES[m]).join(', ')].filter(Boolean);
-  if (parts.length && T.modes.size && (REG.id !== 'be' || windReg() === 'ch')) parts.push(regName());   // Wärmekarten gibt es je Region
+  if (parts.length && T.modes.size && windReg() === 'ch') parts[parts.length - 1] += ` nur ${regName()}`;       // Wind der ganzen Schweiz, Wärmekarten je Region
+  else if (parts.length && T.modes.size && REG.id !== 'be') parts.push(regName());
   $('#barSum').textContent = parts.length ? parts.join(' · ') : 'Wind und Aufwind: aus';
   const lb = $('.map-tools [data-act="layers"]'); if (lb) lb.classList.toggle('on', parts.length > 0);
 }

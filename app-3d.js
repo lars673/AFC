@@ -88,8 +88,9 @@ function v3dFail(msg) { const el = $('#v3dLoad'); if (el) { el.hidden = false; e
 /** Feines Gelände: eigene Kacheln aus swissALTI3D (© swisstopo), sonst offene Höhenkacheln (Terrain Tiles, Mapzen/AWS Open Data, rund 30 m). */
 const DEM_AWS = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 /** swissALTI3D von swisstopo (auf rund 13 m gemittelt, tools/swisstopo-dem.py); ausserhalb des Berner Oberlands die offenen 30-m-Daten. */
-const DEM_URL = '/dem/{z}/{x}/{y}.png', DEM_O = { maxZ: 13, fallback: DEM_AWS };
-const RELIEF_NOTE = dem => (V3.scene?.W ? 'Gelände swissALTI3D, Luftbild SWISSIMAGE (swisstopo).' : dem ? (dem.z >= 13 ? 'Relief aus swissALTI3D von swisstopo (rund 13 m).' : 'Relief aus swissALTI3D von swisstopo.') : 'Relief aus dem 250-m-Geländemodell: zeigt die Lage, nicht jede Kante.');
+const DEM_URL = '/dem/{z}/{x}/{y}.png', DEM_O = { maxZ: 13, fallback: DEM_AWS, eigen: [13, 4260, 2888, 4285, 2901] };
+const RELIEF_NOTE = dem => (V3.scene?.W ? 'Gelände swissALTI3D, Luftbild SWISSIMAGE (swisstopo).' 
+  : dem && !dem.eigen ? 'Relief aus offenen Höhendaten (Terrain Tiles, rund 30 m).' : dem ? (dem.z >= 13 ? 'Relief aus swissALTI3D von swisstopo (rund 13 m).' : 'Relief aus swissALTI3D von swisstopo.') : 'Relief aus dem 250-m-Geländemodell: zeigt die Lage, nicht jede Kante.');
 /** Feines Höhenmodell für den Ausschnitt; null bei grossem Ausschnitt, ohne Netz oder wenn es zu lange dauert (dann grobes Relief). */
 async function v3dDem(g, area, timeout = 7000) {
   const el = $('#v3dLoad span'); if (el && !$('#v3dLoad').hidden) el.textContent = 'Feines Gelände wird geladen …';

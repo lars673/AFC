@@ -127,14 +127,16 @@ test('Feine Felder: Ausschnitt, Lücken und Speichern', () => {
 });
 
 test('Quelle für den Score: Open-Meteo bleibt Standard, MeteoSchweiz nur auf Wunsch und nur frisch', () => {
-  const now = 100 * H, om = { fetchedAt: now - H, areas: { a: { ecmwf: { t: [0, H], wind_gusts_10m: [1, 2] } } } }, ms = { fetchedAt: now, areas: { a: { sea: { t: [H, 2 * H] }, ecmwf: null } } };
+  const now = 100 * H, om = { fetchedAt: now - H, areas: { a: { ecmwf: { t: [0, H], wind_gusts_10m: [1, 2] } } } }, ms = { fetchedAt: now, ms: { ch1: now - 5 * H, ch2: now - 8 * H }, areas: { a: { sea: { t: [H, 2 * H] }, ecmwf: null } } };
   assert.equal(waehleRaw({ om, ms, now }), om);
   assert.equal(waehleRaw({ om: null, ms, now }), null);
   const w = waehleRaw({ om, ms, modus: 'ms', now });
   assert.deepEqual(w.areas.a.ecmwf.wind_gusts_10m, [2, null]);
   assert.equal(ms.areas.a.ecmwf, null);
   assert.equal(waehleRaw({ om: null, ms, modus: 'ms', now }), ms);
-  assert.equal(waehleRaw({ om, ms: { ...ms, fetchedAt: now - MS_FRISCH - 1 }, modus: 'ms', now }), om);
+  const altMs = { ...ms, ms: { ch1: now - MS_FRISCH - 1, ch2: null } };   // eben abgerufen, aber alter Lauf
+  assert.equal(waehleRaw({ om, ms: altMs, modus: 'ms', now }), om);
+  assert.equal(waehleRaw({ om: null, ms: altMs, modus: 'ms', now }).fetchedAt, now - MS_FRISCH - 1);
   assert.equal(gleicheStunden(null, [1]), null);
 });
 test('Vergleich der Quellen: ein einziger zusätzlicher gefährlicher Fall verhindert das Umstellen', () => {
