@@ -174,3 +174,26 @@ test('warm: Gesamtverzeichnis und basis in einem Abruf, danach jede Kachel mit h
   assert.equal(String(await W.get(7, 9, 9, 'webp')), 'KACHEL7');
   assert.equal(calls.filter(x => x.startsWith('c2_2')).length, 1, 'Verzeichnis war schon da: nur noch der Datenblock');
 });
+
+test('Blätter: Client und Server kennen dieselben, jede Region bekommt ihr eigenes Kachelgebiet', async () => {
+  const AW = loadClient(), { BLAETTER } = await import('../lib/welt.js');
+  assert.equal(JSON.stringify(AW.BLAETTER), JSON.stringify(BLAETTER));
+  assert.equal(AW.blattVon(46.69, 7.86), 'be');
+  assert.equal(AW.blattVon(47.4, 9.6), null, 'ohne fertiges Blatt bleibt es bei der einfacheren Ansicht');
+  AW.BLAETTER.ost = [2648304, 1185112];
+  assert.equal(AW.blattVon(47.4, 9.4), 'ost');
+  assert.equal(AW.blattVon(46.69, 7.86), 'be');
+  const w = AW.shared('/welt', 47.4, 9.4), [e, n] = AW.toLV(47.4, 9.4);
+  assert.equal(w.base, '/welt/v1-ost');
+  assert.ok(w.covers(47.4, 9.4) && !w.covers(46.69, 7.0));
+  assert.ok(e > w.root.e0 && n > w.root.n0 && w.root.e0 === 2648304);
+  assert.equal(AW.shared('/welt', 46.69, 7.86).base, '/welt/v1');
+  assert.equal(AW.shared('/welt', 47.4, 9.4), w, 'nur einmal laden');
+});
+test('Blätter: der Server liefert je Blatt aus seinem Ordner', async () => {
+  const antwort = async (W, p) => { const r = {}; await serveWelt(W, { method: 'GET' }, { writeHead: c => { r.code = c; }, end: b => { r.body = b?.toString(); } }, p); return r; };
+  const W = new Map([['be', { get: async () => Buffer.from('BE') }], ['vs', { get: async () => Buffer.from('VS') }]]);
+  assert.equal((await antwort(W, '/welt/v1/3/1/2.webp')).body, 'BE');
+  assert.equal((await antwort(W, '/welt/v1-vs/3/1/2.webp')).body, 'VS');
+  assert.equal((await antwort(W, '/welt/v1-gr/3/1/2.webp')).code, 404);
+});

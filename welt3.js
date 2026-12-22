@@ -29,7 +29,7 @@ export class Welt3 {
     this.host = host; this.o = o; this.AW = AW;
     this.lat = o.lat; this.lon = o.lon;
     this.mLon = M_LAT * Math.cos(o.lat * D2R);
-    this.w = AW.shared(o.base || '/welt');
+    this.w = AW.shared(o.base || '/welt', o.lat, o.lon);
     this.ex = o.ex || 1;   // Überhöhung wie in der bisherigen Ansicht (dort 1.15)
     this.sc = { key: 'w3:' + o.lat + ',' + o.lon + ',' + this.ex, lat: o.lat, lon: o.lon, mLon: this.mLon, ex: this.ex, grid: null };
     this.tau = o.tau || 1.25;

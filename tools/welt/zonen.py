@@ -1,11 +1,25 @@
 """Welche Kacheln es pro Stufe gibt: je näher an einem Start- oder Landeplatz, desto feiner."""
 import json, math, os, sys
-from lv95 import wgs_to_lv95, size, E0, N0, S0, ZMAX
+from lv95 import wgs_to_lv95, size, E0, N0, S0, ZMAX, BLATT, BLAETTER
 
 # Abstand zum nächsten Platz (m), bis zu dem eine Stufe aufbereitet wird. z <= 5: ganzes Gebiet.
 REICH = {6: 60000, 7: 30000, 8: 16000, 9: 9000, 10: 3500, 11: 900}
 
+def innen(b, p):
+    e, n = p[0] - BLAETTER[b][0], p[1] - BLAETTER[b][1]
+    return min(e, n, S0 - e, S0 - n)
+
 def plaetze(repo):
+    if BLATT != 'be':
+        # Start- und Landeplätze des SHV (nicht im Repo, die Zustimmung fehlt noch): Datei aus der SHV-Schnittstelle über AFC_WELT_PLAETZE
+        P = []
+        for f in json.load(open(os.environ['AFC_WELT_PLAETZE']))['features']:
+            if f['geometry']['type'] != 'Point':
+                continue
+            p = wgs_to_lv95(f['geometry']['coordinates'][1], f['geometry']['coordinates'][0])
+            if max(BLAETTER, key=lambda b: innen(b, p)) == BLATT:
+                P.append((p, f['properties'].get('Type')))
+        return P
     s = json.load(open(os.path.join(repo, 'lib/sites.json')))['sites']
     return [(wgs_to_lv95(p['lat'], p['lon']), p['type']) for p in s]
 

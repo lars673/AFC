@@ -96,7 +96,7 @@ async function v3dDem(g, area, timeout = 7000) {
   const el = $('#v3dLoad span'); if (el && !$('#v3dLoad').hidden) el.textContent = 'Feines Gelände wird geladen …';
   const eng = v3dEngine();
   // Gebiet mit echter Welt (swisstopo-Kacheln): das alte Höhenmodell braucht es nicht, die Welt-Kacheln schon jetzt vorladen
-  const AW = window.AFCWelt, w = AW?.shared('/welt');
+  const AW = window.AFCWelt, w = area ? AW?.shared('/welt', area.lat, area.lon) : null;
   if (w && area && w.covers(area.lat, area.lon)) { w.prefetch(area.lat, area.lon, Math.min(area.radius || 4000, 4000), 6, 5000).catch(() => {}); await eng; return null; }
   try { return await AFC3D.loadDem(DEM_URL, area, { ...DEM_O, grid: g, timeout }); } catch { return null; } finally { await eng; }
 }
@@ -116,7 +116,7 @@ function v3dEngine() {
 const w3Gl = () => !navigator.gpu || !!matchMedia?.('(pointer: coarse)').matches || /iPhone|iPad|Android/.test(navigator.userAgent);
 function v3dUseNew(area) {
   const S3 = W3.mod?.Scene3, AW = window.AFCWelt;
-  return !!(S3 && AW && AW.shared('/welt').covers(area.lat, area.lon));
+  return !!(S3 && AW && AW.shared('/welt', area.lat, area.lon).covers(area.lat, area.lon));
 }
 /** Wolken und Nebelmeer einer Stunde für die Szene: Bedeckung aus dem Raster, Basis am Ort (wenn bekannt) oder aus der Region. */
 function cloudsFor(d, lat, lon, base) {
@@ -1837,8 +1837,8 @@ async function open3dFlight(id, keep = null) {
  * unscharf nachlädt: zuerst grob für die Übersicht, dann fein, beginnend beim Start. Läuft im Hintergrund.
  */
 async function v3dWarmTrack(F, tok) {
-  const w = window.AFCWelt?.shared('/welt'), pts = F.pts;
-  if (!w || !pts || !w.covers(pts[0][0], pts[0][1])) return;
+  const pts = F.pts, w = pts && window.AFCWelt?.shared('/welt', pts[0][0], pts[0][1]);
+  if (!w || !w.covers(pts[0][0], pts[0][1])) return;
   const step = Math.max(1, Math.floor(pts.length / 40)), sample = pts.filter((_, i) => i % step === 0).concat([pts[pts.length - 1]]);
   for (const [z, r] of [[7, 2500], [9, 900]]) {
     for (const p of sample) {
@@ -1850,7 +1850,7 @@ async function v3dWarmTrack(F, tok) {
 }
 /** In der Pilotensicht das Gelände kurz vor dem Schirm fein nachladen (15 s Flugzeit voraus). */
 function v3dWarmAhead(F, at) {
-  const w = window.AFCWelt?.shared('/welt'), t = performance.now();
+  const w = window.AFCWelt?.shared('/welt', F.pts[0][0], F.pts[0][1]), t = performance.now();
   if (!w || (F.warmT && t - F.warmT < 700)) return;
   F.warmT = t;
   const q = at(F.pts, F.t0, F.dtp, F.n, F.now + 15000);
