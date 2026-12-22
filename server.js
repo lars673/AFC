@@ -20,6 +20,9 @@ import { loadStationList, fetchObservations, fetchFoehnIndex, PRESSURE_STATIONS,
 import { regionalFromObs } from './lib/regional.js';
 import { PlanModel, areasOf, isRanked, REF_POINT, FOEHN_POINTS, MOUNTAIN_ALT, LEARN_DAYS, LEARN_MIN_N, LEARN_WEIGHT } from './lib/plan.js';
 import { fetchWindGrid, windSlice, thermalSlice, WIND_LEVELS } from './lib/windgrid.js';
+import { fetchMsWindGrid, uebernehmen, neuerLauf } from './lib/mswind.js';
+import { fetchFein, feinWind, feinWolken, feinSchnee, packen as feinPacken, auspacken as feinAuspacken } from './lib/feinfeld.js';
+import { REGIONEN, START_REGION, regionById, regionVon, regionenListe, gitterVon, zuschneiden } from './lib/regionen.js';
 import { cloudField, cloudPoints } from './lib/clouds.js';
 import { openMeteoUsage, initOpenMeteoUsage, addOpenMeteoUsage, openMeteoBlocked } from './lib/http.js';
 import { makePlan, everyMs, stretchFactor, needUntilReset, isDue, dayEnd } from './lib/budget.js';
@@ -285,6 +288,7 @@ const ingest = {
   msfc: { ok: false, at: null, error: null, run: null, points: 0, active: false },
   obstacles: { ok: false, at: null, error: null, count: 0, dataAt: null },
   iconch: { ok: false, at: null, error: null, run: null, places: 0, secs: null },
+  fein: { ok: false, at: null, error: null, run: null },
   kenda: { ok: false, at: null, error: null, time: null },
   sonde: { ok: false, at: null, error: null, time: null },
   bahnen: { ok: false, at: null, error: null, live: 0 }
@@ -502,7 +506,7 @@ const ichStations = () => { const r = ichRaster(); return !r ? [] : Object.value
 const ichPlaces = () => [...ICH_SITES, ...ichStations().map(m => ({ key: 'st:' + m.code, lat: m.lat, lon: m.lon, alt: m.alt, st: true }))];
 const ICH_PLACES = ICH_SITES;
 const ichPlacesSig = () => crypto.createHash('sha1').update(JSON.stringify(ichPlaces()) + '|raster4').digest('hex').slice(0, 12);
-const ichRaster = () => { try { const g = readGrid(readFileSync(path.join(ROOT, 'lib/terrain-grid.bin'))); return { la0: g.la0, lo0: g.lo0, dla: g.dla, dlo: g.dlo, nx: g.nx, ny: g.ny }; } catch { return null; } };
+const ichRaster = () => gitterVon(regionById(START_REGION));   // die anderen Regionen: lib/feinfeld.js
 async function ichLoadGrid() {
   if (state.ichGrid && state.ichGrid.sig === ichPlacesSig()) return state.ichGrid;
   try {
@@ -657,7 +661,7 @@ function iconchStatus() {
     const wr = dbAll('SELECT i.wind iw, i.gust ig, i.dir idr, p.wind pw, p.gust pg, p.dir pd, o.wind ow, o.gust og, o.dir od FROM ich_pred i JOIN fc_pred p ON p.code=i.code AND p.target=i.target JOIN observations o ON o.code=i.code AND o.time=i.target WHERE i.target>=? AND o.wind IS NOT NULL', [since]);
     wind = windCompare(wr);
   } catch { /* noch keine Daten */ }
-  return { on: ICH_ON, source: ICH_SOURCE, ingest: ingest.iconch, kenda: ingest.kenda, ognSpots: ogn, wind, sat: satInst ? satInst.status() : null, sonde: { ...ingest.sonde, n: rows.length, mae: avg('mae'), bias: rows.length ? Math.round(rows.reduce((a, r) => a + r.bias, 0) / rows.length * 100) / 100 : null, invN: invRows.length, invDz: invRows.length ? Math.round(invRows.reduce((a, r) => a + Math.abs(r.inv_dz), 0) / invRows.length) : null, last: rows[0] || null }, flights };
+  return { on: ICH_ON, source: ICH_SOURCE, ingest: ingest.iconch, kenda: ingest.kenda, ognSpots: ogn, wind, sat: [...satInst.values()].at(-1)?.status() ?? null, sonde: { ...ingest.sonde, n: rows.length, mae: avg('mae'), bias: rows.length ? Math.round(rows.reduce((a, r) => a + r.bias, 0) / rows.length * 100) / 100 : null, invN: invRows.length, invDz: invRows.length ? Math.round(invRows.reduce((a, r) => a + Math.abs(r.inv_dz), 0) / invRows.length) : null, last: rows[0] || null }, flights };
 }
 
 /* ------------------------------------------------------------------ MeteoSchweiz direkt, parallel (lib/msmodel.js) */
@@ -1020,13 +1024,47 @@ function bahnResponse() {
 
 const obstOut = it => ({ id: it.id, t: it.t, k: it.k, h: it.h, top: it.top, m: it.m, l: it.l, len: it.len, ab: it.ab, ende: it.ende, g: it.g, ...(it.d != null ? { d: it.d, deg: it.deg } : {}) });
 
+/* Windkarte der ganzen Schweiz direkt von MeteoSchweiz (lib/mswind.js). Open-Meteo liefert sie nur noch als Ersatz fürs
+   Berner Oberland, wenn das Raster von MeteoSchweiz fehlt oder sein Lauf älter als 15 Stunden ist (neu alle 6 Stunden). */
+const MSW_ON = process.env.AFC_MSWIND ? process.env.AFC_MSWIND === '1' : ICH_ON;
+const mswFrisch = (now = Date.now()) => !!state.windgrid?.run && now - state.windgrid.run.ch2 < 15 * 3600000;
+let mswCache = null;
+async function collectMsWind(now = Date.now()) {
+  if (!MSW_ON) return;
+  try {
+    if (state.windgrid?.run && !(await neuerLauf(state.windgrid, now))) return;
+    const { wg, cache } = await fetchMsWindGrid({ now, cache: mswCache, log: m => console.log('Windkarte:', m) });
+    mswCache = cache;
+    setWindGrid(uebernehmen(wg, state.windgrid?.run ? state.windgrid : null), { source: wg.source, run: wg.run });
+  } catch (e) {
+    ingest.windgrid = { ...ingest.windgrid, ok: !!state.windgrid, error: errMsg(e) };
+    console.warn('Windkarte', errMsg(e));
+  }
+}
+function setWindGrid(wg, info = {}) {
+  state.windgrid = wg;
+  windNowHit = null;
+  for (const k of [...state.payloads.keys()]) if (/^(wind|thermal|film):/.test(k)) state.payloads.delete(k);
+  ingest.windgrid = { ok: true, at: nowIso(), error: null, ...info };
+  fs.writeFile(path.join(dataDir, 'windgrid.json.tmp'), JSON.stringify(wg)).then(() => fs.rename(path.join(dataDir, 'windgrid.json.tmp'), path.join(dataDir, 'windgrid.json'))).catch(() => {});
+}
+/* Feine Karten (1 km) der ganzen Schweiz aus ICON-CH1: Bodenwind, Wärmestrom, Schnee, 3D-Wolken (lib/feinfeld.js) */
+const FEIN_FILE = () => path.join(dataDir, 'feinfeld.json');
+async function collectFein(now = Date.now()) {
+  const h = zurichParts(now).hour;
+  if (!MSW_ON || h < 4 || h > 21 || (state.fein && now - state.fein.ref < 5.25 * 3600000)) return;   // neuer Lauf alle 3 h, rund 2 h später da
+  try {
+    const F = await fetchFein({ now, alt: state.fein, log: m => console.log('Karten:', m) });
+    if (!F) return;
+    state.fein = F;
+    for (const k of [...state.payloads.keys()]) if (/^(wind:10m|thermal|film):/.test(k)) state.payloads.delete(k);
+    ingest.fein = { ok: true, at: nowIso(), error: null, run: new Date(F.ref).toISOString(), wolken: !!F.cloud };
+    fs.writeFile(FEIN_FILE() + '.tmp', feinPacken(F)).then(() => fs.rename(FEIN_FILE() + '.tmp', FEIN_FILE())).catch(() => {});
+  } catch (e) { ingest.fein = { ...ingest.fein, ok: !!state.fein, at: nowIso(), error: errMsg(e) }; }
+}
 async function collectWindGrid() {
   try {
-    const wg = await fetchWindGrid();
-    state.windgrid = wg;
-    for (const k of [...state.payloads.keys()]) if (k.startsWith('wind:') || k.startsWith('thermal:') || k.startsWith('film:')) state.payloads.delete(k);
-    ingest.windgrid = { ok: true, at: nowIso(), error: null };
-    fs.writeFile(path.join(dataDir, 'windgrid.json.tmp'), JSON.stringify(wg)).then(() => fs.rename(path.join(dataDir, 'windgrid.json.tmp'), path.join(dataDir, 'windgrid.json'))).catch(() => {});
+    setWindGrid(await fetchWindGrid());
   } catch (e) {
     ingest.windgrid = { ...ingest.windgrid, ok: !!state.windgrid, at: e.limit ? ingest.windgrid.at : nowIso(), error: e.limit ? OM_PAUSE : errMsg(e) };
   }
@@ -1044,29 +1082,46 @@ function windNow() {
   const g = wg.grid;
   wg.nodeElev ??= Array.from({ length: g.nx * g.ny }, (_, i) => { const x = i % g.nx, y = (i - x) / g.nx; return liveElev(g.la0 + y * g.dla, g.lo0 + x * g.dlo); });
   const levels = Object.fromEntries(Object.entries(wg.levels).map(([k, l]) => [k, { u: l.u[h], v: l.v[h] }]));
-  windNowHit = { bucket, fetchedAt: wg.fetchedAt, at: nowIso(), ...measuredWind(levels, g, wg.nodeElev, stationsPayload()) };
+  const m = measuredWind(levels, g, wg.nodeElev, stationsPayload(true).filter(s => !s.map || regionVon(s.lat, s.lon) !== START_REGION));   // Berner Oberland wie bisher nur mit den Modellstationen
+  windNowHit = { bucket, fetchedAt: wg.fetchedAt, at: nowIso(), ...m, raster: { grid: g, t: [wg.t[h]], fetchedAt: wg.fetchedAt, levels: Object.fromEntries(Object.entries(m.levels).map(([k, l]) => [k, { u: [l.u], v: [l.v] }])) } };
   return windNowHit;
 }
-function windResponse(ms, level) {
+/** Stationen im Fenster einer Region (ohne Region alle). */
+const imFenster = (list, r) => { if (!r) return list; const g = gitterVon(r); return list.filter(s => s.lat >= g.la0 && s.lat <= g.la0 + (g.ny - 1) * g.dla && s.lon >= g.lo0 && s.lon <= g.lo0 + (g.nx - 1) * g.dlo); };
+/** Region einer Anfrage (?r=gr), ohne Angabe das Berner Oberland. null, wenn es sie nicht gibt. */
+const regionOf = u => regionById(u.searchParams.get('r') || START_REGION);
+function windResponse(ms, level, r) {
   const hourMs = Math.round(ms / 3600000) * 3600000;
-  const key = `wind:${level}:${hourMs}`;
+  const key = `wind:${level}:${r ? r.id : 'ch'}:${hourMs}`;
   let p = state.payloads.get(key);
   if (p) return p;
-  const sl = windSlice(state.windgrid, hourMs, level);
+  const sl = windSlice(state.windgrid, hourMs, level, r);
   if (!sl) return null;
-  if (level === '10m') sl.fine = ichFine(hourMs);
+  if (level === '10m' && r) sl.fine = feinAt(r, hourMs);
   p = packJson(sl);
   state.payloads.set(key, p);
   return p;
 }
 /** Wolkenbasis und Nebelmeer einer Stunde für die 3D-Ansicht (lib/clouds.js); null, wenn die Prognose fehlt.
  *  Heute gilt, solange er hält, der gemessene Nebel (lib/fog.js) statt des geschätzten. */
-function cloudAt(grid, ms) {
+function cloudAt(grid, ms, r) {
+  if (r.id !== START_REGION) return cloudGrid(grid, ms);
   let c = null;
   try { c = state.raw ? cloudField(cloudPoints(state.raw, ms, SITES, AREAS, REF_POINT), grid) : null; } catch { c = null; }
   const F = fogNow();
   if (F?.obs?.top && fogStateAt(F.tl, ms) === 'measured') c = { ...(c || { base: null, up: null }), fog: { top: F.obs.top, measured: true } };
   return c;
+}
+/** Dasselbe für Regionen ohne eigene Prognosepunkte: aus den Bodenwerten des Windrasters (T und Feuchte je 9 km). */
+function cloudGrid(grid, ms) {
+  const wg = state.windgrid, B = wg?.boden, h = wg?.t.indexOf(ms) ?? -1;
+  if (!B || h < 0) return null;
+  const G = wg.grid, y0 = Math.round((grid.la0 - G.la0) / G.dla), x0 = Math.round((grid.lo0 - G.lo0) / G.dlo), pts = [];
+  for (let y = 0; y < grid.ny; y++) for (let x = 0; x < grid.nx; x++) {
+    const i = (y0 + y) * G.nx + x0 + x;
+    pts.push({ lat: grid.la0 + y * grid.dla, lon: grid.lo0 + x * grid.dlo, elev: B.elev[i], t2: B.t2[h][i], rh: B.rh[h][i], low: wg.thermal.low[h][i] });
+  }
+  return cloudField(pts, grid);
 }
 /** Gemessener Nebel und wie lange er laut Prognose hält (heute, 10 Minuten zwischengespeichert). */
 function fogNow() {
@@ -1084,28 +1139,28 @@ function fogNow() {
   state.fogTl = { key: o.at + (state.raw?.fetchedAt || 0), v };
   return v;
 }
-function thermalResponse(ms) {
+function thermalResponse(ms, r) {
   const hourMs = Math.round(ms / 3600000) * 3600000;
-  const key = `thermal:${hourMs}`;
+  const key = `thermal:${r.id}:${hourMs}`;
   let p = state.payloads.get(key);
   if (p) return p;
-  const sl = thermalSlice(state.windgrid, hourMs);
+  const sl = thermalSlice(state.windgrid, hourMs, r);
   if (!sl) return null;
-  sl.cloud = cloudAt(sl.grid, hourMs);
-  sl.fine = ichFine(hourMs, true);
+  sl.cloud = cloudAt(sl.grid, hourMs, r);
+  sl.fine = feinAt(r, hourMs, true);
   p = packJson(sl);
   state.payloads.set(key, p);
   return p;
 }
 
 /** Tagesfilm: alle Stunden eines Tages (höchstens 18) in einer Antwort, damit die Karte den Tag flüssig abspielen kann. */
-function filmResponse(ms, n) {
+function filmResponse(ms, n, r) {
   const t0 = Math.round(ms / 3600000) * 3600000;
-  const key = `film:${t0}:${n}`;
+  const key = `film:${r.id}:${t0}:${n}`;
   let p = state.payloads.get(key);
   if (p) return p;
   const hours = [];
-  for (let i = 0; i < n; i++) { const sl = thermalSlice(state.windgrid, t0 + i * 3600000); if (sl) { sl.cloud = cloudAt(sl.grid, t0 + i * 3600000); sl.fine = ichFine(t0 + i * 3600000, true); hours.push(sl); } }
+  for (let i = 0; i < n; i++) { const ms1 = t0 + i * 3600000, sl = thermalSlice(state.windgrid, ms1, r); if (sl) { sl.cloud = cloudAt(sl.grid, ms1, r); sl.fine = feinAt(r, ms1, true); hours.push(sl); } }
   if (hours.length < 2) return null;
   p = packJson({ grid: hours[0].grid, fetchedAt: hours[0].fetchedAt, hours: hours.map(({ grid, fetchedAt, ...h }) => h) });
   state.payloads.set(key, p);
@@ -1311,6 +1366,8 @@ function ichFine(ms, heat = false) {
   const r = a => a.map(x => (x == null ? null : Math.round(x)));
   return { grid: w.grid, u: r(w.u[i]), v: r(w.v[i]), ...(heat && w.shf?.[i] ? { shf: w.shf[i] } : {}), src: 'ICON-CH1' };
 }
+/** Feiner Bodenwind einer Region: Berner Oberland aus dem Abruf mit den Thermiksäulen, sonst (oder als Ersatz) aus lib/feinfeld.js. */
+const feinAt = (r, ms, heat = false) => (r.id === START_REGION && ichFine(ms, heat)) || feinWind(state.fein, r, ms, heat);
 function packJson(obj) {
   const body = Buffer.from(JSON.stringify(obj));
   return { body, gz: zlib.gzipSync(body), etag: '"' + crypto.createHash('sha1').update(body).digest('base64url').slice(0, 20) + '"' };
@@ -1336,6 +1393,7 @@ function planResponse(levelId) {
   payload.stations = stationsPayload(true);
   payload.quality = qualitySummary();
   payload.siteCount = RANKED.length;
+  payload.regionen = regionenListe();
   payload.notice = currentNotice();
   if (STAGING) payload.staging = true;
   p = packJson(payload);
@@ -1407,7 +1465,9 @@ async function mediaRoute(req, res, p, u) {
     if (p === '/api/camimg' && !SRC.camImg) return sendJson(req, res, 410, { error: 'Webcam-Bilder in dieser Version nur als Link', off: true });
     if (p === '/api/sat') {
       // Satellit «Wolken jetzt» (EUMETSAT): Zeiten des letzten Tageslichtbilds und der passenden Wolkenmaske
-      const si = await SAT().info();
+      const r = regionOf(u);
+      if (!r) return sendJson(req, res, 400, { error: 'Region unbekannt' });
+      const si = await SAT(r).info();
       const iso = t => new Date(t).toISOString();
       return sendJson(req, res, 200, { ok: true, vis: iso(si.vis), clm: iso(si.clm), day: si.day, frames: (si.frames || []).map(f => ({ vis: iso(f.vis), clm: iso(f.clm) })), source: SAT_SOURCE });
     }
@@ -1415,7 +1475,9 @@ async function mediaRoute(req, res, p, u) {
     if (sm) {
       const s = sm[2], t = Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +s.slice(10, 12));
       if (!(t > Date.now() - 3 * 86400000 && t < Date.now() + 3600000) || t % (5 * 60000)) return sendJson(req, res, 400, { error: 'Zeit ungültig' });
-      const buf = await SAT().image(sm[1], t);
+      const r = regionOf(u);
+      if (!r) return sendJson(req, res, 400, { error: 'Region unbekannt' });
+      const buf = await SAT(r).image(sm[1], t);
       return img(200, { type: 'image/png', buf }, 86400);
     }
     if (p === '/api/radar') {
@@ -1460,19 +1522,20 @@ async function mediaRoute(req, res, p, u) {
 }
 
 /* ------------------------------------------------------------------ Live-Piloten (OGN): wer fliegt, wie es steigt (lib/live.js) */
-// Geholt wird nur, wenn jemand die App offen hat, höchstens alle 20 Sekunden und nur für den Ausschnitt des Geländerasters.
+// Geholt wird nur, wenn jemand die App offen hat, höchstens alle 20 Sekunden, für die ganze Schweiz. Die App fragt nach ihrer Region.
 const OGN_URL = () => process.env.AFC_OGN_URL ?? 'https://live.glidernet.org/lxml.php';
-let satInst; const SAT = () => (satInst ??= createSat(readGrid(readFileSync(path.join(ROOT, 'lib/terrain-grid.bin')))));
+// Satellitenbilder je Region; im Speicher bleiben die drei zuletzt gebrauchten Regionen
+const satInst = new Map(), SAT = r => { const s = satInst.get(r.id) || createSat(gitterVon(r)); satInst.delete(r.id); satInst.set(r.id, s); while (satInst.size > 3) satInst.delete(satInst.keys().next().value); return s; };
 let liveGrid; const liveElev = (lat, lon) => { try { liveGrid ??= readGrid(readFileSync(path.join(ROOT, 'lib/terrain-grid.bin'))); return elevAt(liveGrid, lat, lon); } catch { liveGrid = { nx: 0, ny: 0 }; return null; } };
 const liveTrack = makeTracker(liveElev);
 let liveAt = 0, liveOkAt = 0, liveReq = null, liveErr = null;
-async function liveData() {
+async function liveData(r = null) {
   if (!OGN_URL()) return { ok: false, off: true };
   if (Date.now() - liveAt >= 20000) {
     liveReq ??= (async () => {
       liveAt = Date.now();
       try {
-        const r = await fetch(`${OGN_URL()}?a=0&b=47.05&c=46.1&d=8.7&e=6.8&z=2`, { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'AFC Flugwetter' } });
+        const r = await fetch(`${OGN_URL()}?a=0&b=47.9&c=45.75&d=10.55&e=5.9&z=2`, { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'AFC Flugwetter' } });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         liveTrack.update(parseLive(await r.text()));
         liveOkAt = Date.now(); liveErr = null;
@@ -1481,7 +1544,7 @@ async function liveData() {
     await liveReq;
   }
   if (!liveOkAt || Date.now() - liveOkAt > 5 * 60000) return { ok: false, error: 'Live-Daten nicht erreichbar' };
-  return { ok: true, at: new Date(liveOkAt).toISOString(), source: 'Open Glider Network (glidernet.org)', ...liveTrack.snapshot(SITES) };
+  return { ok: true, at: new Date(liveOkAt).toISOString(), source: 'Open Glider Network (glidernet.org)', ...liveTrack.snapshot(SITES, Date.now(), r ? gitterVon(r) : null) };
 }
 
 function sendJson(req, res, code, obj) {
@@ -2473,8 +2536,6 @@ const STATIC = new Map([
   // Flugfilm und echte Welt mit Three.js WebGPU (welt3.js), Video-Verpackung MP4 (mp4-muxer, MIT)
   ['/welt-cams.js', ['welt-cams.js', 'text/javascript; charset=utf-8']], ['/webcam3d.js', ['webcam3d.js', 'text/javascript; charset=utf-8']], ['/startplatz-splat.js', ['startplatz-splat.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/GaussianSplat.js', ['vendor/three/addons/splat/GaussianSplat.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/CountingSort.js', ['vendor/three/addons/splat/CountingSort.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/GaussianSplatUtils.js', ['vendor/three/addons/splat/GaussianSplatUtils.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/SPZLoader.js', ['vendor/three/addons/splat/SPZLoader.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/GaussianSplatPLYLoader.js', ['vendor/three/addons/splat/GaussianSplatPLYLoader.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/PLYLoader.js', ['vendor/three/addons/splat/PLYLoader.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/fflate.module.js', ['vendor/three/addons/splat/fflate.module.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/splat/zstddec.module.js', ['vendor/three/addons/splat/zstddec.module.js', 'text/javascript; charset=utf-8']], ['/flugfilm.js', ['flugfilm.js', 'text/javascript; charset=utf-8']], ['/flugfilm-regie.js', ['flugfilm-regie.js', 'text/javascript; charset=utf-8']], ['/welt3.js', ['welt3.js', 'text/javascript; charset=utf-8']], ['/vendor/three/three.webgpu.js', ['vendor/three/three.webgpu.js', 'text/javascript; charset=utf-8']], ['/vendor/three/three.tsl.js', ['vendor/three/three.tsl.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/gpu/SkyMesh.js', ['vendor/three/addons/gpu/SkyMesh.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/gpu/WaterMesh.js', ['vendor/three/addons/gpu/WaterMesh.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/gpu/CSMShadowNode.js', ['vendor/three/addons/gpu/CSMShadowNode.js', 'text/javascript; charset=utf-8']], ['/vendor/three/addons/gpu/CSMFrustum.js', ['vendor/three/addons/gpu/CSMFrustum.js', 'text/javascript; charset=utf-8']], ['/vendor/mp4-muxer/mp4-muxer.mjs', ['vendor/mp4-muxer/mp4-muxer.mjs', 'text/javascript; charset=utf-8']],
   ['/lernen-3d/gelaende.json', ['lernen-3d/gelaende.json', 'application/json; charset=utf-8']], ['/lernen-3d/gelaende.bin', ['lernen-3d/gelaende.bin', 'application/octet-stream']], ['/lernen-3d/wind-sued.bin', ['lernen-3d/wind-sued.bin', 'application/octet-stream']], ['/lernen-3d/wind-nordost.bin', ['lernen-3d/wind-nordost.bin', 'application/octet-stream']], ['/lernen-3d/wind-west.bin', ['lernen-3d/wind-west.bin', 'application/octet-stream']],
-  ['/terrain-grid.bin', ['lib/terrain-grid.bin', 'application/octet-stream']],
-  ['/landcover-grid.bin', ['lib/landcover-grid.bin', 'application/octet-stream']],
   ['/proto/motion', ['proto/motion.html', 'text/html; charset=utf-8']],   // Prototyp: Wind- und Thermik-Motion (nicht verlinkt)
   ['/pano.json', ['lib/pano.json', 'application/json; charset=utf-8']],
   ['/icon-192.png', ['icon-192.png', 'image/png']], ['/icon-512.png', ['icon-512.png', 'image/png']],
@@ -2517,6 +2578,29 @@ async function serveStatic(req, res, route) {
     console.error('static', file, e.message);
     sendJson(req, res, 404, { error: 'not found' });
   }
+}
+
+/* Gelände- und Bodenbedeckungsraster je Region (?r=gr, sonst Berner Oberland): Ausschnitt aus der Datei der ganzen Schweiz */
+const RASTER_DATEI = { '/terrain-grid.bin': ['lib/terrain-grid.bin', [2, 1, 1, 1], true], '/landcover-grid.bin': ['lib/landcover-grid.bin', [1], false] };
+const rasterCache = new Map();
+async function rasterRoute(req, res, p, u) {
+  const r = regionOf(u);
+  if (!r) return sendJson(req, res, 400, { error: 'Region unbekannt' });
+  try {
+    const k = p + r.id;
+    if (!rasterCache.has(k)) {
+      const job = fs.readFile(path.join(ROOT, RASTER_DATEI[p][0])).then(buf => { const b = zuschneiden(buf, r, RASTER_DATEI[p][1], RASTER_DATEI[p][2]); return { gz: zlib.gzipSync(b), etag: '"' + crypto.createHash('sha1').update(b).digest('base64url').slice(0, 20) + '"' }; });
+      rasterCache.set(k, job);
+      job.catch(() => rasterCache.delete(k));
+    }
+    const c = await rasterCache.get(k), h = { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-cache', ETag: c.etag, Vary: 'Accept-Encoding', ...SEC };
+    if (req.headers['if-none-match'] === c.etag) { res.writeHead(304, h); return res.end(); }
+    const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || ''), b = gz ? c.gz : zlib.gunzipSync(c.gz);
+    if (gz) h['Content-Encoding'] = 'gzip';
+    h['Content-Length'] = b.length;
+    res.writeHead(200, h);
+    res.end(req.method === 'HEAD' ? undefined : b);
+  } catch (e) { console.error('Raster', p, r.id, errMsg(e)); sendJson(req, res, 404, { error: 'not found' }); }
 }
 
 /* ------------------------------------------------------------------ iPhone-Widget */
@@ -2674,41 +2758,51 @@ const server = http.createServer(async (req, res) => {
         const level = u.searchParams.get('level') || '10m';
         const t = Date.parse(u.searchParams.get('t') || '') || Date.now();
         if (!WIND_LEVELS[level]) return sendJson(req, res, 400, { error: 'level muss 10m, 800 oder 700 sein' });
+        const ganz = u.searchParams.get('r') === 'ch', r = ganz ? null : regionOf(u);   // r=ch: grobes Raster der ganzen Schweiz
+        if (!ganz && !r) return sendJson(req, res, 400, { error: 'Region unbekannt' });
         if (!state.windgrid) return sendJson(req, res, 202, { warming: true });
         if (u.searchParams.get('now')) {
-          const wn = windNow(), sl = wn && windSlice(state.windgrid, Date.now(), level);
+          const wn = windNow(), sl = wn && windSlice(state.windgrid, Date.now(), level, r);
           if (!sl) return sendJson(req, res, 404, { error: 'keine Winddaten für jetzt' });
-          return sendPacked(req, res, packJson({ ...sl, u: wn.levels[level].u, v: wn.levels[level].v, measured: { at: wn.at, stations: wn.stations } }));
+          const m = windSlice(wn.raster, wn.raster.t[0], level, r);
+          return sendPacked(req, res, packJson({ ...sl, u: m.u, v: m.v, measured: { at: wn.at, stations: imFenster(wn.stations, r) } }));
         }
-        const pk = windResponse(t, level);
+        const pk = windResponse(t, level, r);
         if (!pk) return sendJson(req, res, 404, { error: 'keine Winddaten für diese Zeit' });
         return sendPacked(req, res, pk);
       }
       if (req.method === 'GET' && p === '/api/film') {
         const t = Date.parse(u.searchParams.get('t') || ''), n = Math.min(18, Math.max(2, Number(u.searchParams.get('n')) || 15));
         if (!Number.isFinite(t)) return sendJson(req, res, 400, { error: 't fehlt (Zeit der ersten Stunde)' });
+        const r = regionOf(u);
+        if (!r) return sendJson(req, res, 400, { error: 'Region unbekannt' });
         if (!state.windgrid?.thermal) return sendJson(req, res, 202, { warming: true });
-        const pk = filmResponse(t, n);
+        const pk = filmResponse(t, n, r);
         if (!pk) return sendJson(req, res, 404, { error: 'keine Daten für diesen Tag' });
         return sendPacked(req, res, pk);
       }
       if (req.method === 'GET' && p === '/api/thermal') {
         const t = Date.parse(u.searchParams.get('t') || '') || Date.now();
+        const r = regionOf(u);
+        if (!r) return sendJson(req, res, 400, { error: 'Region unbekannt' });
         if (!state.windgrid?.thermal) return sendJson(req, res, 202, { warming: true });
         if (u.searchParams.get('now')) {
-          const wn = windNow(), sl = wn && thermalSlice(state.windgrid, Date.now());
+          const wn = windNow(), sl = wn && thermalSlice(state.windgrid, Date.now(), r);
           if (!sl) return sendJson(req, res, 404, { error: 'keine Daten für jetzt' });
-          return sendPacked(req, res, packJson({ ...sl, wind: wn.levels, measured: { at: wn.at, stations: wn.stations } }));
+          const wind = Object.fromEntries(Object.keys(wn.levels).map(k => { const m = windSlice(wn.raster, wn.raster.t[0], k, r); return [k, { u: m.u, v: m.v }]; }));
+          return sendPacked(req, res, packJson({ ...sl, wind, measured: { at: wn.at, stations: imFenster(wn.stations, r) } }));
         }
-        const pk = thermalResponse(t);
+        const pk = thermalResponse(t, r);
         if (!pk) return sendJson(req, res, 404, { error: 'keine Thermikdaten für diese Zeit' });
         return sendPacked(req, res, pk);
       }
       if (req.method === 'GET' && p === '/api/schnee') {
         // Schneekarte aus ICON-CH1 auf dem Geländeraster: 1 Byte je Zelle (0-100 % Schnee, 255 = keine Daten)
-        const sn = state.ich?.snow;
+        const r = regionOf(u);
+        if (!r) return sendJson(req, res, 400, { error: 'Region unbekannt' });
+        const sn = r.id === START_REGION && state.ich?.snow ? state.ich.snow : state.fein ? { t: state.fein.t[0], data: feinSchnee(state.fein, r) } : null;
         if (!sn) return sendJson(req, res, 202, { warming: true });
-        const body = Buffer.from(sn.data, 'base64');
+        const body = Buffer.isBuffer(sn.data) ? sn.data : Buffer.from(sn.data, 'base64');
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, max-age=600', 'X-AFC-Time': new Date(sn.t).toISOString(), 'Content-Length': body.length, ...SEC });
         return res.end(body);
       }
@@ -2716,6 +2810,14 @@ const server = http.createServer(async (req, res) => {
         // Unterste Wolkenschicht je km aus ICON-CH1 für die 3D-Ansicht: Basis, Obergrenze (m ü. M.), Bedeckung (%)
         const c = state.ich?.cloud3, t = Date.parse(u.searchParams.get('t') || '');
         if (!Number.isFinite(t)) return sendJson(req, res, 400, { error: 't=Zeit (ISO) fehlt' });
+        const r = regionOf(u);
+        if (!r) return sendJson(req, res, 400, { error: 'Region unbekannt' });
+        if (r.id !== START_REGION) {
+          if (!state.fein) return sendJson(req, res, 202, { warming: true });
+          const w = feinWolken(state.fein, r, t);
+          if (!w) return sendJson(req, res, 404, { error: 'für diese Stunde keine Wolken aus ICON-CH1' });
+          return sendJson(req, res, 200, { ok: true, ...w, t: new Date(w.t).toISOString(), run: new Date(state.fein.ref).toISOString(), source: state.fein.source });
+        }
         const i = c?.t ? c.t.findIndex(x => Math.abs(x - t) <= 30 * 60000) : -1;
         // vorbei und nicht mehr im Lauf: die Analyse derselben Zeit (z. B. für das Satellitenbild)
         const kc = state.kendaCloud;
@@ -2866,7 +2968,7 @@ const server = http.createServer(async (req, res) => {
       }
       // MyAFC: Fragen an die KI in AFC (lib/myafc.js). Der Schlüssel liegt nur in der Umgebung (ANTHROPIC_API_KEY).
       if (p === '/api/myafc') return myafcRoute(req, res);
-      if (req.method === 'GET' && p === '/api/live') return sendJson(req, res, 200, await liveData());
+      if (req.method === 'GET' && p === '/api/live') return sendJson(req, res, 200, await liveData(regionById(u.searchParams.get('r'))));   // ohne Region: ganze Schweiz
       // Webcam-Check: eine Webcam-Adresse je Startplatz, die alle sehen. Ändern darf, wer sie hinterlegt hat, oder der Admin.
       if (p === '/api/cams') {
         const me = userOf(req), all = sharedCams();
@@ -3061,6 +3163,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=2592000', 'Content-Length': buf.length, ...SEC });
       return res.end(req.method === 'HEAD' ? undefined : buf);
     }
+    if (RASTER_DATEI[p] && (req.method === 'GET' || req.method === 'HEAD')) return rasterRoute(req, res, p, u);
     const route = STATIC.get(p);
     if (route && (req.method === 'GET' || req.method === 'HEAD')) return serveStatic(req, res, route);
     return sendJson(req, res, 404, { error: 'not found' });
@@ -3099,8 +3202,8 @@ async function loadSnapshot() {
   } catch { /* kein Zwischenspeicher */ }
   try {
     const wg = JSON.parse(await fs.readFile(path.join(dataDir, 'windgrid.json'), 'utf8'));
-    if (Date.now() - wg.fetchedAt < 8 * 3600000 && wg.levels) {
-      state.windgrid = wg; state.wgFresh = Date.now() - wg.fetchedAt < everyMs(OM_PLAN.jobs.wind, Date.now());
+    if (Date.now() - wg.fetchedAt < (wg.run ? 24 : 8) * 3600000 && wg.levels) {
+      state.windgrid = wg; state.wgFresh = !!wg.run || Date.now() - wg.fetchedAt < everyMs(OM_PLAN.jobs.wind, Date.now());
       ingest.windgrid = { ok: true, at: new Date(wg.fetchedAt).toISOString(), error: state.wgFresh ? null : 'aus Zwischenspeicher, wird aktualisiert' };
     }
   } catch { /* kein Zwischenspeicher */ }
@@ -3112,7 +3215,7 @@ let busy = { obs: false, fc: false, wind: false, ms: false };
 // Alle 5 Minuten: Ist etwas fällig? Gemessen wird, was jeder Abruf wirklich kostet; damit rechnet der Plan weiter.
 const omJobs = {
   fc: { run: () => collectForecast(), lastAt: () => state.raw?.fetchedAt || 0 },
-  wind: { run: () => collectWindGrid(), lastAt: () => state.windgrid?.fetchedAt || 0 },
+  wind: { run: () => collectWindGrid(), lastAt: () => state.windgrid?.fetchedAt || 0, on: () => !MSW_ON || (process.uptime() > 1200 && !mswFrisch()) },
   ens: { run: () => collectEnsemble(), lastAt: () => state.ens?.at || 0, on: () => ENS_ON }
 };
 const omSched = { fc: {}, wind: {}, ens: {} };   // je Abruf: lastTry, cost (gemessen)
@@ -3533,6 +3636,7 @@ async function start() {
   await loadSnapshot();
   try { if (ICH_ON) state.kendaCloud = JSON.parse(await fs.readFile(path.join(dataDir, 'kenda-cloud.json'), 'utf8')); } catch { /* noch keine */ }
   try { if (ICH_ON) { state.ich = JSON.parse(await fs.readFile(ICH_FILE(), 'utf8')); ingest.iconch = { ok: true, at: new Date(state.ich.at).toISOString(), error: null, run: new Date(state.ich.ref).toISOString(), places: Object.keys(state.ich.byKey).length, secs: null }; } } catch { /* noch keine */ }
+  try { if (MSW_ON) { state.fein = feinAuspacken(await fs.readFile(FEIN_FILE(), 'utf8')); if (state.fein) ingest.fein = { ok: true, at: new Date(state.fein.at).toISOString(), error: null, run: new Date(state.fein.ref).toISOString(), wolken: !!state.fein.cloud }; } } catch { /* noch keine */ }
   state.obs = latestObs(); loadSlf();
   if (Object.keys(state.obs).length) state.regional = regionalFromObs(state.obs, {});
   await new Promise(r => server.listen(PORT, HOST, r));
@@ -3557,6 +3661,7 @@ async function start() {
   timers.push(setInterval(() => planTick(), 5 * 60000));   // Prognose, Windraster, Varianten: nach Tagesplan
   if (OGN_URL() && process.env.AFC_OGN_COLLECT !== '0') timers.push(setInterval(() => tick('ognspot', () => collectOgnSpots()), 60000));
   if (ICH_ON) { setTimeout(() => tick('ich', () => collectIconCh()), 90000).unref(); timers.push(setInterval(() => tick('ich', () => collectIconCh()), 20 * 60000)); timers.push(setInterval(() => tick('sonde', collectSonde), 30 * 60000)); timers.push(setInterval(() => tick('kenda', () => collectKenda()), 15 * 60000)); setTimeout(() => tick('kenda', () => collectKenda()), 150000).unref(); setTimeout(() => tick('sonde', collectSonde), 120000).unref(); }
+  if (MSW_ON) { const karten = async () => { await collectMsWind(); await collectFein(); }; setTimeout(() => tick('msw', karten), 20000).unref(); timers.push(setInterval(() => tick('msw', karten), 15 * 60000)); }
   if (MSD_ON) { setTimeout(() => tick('msd', () => collectMsDirect()), 240000).unref(); timers.push(setInterval(() => tick('msd', () => collectMsDirect()), 20 * 60000)); }
   timers.push(setInterval(maintenance, 24 * 3600000));
   timers.push(setInterval(() => tick('air', collectAirspace), 3600000));   // prüft stündlich, lädt höchstens alle 11 h neu

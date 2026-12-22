@@ -590,7 +590,7 @@ const liveWanted = () => !document.hidden && liveOn() && (S.tab === 'map' || S.t
 async function liveLoad() {
   clearTimeout(LIVE.timer);
   if (!liveWanted()) { liveDraw(); return; }
-  try { const r = await fetch('/api/live', { headers: { 'X-AFC-Client': clientId } }); const j = r.ok ? await r.json() : null; LIVE.data = j?.ok ? j : null; } catch { LIVE.data = null; }
+  try { const r = await fetch('/api/live?r=' + windReg(), { headers: { 'X-AFC-Client': clientId } }); const j = r.ok ? await r.json() : null; LIVE.data = j?.ok ? j : null; } catch { LIVE.data = null; }
   liveDraw(); liveText();
   for (const sc of [SKY.sc, PV.sc]) if (sc) lv3Data(sc);          // Live-Piloten im Himmelsbild und im Blick vom Start
   LIVE.timer = setTimeout(liveLoad, 30000);

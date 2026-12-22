@@ -52,7 +52,7 @@ async function briefLoad(k) {
   $('#v3dSub').textContent = `${s.name} · ${dayName(day)} ${dayDate(day)}${BR.ids.length > 1 ? ` · ${k + 1} von ${BR.ids.length}` : ''}`;
   $('#briefProg').innerHTML = BR.ids.map((_, i) => `<i class="${i < k ? 'done' : ''}"><b></b></i>`).join('');
   $('#briefRec').textContent = 'Als Video speichern'; $('#briefRec').disabled = false;
-  $('#v3dLoad').hidden = false;
+  $('#v3dLoad').hidden = false; regTo(s.lat, s.lon);
   try {
     const [det, g] = await Promise.all([loadDetail(s.id), thermalGrid().catch(() => null), document.fonts?.load?.('700 60px "Barlow Condensed"').catch(() => {})]);
     if (tok !== BR.tok || V3.mode !== 'brief') return;
@@ -289,7 +289,8 @@ async function dayClipLoad() {
     const top = pool.filter(o => num(best(o)?.score)).sort((a, b) => best(b).score - best(a).score).slice(0, 3).map(o => ({ o, s: best(o).score, best: best(o) }));
     const c = top[0]?.o || pool[0];
     if (!c) throw new Error('keine Startplätze');
-    $('#v3dSub').textContent = `${dayName(day)} ${dayDate(day)} · ${fav.length >= 2 ? 'deine Startplätze' : 'Berner Oberland'}`;
+    regTo(c.lat, c.lon);
+    $('#v3dSub').textContent = `${dayName(day)} ${dayDate(day)} · ${fav.length >= 2 ? 'deine Startplätze' : regName()}`;
     const hrs = []; for (let h = DC_H0; h <= DC_H1; h++) hrs.push(h);
     const [g, ds] = await Promise.all([thermalGrid().catch(() => null), Promise.all(hrs.map(h => thermalData(filmIso(date, h)).catch(() => null))), document.fonts?.load?.('700 60px "Barlow Condensed"').catch(() => {})]);
     if (tok !== BR.tok || V3.mode !== 'brief') return;
@@ -443,12 +444,13 @@ async function recapLoad(y) {
   $$('#v3dDlg [data-act="recapyear"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === y)));
   $('#v3dLoad').hidden = false;
   try {
-    const [g] = await Promise.all([thermalGrid().catch(() => null), document.fonts?.load?.('700 60px "Barlow Condensed"').catch(() => {})]);
-    if (tok !== BR.tok || V3.mode !== 'brief') return;
     // Schauplatz: der meistbesuchte Startplatz mit bekannter Lage, sonst der Start der ersten Spur. Darüber die Spuren des Jahres.
     const home = S.plan ? st.sites.map(x => x.id && siteById(x.id)).find(x => x && num(x.lat)) || null : null;
     const tr = st.flights.filter(f => f.track?.line?.length > 2);
     const c = home ? { lat: home.lat, lon: home.lon } : tr[0] ? { lat: tr[0].track.line[0][0], lon: tr[0].track.line[0][1] } : null;
+    if (c) regTo(c.lat, c.lon);
+    const [g] = await Promise.all([thermalGrid().catch(() => null), document.fonts?.load?.('700 60px "Barlow Condensed"').catch(() => {})]);
+    if (tok !== BR.tok || V3.mode !== 'brief') return;
     const az0 = (num(home?.aspects?.[0]) ? home.aspects[0] : 180) + 135;
     let sc = null, shown = 0;
     if (c && g && window.AFC3D?.supported() && g.la0 < c.lat && c.lat < g.la0 + g.ny * g.dla && g.lo0 < c.lon && c.lon < g.lo0 + g.nx * g.dlo) {

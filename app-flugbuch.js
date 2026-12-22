@@ -136,7 +136,7 @@ function goHost() {
     landings: () => S.plan?.landings || [],
     perf: () => gliderPerf(),
     pilot: () => { const g = LB.data?.gear?.find(x => x.id === LB.data?.settings?.defaults?.glider); return { name: ME.user?.name || '', glider: g ? [g.brand, g.model].filter(Boolean).join(' ') : '' }; },
-    canSave: goCanSave, account: goAccount, plugin: goPlugin, grid: thermalGrid, near: () => goNear()?.s || null,
+    canSave: goCanSave, account: goAccount, plugin: goPlugin, grid: (lat, lon) => thermalGrid(num(lat) && num(lon) ? regFor(lat, lon) || REG.id : REG.id), near: () => goNear()?.s || null,
     api: lbFetch, lbLoad, lbSave, flightFromIgc, igcKeep, toast, errTxt,
     haptic: k => haptic(k),
     openFlight: (id, how) => { if (how === 'film' && ffCan()) { ffOpen(id); return; } setTab('book'); lbLoad().then(() => flightForm(id)).catch(() => {}); },

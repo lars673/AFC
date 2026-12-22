@@ -26,6 +26,7 @@ async function introFlight() {
   const top = S.plan?.days?.[S.day]?.top, s = top && siteById(top.siteId);
   if (!s || document.hidden || $('#msgDlg')?.open || $('#siteDlg')?.open || S.tab !== 'decide') return;
   let g = null, d = null;
+  regTo(s.lat, s.lon);
   try { g = await Promise.race([thermalGrid(), new Promise(r => setTimeout(() => r(null), 6000))]); } catch { g = null; }
   if (!g) return;
   try { d = await Promise.race([thermalData(filmIso(S.plan.dates[S.day], Math.min(17, Math.max(10, top.best.from || 12)))), new Promise(r => setTimeout(() => r(null), 3000))]); } catch { d = null; }

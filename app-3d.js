@@ -127,10 +127,10 @@ function cloudsFor(d, lat, lon, base) {
 const ICHC = new Map();
 async function ichClouds(iso) {
   if (!iso || iso === 'now') iso = new Date(Math.round(Date.now() / 3600000) * 3600000).toISOString();
-  const k = iso.slice(0, 13), c = ICHC.get(k);
+  const id = REG.id, k = id + iso.slice(0, 13), c = ICHC.get(k);
   if (c && Date.now() - c.at < 10 * 60000) return c.d;
   try {
-    const r = await fetch('/api/wolken3d?t=' + encodeURIComponent(iso));
+    const r = await fetch('/api/wolken3d?t=' + encodeURIComponent(iso) + regQ(id));
     let d = r.ok ? await r.json() : null;
     if (!Array.isArray(d?.base)) { d = null; return d; }   // {warming: true}: der Server rechnet noch, nicht merken
     ICHC.set(k, { at: Date.now(), d });
@@ -252,6 +252,7 @@ async function miniMount(hr = null) {
   MINI.id = s.id;
   const host = MINI.host = document.createElement('div');
   host.className = 'mini3d-stage'; slot.prepend(host);
+  regTo(s.lat, s.lon);
   try {
     const g = await thermalGrid();
     if (tok !== MINI.tok) return;
@@ -471,8 +472,9 @@ async function skyMount(h) {
   SKY.id = s.id; SKY.act = Date.now(); SKY.gl = null; SKY.glT = null;
   const host = SKY.host = document.createElement('div');
   host.className = 'sky-stage'; slot.prepend(host);
+  if (!onMap()) regTo(s.lat, s.lon);                       // auf der Karte entscheidet deren Mitte
   try {
-    const g = await thermalGrid();
+    const g = await thermalGrid(regFor(s.lat, s.lon) || REG.id);
     if (tok !== SKY.tok) return;
     const phone = innerWidth < 700;
     const sc = SKY.sc = new AFC3D.Scene(host, g, { look: true, twilight: true, fps: phone ? 30 : 40, weltWait: 4500, weltCap: phone ? 220 : 420 });
@@ -782,7 +784,7 @@ async function pvOpen(id) {
   if (!miniOk()) { toast('Dieses Gerät kann die 3D-Ansicht nicht darstellen.'); return; }
   pvEnd(); skyPark();                                      // nur eine grosse 3D-Welt im Grafikspeicher
   const tok = PV.tok; PV.id = s.id; PV.h = null; PV.ready = false;
-  dlg('#pvDlg', pvShell(s)); setTimeout(miniWake, 0);
+  dlg('#pvDlg', pvShell(s)); setTimeout(miniWake, 0); regTo(s.lat, s.lon);
   pvHud();
   if (!pvHour(s, pvWhen(s).h)) loadDetail(s.id, { quiet: true }).then(() => { if (tok === PV.tok) pvHud(); }).catch(() => {});
   try {
@@ -1005,6 +1007,7 @@ async function open3dSite(id) {
   const tok = V3.tok, l = nearestLanding(s)?.l || null;
   const hour = Math.min(20, Math.max(6, S.site === id && num(S.hour) ? S.hour : W.hour));
   Object.assign(V3, { mode: 'site', site: s, land: l, hour, t: hour, layer: null });
+  regTo(s.lat, s.lon);
   dlg('#v3dDlg', v3dShell(`${s.name} in 3D`, `${s.alt} m · ${dayName(S.day)} ${dayDate(S.day)}`, v3dSiteBar()));
   try {
     const g = await thermalGrid();
@@ -1547,12 +1550,12 @@ async function open3dRegion() {
   const tok = V3.tok, all = S.plan.sites.filter(x => !x.blocked && num(x.lat) && num(x.lon)), fav = all.filter(x => S.fav.has(x.id)), pts = fav.length ? fav : all;
   if (!pts.length) { toast('Für den Tagesfilm fehlen Startplätze.'); return; }
   Object.assign(V3, { mode: 'region', site: null, land: null, hour: 9, t: 9, layer: 'thermal', tour: true });
-  dlg('#v3dDlg', v3dShell('Tagesfilm in 3D', `${dayName(S.day)} ${dayDate(S.day)} · ${fav.length ? 'rund um deine Startplätze' : 'Berner Oberland'}`, v3dRegionBar()));
+  dlg('#v3dDlg', v3dShell('Tagesfilm in 3D', `${dayName(S.day)} ${dayDate(S.day)} · ${fav.length ? 'rund um deine Startplätze' : regName()}`, v3dRegionBar()));
   try {
     const g = await thermalGrid();
     if (tok !== V3.tok) return;
     // Ausschnitt um die gewählten Startplätze: mindestens 13 km, höchstens so weit das Geländeraster reicht
-    const la = pts.map(x => x.lat), lo = pts.map(x => x.lon), kLo = 111.32 * Math.cos(46.6 * D2R);
+    const la = pts.map(x => x.lat), lo = pts.map(x => x.lon), kLo = 111.32 * Math.cos((g.la0 + g.ny * g.dla / 2) * D2R);
     const n0 = g.la0 + 0.03, n1 = g.la0 + (g.ny - 1) * g.dla - 0.03, e0 = g.lo0 + 0.04, e1 = g.lo0 + (g.nx - 1) * g.dlo - 0.04;
     let lat = (Math.min(...la) + Math.max(...la)) / 2, lon = (Math.min(...lo) + Math.max(...lo)) / 2;
     lat = Math.min(n1 - 13 / 111.32, Math.max(n0 + 13 / 111.32, lat)); lon = Math.min(e1 - 13 / kLo, Math.max(e0 + 13 / kLo, lon));
@@ -1599,7 +1602,7 @@ async function open3dMap() {
     if (tok !== V3.tok) return;
     const n0 = g.la0 + 0.03, n1 = g.la0 + (g.ny - 1) * g.dla - 0.03, e0 = g.lo0 + 0.04, e1 = g.lo0 + (g.nx - 1) * g.dlo - 0.04, m = 5000;
     const lat = Math.min(n1 - m / 111320, Math.max(n0 + m / 111320, c.lat)), lon = Math.min(e1 - m / kLo, Math.max(e0 + m / kLo, c.lng));
-    if (haversineKm(lat, lon, c.lat, c.lng) > 12) { show(); v3dFail('Für diese Gegend hat AFC kein Geländemodell. Schiebe die Karte ins Berner Oberland und tippe nochmals auf 3D.'); return; }
+    if (haversineKm(lat, lon, c.lat, c.lng) > 12) { show(); v3dFail('Für diese Gegend hat AFC kein Geländemodell. Schiebe die Karte in die Schweiz und tippe nochmals auf 3D.'); return; }
     const room = Math.min((lat - n0) * 111320, (n1 - lat) * 111320, (lon - e0) * kLo, (e1 - lon) * kLo);
     const R = Math.round(Math.min(38000, room, Math.max(4500, Math.max(Wm, Hm) / 2 * 1.05)));
     const all = S.plan.sites.filter(x => !x.blocked && num(x.lat) && num(x.lon));
@@ -1778,7 +1781,7 @@ async function open3dFlight(id, keep = null) {
   const vario = line.map((p, i) => (line[Math.min(n - 1, i + 1)][2] - line[Math.max(0, i - 1)][2]) / ((Math.min(n - 1, i + 1) - Math.max(0, i - 1)) * dtp));
   const t1 = t0 + dur * 1000, tA = Math.min(t0, ...others.map(o => o.t0)), tB = Math.max(t1, ...others.map(o => o.t1));
   const F = V3.fl = { f, n, dtp, t0, t1, i: 0, tA, tB, now: Math.min(tB, Math.max(tA, keep?.now ?? tA)), others, card: keep?.card ?? 'cmp', speed: keep?.speed || 60, playing: false, follow: true, vario, shown: -1, hud: -1, hudT: 0, sunT: 0, drag: false };
-  V3.mode = 'flight';
+  V3.mode = 'flight'; regTo(cLat, cLon);
   dlg('#v3dDlg', v3dShell(`${f.siteName || 'Flug'} · ${ddmm(f.date)}${f.date.slice(0, 4)}`, [f.start && f.start + ' Uhr', f.durMin && LG().fmtDur(f.durMin) + ' h', num(f.km) && f.km + ' km', num(f.maxAlt) && 'max. ' + Math.round(f.maxAlt) + ' m'].filter(Boolean).join(' · '), v3dFlightBar()));
   try {
     const g = await thermalGrid();

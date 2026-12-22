@@ -24,5 +24,5 @@ test('Bergpanorama: jeder Startplatz im Gelände hat eine Silhouette, nah ≤ mi
 });
 
 test('Bergpanorama: ausserhalb des Rasters keine Silhouette', () => {
-  assert.equal(panorama(grid, { lat: 47.5, lon: 8.5, alt: 500, aspects: [180] }), null);
+  assert.equal(panorama(grid, { lat: 48.5, lon: 8.5, alt: 500, aspects: [180] }), null);
 });

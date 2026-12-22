@@ -25,9 +25,13 @@ const num = Number.isFinite;
 
 let CUR = null, GRID = null, AIR = null, AIR_META = null;
 
-async function loadGrid(host) {
-  if (GRID) return GRID;
-  try { GRID = (await host.grid?.()) || null; } catch { GRID = null; }
+/** Liegt der Ort im Raster, mit rund 3 km Abstand zum Rand? */
+const imRaster = (g, p) => { const x = (p.lon - g.lo0) / g.dlo, y = (p.lat - g.la0) / g.dla; return x > 12 && y > 12 && x < g.nx - 13 && y < g.ny - 13; };
+/** Geländeraster der Region, in der p liegt (ohne p: die Region der Karte). */
+async function loadGrid(host, p = null) {
+  if (GRID && (!p || imRaster(GRID, p))) return GRID;
+  if (GRID) { try { GRID = (await host.grid?.(p.lat, p.lon)) || GRID; } catch { /* bisheriges behalten */ } return GRID; }
+  try { GRID = (await host.grid?.(p?.lat, p?.lon)) || null; } catch { GRID = null; }
   if (!GRID) {
     try { const r = await fetch('/terrain-grid.bin'); if (r.ok) GRID = readGrid(new Uint8Array(await r.arrayBuffer())); } catch { /* ohne Gelände: Zahlen ohne «über Grund» */ }
   }
@@ -188,6 +192,8 @@ class GoMap {
     const { demoFlight } = await import('/go-demo.js');
     if (this.closed) return;
     const { site, land } = this.demoPlace();
+    this.grid = await loadGrid(this.h, site);
+    if (this.closed) return;
     this.demo = { fx: demoFlight(this.grid, site, land, 7), i: 0, speed: 10, timer: 0 };
     this.view([site.lat, site.lon], Z_GROUND);
     this.demoTick();
@@ -282,11 +288,18 @@ class GoMap {
     if (g.trk == null) g.trk = p?.trk ?? 0;
     return g;
   }
+  /** Beim Flug in eine andere Region das Gelände dazu laden (höchstens ein Versuch pro Minute). */
+  gelaende(f) {
+    if ((this.grid && imRaster(this.grid, f)) || performance.now() < (this.gridNext || 0)) return;
+    this.gridNext = performance.now() + 60000;
+    loadGrid(this.h, f).then(g => { if (g && !this.closed) this.grid = g; }).catch(() => {});
+  }
   onFix(raw) {
     if (this.closed || !num(raw?.lat) || !num(raw?.lon)) return;
     const f = this.norm(raw), first = !this.fx.length, w = performance.now();
     if (!first && f.t <= this.fx.at(-1).t) return;
     this.fx.push(f);
+    this.gelaende(f);
     if (this.lastFixWall) this.gap = Math.max(60, Math.min(1500, w - this.lastFixWall));
     this.lastFixWall = w;
     this.trackAdd(f);

@@ -94,18 +94,20 @@ function satPaint(p, gain = p.gain) {
   ctx.putImageData(im, 0, 0);
   return cv;
 }
-const satImgs = f => Promise.all([loadImg(`/api/sat/vis/${satStamp(f.vis)}.png`), loadImg(`/api/sat/snow/${satStamp(f.vis)}.png`).catch(() => null), loadImg(`/api/sat/clm/${satStamp(f.clm)}.png`).catch(() => null)]);
+const satImgs = (f, q = regQ(REG.id, true)) => Promise.all([loadImg(`/api/sat/vis/${satStamp(f.vis)}.png${q}`), loadImg(`/api/sat/snow/${satStamp(f.vis)}.png${q}`).catch(() => null), loadImg(`/api/sat/clm/${satStamp(f.clm)}.png${q}`).catch(() => null)]);
 /** Zusammengesetztes Wolkenbild (Canvas) und Zeiten, höchstens alle 5 Minuten neu. */
 async function satClouds(force) {
-  if (!force && SAT.cv && Date.now() - SAT.at < 5 * 60000) return SAT;
-  const r = await fetch('/api/sat', { cache: 'no-store' }), j = await r.json().catch(() => ({}));
+  const id = REG.id;
+  if (!force && SAT.cv && SAT.reg === id && Date.now() - SAT.at < 5 * 60000) return SAT;
+  const r = await fetch('/api/sat' + regQ(id, true), { cache: 'no-store' }), j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Satellit nicht verfügbar');
-  const key = j.vis + j.clm;
+  const key = id + j.vis + j.clm;
   if (key !== SAT.key) {
-    const g = await thermalGrid(), [vis, snow, clm] = await satImgs(j);
-    SAT.cv = satPaint(satPrep(g, vis, snow, clm)); SAT.key = key;
+    const g = await thermalGrid(id), [vis, snow, clm] = await satImgs(j, regQ(id, true)), cv = satPaint(satPrep(g, vis, snow, clm));
+    if (id !== REG.id) return satClouds(force);                  // inzwischen andere Region
+    SAT.cv = cv; SAT.key = key;
   }
-  SAT.info = j; SAT.at = Date.now();
+  SAT.info = j; SAT.at = Date.now(); SAT.reg = id;
   return SAT;
 }
 /** Film der letzten zwei Stunden: [{ t (ms), iso, cv, key }], älteste zuerst. Helligkeit über drei Bilder geglättet, damit nichts flackert.
@@ -113,17 +115,19 @@ async function satClouds(force) {
 async function satFilm(onStep) {
   const s = await satClouds(false), fr = s.info?.frames || [];
   if (fr.length < 2) throw new Error('zu wenig Bilder bei Tag für einen Film');
-  const key = fr[0].vis + fr.at(-1).vis;
+  const id = REG.id, key = id + fr[0].vis + fr.at(-1).vis;
   if (SAT.film?.key === key) return SAT.film;
-  SAT.filmReq ||= (async () => {
-    const g = await thermalGrid(); let done = 0;
+  if (SAT.filmReg !== id) SAT.filmReq = null;
+  SAT.filmReg = id;
+  const lauf = SAT.filmReq ||= (async () => {
+    const g = await thermalGrid(id); let done = 0;
     onStep?.(0, fr.length);
     // je 3 Bilder gleichzeitig: schnell, ohne den Server mit 39 Anfragen auf einmal zu überfahren
     const preps = new Array(fr.length); let next = 0;
     await Promise.all([0, 1, 2].map(async () => {
       while (next < fr.length) {
         const k = next++;
-        try { const [v, sn, cm] = await satImgs(fr[k]); preps[k] = satPrep(g, v, sn, cm); } catch { preps[k] = null; }
+        try { const [v, sn, cm] = await satImgs(fr[k], regQ(id, true)); preps[k] = satPrep(g, v, sn, cm); } catch { preps[k] = null; }
         onStep?.(++done, fr.length);
       }
     }));
@@ -134,10 +138,11 @@ async function satFilm(onStep) {
       const cv = satPaint(x.p, nb[nb.length >> 1]);
       return { t: Date.parse(x.f.vis), iso: x.f.vis, cv, key: 'film' + x.f.vis };
     });
-    SAT.film = { key, frames };
-    return SAT.film;
-  })().finally(() => { SAT.filmReq = null; });
-  return SAT.filmReq;
+    const film = { key, frames };
+    if (id === REG.id) SAT.film = film;
+    return film;
+  })().finally(() => { if (SAT.filmReg === id) SAT.filmReq = null; });
+  return lauf;
 }
 /** Abspielen: u läuft von 0 bis zum letzten Bild (1 Bild = FILM_MS), danach kurz stehen und von vorn. Zwischen zwei Bildern weich überblendet. */
 const SAT_FILM_MS = 650, SAT_FILM_HOLD = 1400;
@@ -158,7 +163,7 @@ async function satFilmMap(on) {
   try { film = await satFilm((k, n) => satChipText(`Film lädt ${k} von ${n} Bildern`)); }
   catch (e) { btn?.classList.remove('busy'); satChipText('Satellitenfilm: ' + errTxt(e)); return; }
   finally { btn?.classList.remove('busy'); }
-  if (!SAT.layer || !store.get('ov', {}).sat) return;
+  if (!SAT.layer || !store.get('ov', {}).sat || !film.key.startsWith(REG.id + '2')) return;
   const fr = film.frames, t0 = performance.now();
   SAT.playing = true; btn?.setAttribute('aria-pressed', 'true');
   let lastLbl = '';
@@ -188,8 +193,8 @@ async function setSat(on) {
   if (!chip.querySelector('.sat-txt')) chip.innerHTML = `<button type="button" class="sat-play film-btn" data-act="satfilm" aria-pressed="false" aria-label="Wolken der letzten 2 Stunden abspielen" title="Letzte 2 Stunden abspielen">${PLAY_SVG}</button><span class="sat-txt"></span>`;
   const draw = async force => {
     try {
-      const s = await satClouds(force), g = await thermalGrid();
-      if (SAT.playing) return;
+      const id = REG.id, s = await satClouds(force), g = await thermalGrid(id);
+      if (SAT.playing || id !== REG.id) return;
       if (!store.get('ov', {}).sat) return;
       if (!SAT.layer) {
         if (!M.map.getPane('sat')) M.map.createPane('sat').style.zIndex = 430;
@@ -326,7 +331,7 @@ async function updateAir() {
 /** Lufträume an einem Punkt als Liste für das Info-Blatt ('' = keine). */
 function airHere(lat, lon) {
   if (!AIR.list || !window.AFCAir) return '';
-  const g = T.grid, ground = g ? g.elev[Math.round((lat - g.la0) / g.dla) * g.nx + Math.round((lon - g.lo0) / g.dlo)] || 0 : 0;
+  const g = T.grid, gx = g ? Math.round((lon - g.lo0) / g.dlo) : -1, gy = g ? Math.round((lat - g.la0) / g.dla) : -1, ground = g && gx >= 0 && gy >= 0 && gx < g.nx && gy < g.ny ? g.elev[gy * g.nx + gx] : 0;
   const here = window.AFCAir.airspaceAt(AIR.list, lat, lon, ground).filter(a => AIR_STYLE[a.kind] && airOn(a.kind));
   if (!here.length) return '';
   return `<h3 class="why-h">Luftraum hier</h3><ul class="air-list">${here.map(a => `<li style="--c:${AIR_STYLE[a.kind].color}"><b>${esc(a.name)}</b>${a.type || a.cls ? ` <span class="fine">(${esc(a.type || a.cls)})</span>` : ''}<br><span class="fine">${esc(a.lo.text)} bis ${esc(a.hi.text)} · ${AIR_RULE[a.kind]}${a.hx || /\bHX\b/.test(a.name) ? ' · nur zeitweise aktiv (HX), ohne Bestätigung als aktiv behandeln' : ''}${a.dabs ? ' · Aktivzeiten im DABS' : ''}${airGilt(a.v)}${a.freq ? ' · ' + esc(a.freq) : ''}${a.info ? '<br>' + esc(a.info) : ''}</span></li>`).join('')}</ul>`;
@@ -616,10 +621,11 @@ function initMap() {
   if (ov.radar) setRadar(true);
   if (ov.sat) setSat(true);
   syncLayerPanel();
-  M.map.on('moveend', () => { if (obstOn()) updateObst(); });
+  M.map.on('moveend', () => { regMap(); if (obstOn()) updateObst(); });
   if (ov.obst) updateObst();
   M.map.on('click', e => { if (RT.active) routeClick(e.latlng); else if (T.modes.size && T.data) mapSheet('thermal', e.latlng); else if (airHere(e.latlng.lat, e.latlng.lng)) mapSheet('air', e.latlng); else $('#mapSheet').hidden = true; });
   updateAir();
+  for (const q of ['#v3dDlg', '#pvDlg', '#siteDlg']) $(q)?.addEventListener('close', regMap);   // 3D zeigte vielleicht eine andere Region
   return true;
 }
 /** Im Modus «Wind jetzt» bekommen Stationen, an denen die Prognose deutlich daneben liegt, einen Ring; Antippen zeigt beide Werte. */
@@ -664,6 +670,7 @@ function drawStations() {
 function renderMap() {
   syncWindBar();
   if (!initMap()) return;
+  regMap();
   updateWind();
   updateThermal();
   setTimeout(() => M.map.invalidateSize(), 50);
@@ -808,7 +815,7 @@ const WindLayer = typeof L === 'undefined' ? null : L.Layer.extend({
     const hw = (se.lng - nw.lng) / 2 * mLon, hh = (nw.lat - se.lat) / 2 * mLat, g = T.grid;
     if (!g && !this._gridAsked) { this._gridAsked = true; thermalGrid().then(() => this._map && this._reset()).catch(() => {}); }
     const toGeo = (x, z) => [cLat - z / mLat, cLon + x / mLon];
-    const flat = W.level === '700' || !g;                         // auf 3000 m strömt die Luft frei über die Berge
+    const flat = W.level === '700' || W.reg === 'ch' || !g;                         // auf 3000 m strömt die Luft frei über die Berge
     const hAt = (x, z) => { if (flat) return 0; const [la, lo] = toGeo(x, z), i = Math.round((lo - g.lo0) / g.dlo), j = Math.round((la - g.la0) / g.dla); return i < 0 || j < 0 || i >= g.nx || j >= g.ny ? 0 : g.elev[j * g.nx + i] || 0; };
     const sc = { R: Math.max(hw, hh) * 1.02, ex: 1, toGeo, _meshH: hAt };
     this._sample = (lat, lon) => { const w = windSample(this._d, lat, lon); if (!w) return null; return { g: this._g ? terrainFlow(w, this._g, lat, lon) || w : w, a: w }; };
@@ -944,6 +951,7 @@ function syncWindBar() {
   }
   $('#windBar').classList.toggle('any', W.level !== 'off' || T.modes.size > 0 || FILM.playing);
   const parts = [W.level === 'off' ? null : (nw ? 'Wind jetzt ' : 'Wind ') + ({ '10m': 'Boden', 800: '2000 m', 700: '3000 m' })[W.level], T_MODES.filter(m => T.modes.has(m)).map(m => T_NAMES[m]).join(', ')].filter(Boolean);
+  if (parts.length && T.modes.size && (REG.id !== 'be' || windReg() === 'ch')) parts.push(regName());   // Wärmekarten gibt es je Region
   $('#barSum').textContent = parts.length ? parts.join(' · ') : 'Wind und Aufwind: aus';
   const lb = $('.map-tools [data-act="layers"]'); if (lb) lb.classList.toggle('on', parts.length > 0);
 }
@@ -952,12 +960,12 @@ async function updateWind() {
   syncWindBar();
   if (!M.map || !WindLayer) return;
   if (W.level === 'off') { if (W.layer) { M.map.removeLayer(W.layer); W.layer = null; } return; }
-  if (FILM.playing) { if (!W.layer) W.layer = new WindLayer().addTo(M.map); windTerrain(); return filmDraw(); }
-  const now = nowMode(), key = now ? `${W.level}|${nowKey()}` : `${W.level}|${windTimeIso()}`, req = ++W.req;
+  if (FILM.playing) { W.reg = REG.id; if (!W.layer) W.layer = new WindLayer().addTo(M.map); windTerrain(); return filmDraw(); }
+  const now = nowMode(), rg = windReg(), key = rg + '|' + (now ? `${W.level}|${nowKey()}` : `${W.level}|${windTimeIso()}`), req = ++W.req;
   let d = W.cache.get(key);
   if (!d) {
     try {
-      const r = await fetch(now ? `/api/wind?level=${W.level}&now=1` : `/api/wind?level=${W.level}&t=${encodeURIComponent(windTimeIso())}`);
+      const r = await fetch((now ? `/api/wind?level=${W.level}&now=1` : `/api/wind?level=${W.level}&t=${encodeURIComponent(windTimeIso())}`) + regQ(rg));
       if (r.status === 202) { mapMsg('Windkarte wird noch geladen, bitte in einer Minute nochmals versuchen.'); setTimeout(() => mapMsg(''), 6000); return; }
       if (!r.ok) throw new Error(r.status === 404 ? 'keine Daten für diese Zeit' : 'Fehler ' + r.status);
       d = await r.json();
@@ -966,6 +974,7 @@ async function updateWind() {
     } catch (err) { if (req === W.req) { mapMsg('Windkarte: ' + errTxt(err)); setTimeout(() => mapMsg(''), 6000); } return; }
   }
   if (req !== W.req || W.level === 'off') return;
+  W.reg = rg;
   if (!W.layer) W.layer = new WindLayer().addTo(M.map);
   windTerrain();
   W.layer.setData(d);
@@ -977,22 +986,63 @@ async function updateWind() {
 /** Am Boden folgt die Strömung dem Gelände; in der Höhe strömt sie frei darüber. */
 function windTerrain() {
   if (!W.layer) return;
-  if (W.level !== '10m') return W.layer.setTerrain(null);
+  if (W.level !== '10m' || W.reg === 'ch') return W.layer.setTerrain(null);
   if (T.grid) return W.layer.setTerrain(T.grid);
   thermalGrid().then(g => { if (W.layer && W.level === '10m') W.layer.setTerrain(g); }).catch(() => {});
 }
+
+/* ---- Regionen der Schweiz (13.2, Server: lib/regionen.js): Gelände, Wetterkarten und 3D gelten immer für ein Fenster von der
+   Grösse des Berner Oberlands. Welches, entscheidet die Mitte der Karte oder der geöffnete Ort. So lädt das Handy nie die
+   ganze Schweiz. Ohne Angabe liefert der Server das Berner Oberland. */
+const REG = { id: 'be' };
+const regList = () => S.plan?.regionen || [];
+const regName = (id = REG.id) => regList().find(r => r.id === id)?.name || 'Berner Oberland';
+const regQ = (id = REG.id, first = false) => (id === 'be' ? '' : `${first ? '?' : '&'}r=${id}`);
+/** Wie weit innen ein Ort im Fenster liegt: 1 = Mitte, 0 = Rand, negativ = ausserhalb (gleich wie lage() im Server). */
+function regIn(r, lat, lon) { const h = (r.ny - 1) * r.dla / 2, b = (r.nx - 1) * r.dlo / 2; return Math.min(1 - Math.abs(lat - r.la0 - h) / h, 1 - Math.abs(lon - r.lo0 - b) / b); }
+/** Region eines Orts; im Kern des Berner Oberlands immer 'be', sonst das Fenster, in dem er am weitesten innen liegt. null ausserhalb der Schweiz. */
+function regFor(lat, lon) {
+  if (lat >= 46.38 && lat <= 46.84 && lon >= 7.18 && lon <= 8.34) return 'be';
+  let best = null, v = 0;
+  for (const r of regList()) { const w = regIn(r, lat, lon); if (w > v) { best = r.id; v = w; } }
+  return best;
+}
+/** Region wechseln: Bilder der alten weg, was eingeschaltet ist, kommt für die neue. */
+function regSet(id) {
+  if (!id || id === REG.id) return;
+  if (FILM.playing || FILM.busy) filmStop();
+  REG.id = id; T.req++; T.data = null; SAT.req = (SAT.req || 0) + 1;
+  FILM.frames = null; FILM.date = null; FILM.req++; RT.fields.clear(); ICHM.k = ''; W.ft = null;
+  if (!M.map) return;
+  for (const m of Object.keys(T.layers)) { M.map.removeLayer(T.layers[m]); delete T.layers[m]; }
+  if (SAT.layer) { satFilmMap(false); M.map.removeLayer(SAT.layer); SAT.layer = null; }
+  if (!onMap()) return;
+  updateWind(); updateThermal(); liveLoad();
+  if (store.get('ov', {}).sat) setSat(true);
+}
+/** Region des geöffneten Orts (3D, Flugspur, Startplatz). */
+const regTo = (lat, lon) => { if (num(lat) && num(lon)) regSet(regFor(lat, lon) || REG.id); };
+/** Region der Kartenmitte. Am Rand bleibt die bisherige, bis die Mitte deutlich drüben liegt (kein Hin und Her). */
+function regMap() {
+  if (!M.map || !onMap() || ['#v3dDlg', '#pvDlg', '#siteDlg'].some(q => $(q)?.open)) return;
+  const c = M.map.getCenter(), cur = regList().find(r => r.id === REG.id), to = regFor(c.lat, c.lng);
+  if (to && to !== REG.id && !(cur && to !== 'be' && regIn(cur, c.lat, c.lng) > 0.3)) return regSet(to);
+  if (W.layer && W.reg !== windReg()) updateWind();
+}
+/** Weit herausgezoomt zeigt die Windkarte die ganze Schweiz grob (9 km), sonst die Region fein (1 km). */
+const windReg = () => (M.map && M.map.getZoom() < 9.5 && regList().length ? 'ch' : REG.id);
 
 /* ---- Thermik-Wärmekarte: Schätzung aus Sonne auf dem Hang, Thermikhöhe, Geländeform und Wolken.
    Soaring-Ansicht: wo der Wind frontal auf einen steilen Hang trifft (Hangaufwind, auch ohne Thermik).
    Das Geländeraster (ca. 250 m) kommt einmal vom Server, die Wetterwerte je Stunde aus /api/thermal. */
 const T_MODES = ['sun', 'thermal', 'soar', 'lee'], T_NAMES = { sun: 'Sonne', thermal: 'Thermik', soar: 'Soaring', lee: 'Lee' };
-const T = { modes: new Set(), layers: {}, grid: null, gridReq: null, cache: new Map(), layer: null, data: null, req: 0 };
+const T = { modes: new Set(), layers: {}, grids: {}, gridReqs: {}, get grid() { return this.grids[REG.id] || null; }, cache: new Map(), layer: null, data: null, req: 0 };
 const D2R = Math.PI / 180;
 
-async function thermalGrid() {
-  if (T.grid) return T.grid;
-  T.gridReq ??= (async () => {
-    const r = await fetch('/terrain-grid.bin');
+async function thermalGrid(id = REG.id) {
+  if (T.grids[id]) return T.grids[id];
+  T.gridReqs[id] ??= (async () => {
+    const r = await fetch('/terrain-grid.bin' + regQ(id, true));
     if (!r.ok) throw new Error('Geländeraster fehlt (' + r.status + ')');
     const buf = await r.arrayBuffer(), dv = new DataView(buf), hl = dv.getUint32(0, true);
     const g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
@@ -1001,8 +1051,8 @@ async function thermalGrid() {
     // Optional: Thermik aus Flügen (kk7), auf diesem Mac mit tools/calibrate-kk7.js erzeugt
     let kk7 = null;
     try {
-      const rk = await fetch('/kk7-grid.bin');
-      if (rk.ok) {
+      const rk = id === 'be' ? await fetch('/kk7-grid.bin') : null;
+      if (rk?.ok) {
         const kb = await rk.arrayBuffer(), kl = new DataView(kb).getUint32(0, true), km = JSON.parse(new TextDecoder().decode(new Uint8Array(kb, 4, kl)));
         if (km.nx === g.nx && km.ny === g.ny) kk7 = new Uint8Array(kb, 4 + kl, N);
       }
@@ -1010,7 +1060,7 @@ async function thermalGrid() {
     // Bodenbedeckung (BFS Arealstatistik, tools/landcover.js): Thermikfaktor je Zelle × 100, 0 = keine Daten
     let land = null;
     try {
-      const rl = await fetch('/landcover-grid.bin');
+      const rl = await fetch('/landcover-grid.bin' + regQ(id, true));
       if (rl.ok) { const lb = await rl.arrayBuffer(), ll = new DataView(lb).getUint32(0, true), lm = JSON.parse(new TextDecoder().decode(new Uint8Array(lb, 4, ll))); if (lm.nx === g.nx && lm.ny === g.ny) land = new Uint8Array(lb, 4 + ll, N); }
     } catch {}
     // Bodenfaktor im Verhältnis zum Mittel seiner Umgebung (rund 1 km wie ICON-CH1): ICON kennt den Boden grob schon,
@@ -1024,25 +1074,27 @@ async function thermalGrid() {
         const v = land[y * g.nx + x]; landRel[y * g.nx + x] = v && n ? v / (sm / n) : 1;
       }
     }
-    T.grid = { ...g, kk7, land, landRel, elev: copy(Uint16Array, o, N), slope: new Uint8Array(buf, o + 2 * N, N), aspect: new Uint8Array(buf, o + 3 * N, N), form: new Int8Array(buf, o + 4 * N, N) };
-    return T.grid;
-  })().catch(e => { T.gridReq = null; throw e; });
-  return T.gridReq;
+    // höchstens drei Regionen im Speicher
+    const alt = Object.keys(T.grids).filter(k => k !== REG.id); if (alt.length > 2) { delete T.grids[alt[0]]; delete T.gridReqs[alt[0]]; }
+    return (T.grids[id] = { ...g, region: id, kk7, land, landRel, elev: copy(Uint16Array, o, N), slope: new Uint8Array(buf, o + 2 * N, N), aspect: new Uint8Array(buf, o + 3 * N, N), form: new Int8Array(buf, o + 4 * N, N) });
+  })().catch(e => { delete T.gridReqs[id]; throw e; });
+  return T.gridReqs[id];
 }
 
 /** Schneekarte aus ICON-CH1 (MeteoSchweiz) auf dem Geländeraster: 0-100 % je Zelle, 255 = keine Daten. Alle 30 Minuten neu gefragt. */
-const SNOW = { at: 0, data: null, t: null, req: null };
-async function snowGrid() {
-  if (SNOW.data && Date.now() - SNOW.at < 30 * 60000) return SNOW.data;
-  SNOW.req ??= (async () => {
+const SNOW = { r: {}, get data() { return this.r[REG.id]?.data || null; } };
+async function snowGrid(id = REG.id) {
+  const N = SNOW.r[id] ??= { at: 0, data: null, t: null, req: null };
+  if (N.data && Date.now() - N.at < 30 * 60000) return N.data;
+  N.req ??= (async () => {
     try {
-      const r = await fetch('/api/schnee');
-      if (r.status === 200) { const g = await thermalGrid(), b = new Uint8Array(await r.arrayBuffer()); if (b.length === g.nx * g.ny) { SNOW.data = b; SNOW.t = r.headers.get('X-AFC-Time'); } }
+      const r = await fetch('/api/schnee' + regQ(id, true));
+      if (r.status === 200) { const g = await thermalGrid(id), b = new Uint8Array(await r.arrayBuffer()); if (b.length === g.nx * g.ny) { N.data = b; N.t = r.headers.get('X-AFC-Time'); } }
     } catch {}
-    SNOW.at = Date.now(); SNOW.req = null;
-    return SNOW.data;
+    N.at = Date.now(); N.req = null;
+    return N.data;
   })();
-  return SNOW.req;
+  return N.req;
 }
 /** Wetterwert am Ort (bilinear, fehlende Rasterpunkte werden übersprungen). */
 function fieldAt(d, arr, lat, lon) {
@@ -1097,7 +1149,7 @@ function thermalCell(d, g, k, lat, lon) {
   // Boden (BFS Arealstatistik): Fels und Geröll heizen schneller, Wald träger, Wasser und Gletscher kaum
   const land = g.land && g.land[k] ? g.land[k] / 100 : null, fLand = shf != null ? Math.min(1.6, Math.max(0.2, g.landRel?.[k] ?? 1)) : land ?? 1;
   // Schnee (ICON-CH1): weisser Boden wirft die Sonne zurück und heizt kaum
-  const sn = SNOW.data && SNOW.data.length === g.elev.length && SNOW.data[k] <= 100 ? SNOW.data[k] : null, fSnow = sn == null || shf != null ? 1 : 1 - 0.85 * sn / 100;
+  const sd = SNOW.r[g.region]?.data, sn = sd && sd.length === g.elev.length && sd[k] <= 100 ? sd[k] : null, fSnow = sn == null || shf != null ? 1 : 1 - 0.85 * sn / 100;
   let v = heat * fReach * fForm * fSlope * fStrength * fCloud * fFlights * fLand * fSnow;
   // Lee: hinter Kreten zerreisst oder unterdrückt absinkende Luft die Thermik (nur rechnen, wo es überhaupt Thermik gibt)
   let lee = 0;
@@ -1352,11 +1404,11 @@ function soarWhy(c) {
 }
 
 /** Thermik- und Winddaten einer Stunde (zwischengespeichert); null, solange der Server noch lädt. */
-async function thermalData(iso) {
-  const key = iso === 'now' ? nowKey() : iso;
+async function thermalData(iso, id = REG.id) {
+  const key = id + '|' + (iso === 'now' ? nowKey() : iso);
   let d = T.cache.get(key);
   if (d) return d;
-  const [r] = await Promise.all([fetch(iso === 'now' ? '/api/thermal?now=1' : `/api/thermal?t=${encodeURIComponent(iso)}`), snowGrid()]);   // Schnee vor dem ersten Bild
+  const [r] = await Promise.all([fetch((iso === 'now' ? '/api/thermal?now=1' : `/api/thermal?t=${encodeURIComponent(iso)}`) + regQ(id)), snowGrid(id)]);   // Schnee vor dem ersten Bild
   if (r.status === 202) return null;
   if (!r.ok) throw new Error(r.status === 404 ? 'keine Daten für diese Zeit' : 'Fehler ' + r.status);
   d = await r.json();
@@ -1549,7 +1601,7 @@ async function filmLoad() {
   const date = S.plan?.dates?.[S.day];
   if (!date) throw new Error('noch keine Wetterdaten');
   if (FILM.frames && FILM.date === date && Date.now() - FILM.loadedAt < 30 * 60000) return FILM.frames;   // nach 30 Minuten frisch holen (neue Prognose)
-  const r = await fetch(`/api/film?t=${encodeURIComponent(filmIso(date, FILM.H0))}&n=${FILM.H1 - FILM.H0 + 1}`);
+  const id = REG.id, r = await fetch(`/api/film?t=${encodeURIComponent(filmIso(date, FILM.H0))}&n=${FILM.H1 - FILM.H0 + 1}${regQ(id)}`);
   if (r.status === 202) throw new Error('die Daten werden noch geladen, bitte in einer Minute nochmals versuchen');
   if (!r.ok) throw new Error(r.status === 404 ? 'für diesen Tag gibt es keine Stundenwerte' : 'Fehler ' + r.status);
   const j = await r.json();
@@ -1559,15 +1611,16 @@ async function filmLoad() {
     if (i < 0 || i >= frames.length) continue;
     const iso = filmIso(date, FILM.H0 + i);
     // gleiche Daten wie die Einzelstunde: was schon gerechnet ist, wird wiederverwendet
-    const d = T.cache.get(iso) || { ...h, grid: j.grid, fetchedAt: j.fetchedAt, img: {} };
+    const ck = id + '|' + iso, d = T.cache.get(ck) || { ...h, grid: j.grid, fetchedAt: j.fetchedAt, img: {} };
     d.film ??= {};
-    if (!T.cache.has(iso)) T.cache.set(iso, d);
+    if (!T.cache.has(ck)) T.cache.set(ck, d);
     frames[i] = d;
   }
   if (frames.filter(Boolean).length < 2) throw new Error('für diesen Tag gibt es zu wenig Stundenwerte');
   // Lücken am Rand (z.B. letzter Prognosetag) mit der nächsten vorhandenen Stunde füllen
   for (let i = 1; i < frames.length; i++) frames[i] ??= frames[i - 1];
   for (let i = frames.length - 2; i >= 0; i--) frames[i] ??= frames[i + 1];
+  if (id !== REG.id) throw new Error('andere Region gewählt, bitte nochmals starten');
   Object.assign(FILM, { frames, date, loadedAt: Date.now() });
   return frames;
 }
