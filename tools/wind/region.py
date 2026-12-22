@@ -127,15 +127,17 @@ def rechne(ordner):
     import shutil, time
     import windninja as W
     K = os.cpu_count() or 4; schlecht = []
-    # Bricht OpenFOAM ab, hilft meist eine andere Aufteilung, sonst ein gröberes Netz (steht dann im Protokoll)
+    # Bricht OpenFOAM ab oder läuft es davon, hilft meist eine andere Aufteilung, sonst 1 Grad daneben (weit unter der Genauigkeit
+    # des Modells), zuletzt ein gröberes Netz. Was half, steht im Protokoll.
+    k2 = max(2, K // 2)
     for d in W.DIRS:
         ziel = os.path.join(ordner, W.name(d) + '_vel.asc')
-        for netz, n in (('fine', K), ('fine', max(2, K // 2)), ('fine', 1), ('medium', K)):
+        for netz, n, dreh in (('fine', K, 0), ('fine', k2, 0), ('fine', 1, 0), ('fine', k2, 1), ('fine', k2, -1), ('medium', k2, 0), ('medium', 1, 0)):
             if os.path.exists(ziel): break
             t = time.time(); arb = tempfile.mkdtemp(dir=ordner); shutil.copy(os.path.join(ordner, 'dem.tif'), arb)
             r = subprocess.run(['WindNinja_cli', '--num_threads', str(n), '--elevation_file', 'dem.tif', '--momentum_flag', 'true', '--mesh_choice', netz,
                                 '--initialization_method', 'domainAverageInitialization', '--input_speed', str(W.SPEED), '--input_speed_units', 'kph',
-                                '--input_direction', f'{d:g}', '--input_wind_height', '10', '--units_input_wind_height', 'm', '--output_wind_height', '10',
+                                '--input_direction', f'{(d + dreh) % 360:g}', '--input_wind_height', '10', '--units_input_wind_height', 'm', '--output_wind_height', '10',
                                 '--units_output_wind_height', 'm', '--vegetation', 'grass', '--write_ascii_output', 'true', '--ascii_out_resolution', '100',
                                 '--units_ascii_out_resolution', 'm', '--output_speed_units', 'kph', '--time_zone', 'Europe/Zurich'],
                                cwd=arb, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -147,7 +149,7 @@ def rechne(ordner):
             if grund:
                 for art in ('vel', 'ang'): os.remove(os.path.join(ordner, W.name(d) + f'_{art}.asc'))
                 print(grund, flush=True)
-            print(f'{d:5.1f} Grad, {netz}, {n} Kerne: {"gut" if os.path.exists(ziel) else "abgebrochen"} ({time.time() - t:.0f} s)', flush=True)
+            print(f'{d:5.1f} Grad{f" ({dreh:+d})" if dreh else ""}, {netz}, {n} Kerne: {"gut" if os.path.exists(ziel) else "abgebrochen"} ({time.time() - t:.0f} s)', flush=True)
             if not os.path.exists(ziel): print(r.stdout[-600:], flush=True)
         if not os.path.exists(ziel): schlecht.append(d)
     if schlecht: raise SystemExit(f'Richtungen ohne Ergebnis: {schlecht}')
