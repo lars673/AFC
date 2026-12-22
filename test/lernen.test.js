@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { appQuelle } from './app-quelle.js';
 import { LESSONS, SECTIONS, ANIM_3D, checkLessons, quizItems, isReady, lessonById } from '../lib/lernen.js';
 
 test('Lernen: alle Lektionen vollständig und eindeutig (Stufe, Gefahr, Warnkasten, Quellen, Quiz)', () => {
@@ -26,7 +27,7 @@ test('Lernen: Quizfragen je Thema für den Flugschul-Modus, richtige Antwort zue
 
 test('Lernen: Reiter ersetzt Lage, Lage-Tabelle steckt aufklappbar im Entscheid', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const app = appQuelle();
   assert.match(html, /data-tab="learn"/);
   assert.doesNotMatch(html, /data-tab="lage"/);
   assert.match(html, /src="\/lernen\.js"/);

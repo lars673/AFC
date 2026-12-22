@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { appQuelle } from './app-quelle.js';
 import { readGrid, elevAt } from '../lib/pano.js';
 import { estimateWind } from '../lib/igc.js';
 import { demoFlight } from '../lib/go-demo.js';
@@ -202,7 +203,7 @@ test('Zahlenformat für die Flugkarte', () => {
 
 test('Reiter «AFC Go» ersetzt «Flugtag», alter Reiter und alte Links führen zu AFC Go, Hinweis wörtlich', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const app = appQuelle();
   // bis AFC Go für alle frei ist, steht im HTML «Flugtag»; goTab() macht daraus «AFC Go» für Admins, die iPhone-App und mit AFC_GO=1 für alle
   assert.match(html, /data-tab="go"[^>]*>.*<span>Flugtag<\/span>/);
   assert.match(app, /true: '<svg[^']*<span>AFC Go<\/span>'/);
