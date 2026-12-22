@@ -197,7 +197,8 @@ def speichern(im, daten, z, x, y, path):
     a = wassermaske(daten, z, x, y)
     if a is not None:
         im = im.convert('RGBA'); im.putalpha(a)
-    im.save(path, 'WEBP', quality=WEBP_Q, method=6, alpha_quality=90, exact=True)
+    im.save(path + '.tmp', 'WEBP', quality=WEBP_Q, method=6, alpha_quality=90, exact=True)
+    os.replace(path + '.tmp', path)                        # erst ganz fertig unter dem richtigen Namen: ein Abbruch hinterlässt nichts Halbes
 
 
 def kachel_bild(Q, z, x, y, res):
@@ -224,8 +225,9 @@ def schreibe_h(path, h, kinder):
     dlt = np.clip(dlt, -32768, 32767).astype('<i2')
     inner = h[1:-1, 1:-1]
     head = b'AFH1' + struct.pack('<BBHff', kinder, 0, 0, float(inner.min()), float(inner.max()))
-    with open(path, 'wb') as f:
+    with open(path + '.tmp', 'wb') as f:
         f.write(gzip.compress(head + dlt.tobytes(), 9, mtime=0))
+    os.replace(path + '.tmp', path)
 
 
 def kinder_maske(K, z, x, y):
