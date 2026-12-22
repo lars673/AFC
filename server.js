@@ -1006,10 +1006,11 @@ function airspacePayload() {
   return state.airPacked.pk;
 }
 
-/* ---- Start- und Landeplätze der ganzen Schweiz (SHV, lib/shvplaetze.js). Ausschalten mit AFC_PLAETZE=0, falls der
-   SHV der Nutzung nicht zustimmt. Diese Plätze haben noch keinen Score: Die App zeigt Prognose, Messungen und Angaben des
+/* ---- Start- und Landeplätze der ganzen Schweiz (SHV, lib/shvplaetze.js). Bis der SHV schriftlich zustimmt, sieht
+   sie nur der Admin (Lars, 22.12.2026). AFC_PLAETZE=1 schaltet sie für alle frei, AFC_PLAETZE=0 ganz aus. Diese Plätze haben noch keinen Score: Die App zeigt Prognose, Messungen und Angaben des
    Vereins. Die 43 Plätze aus lib/sites.json bleiben, wie sie sind, und bekommen nur die Angaben des SHV dazu. */
-const PLAETZE_ON = process.env.AFC_PLAETZE !== '0';
+const PLAETZE_ON = process.env.AFC_PLAETZE !== '0', PLAETZE_ALLE = process.env.AFC_PLAETZE === '1';
+const darfPlaetze = req => PLAETZE_ON && (PLAETZE_ALLE || isAdmin(req));
 const GELAENDE_FILE = () => path.join(dataDir, 'plaetze-gelaende.json');
 const PLATZ_WETTER_FILE = () => path.join(dataDir, 'platz-wetter.json');
 const PLATZ = { byId: new Map(), bySite: {}, belegt: new Set(), gelaende: {}, wetter: null, cache: {}, pk: null };
@@ -1259,8 +1260,7 @@ function regionStand(id) {
     wind: da ? { at: new Date(wg.run?.ch2 || wg.fetchedAt).toISOString(), src: wg.run ? 'MeteoSchweiz' : 'Open-Meteo' } : null,
     fein: !!state.fein?.t.includes(ms) || (id === START_REGION && !!ingest.iconch?.ok),
     stationen: stationsPayload(true).filter(hier).length,
-    startplaetze: RANKED.filter(hier).length, score: RANKED.some(hier),
-    neu: [...PLATZ.byId.values()].filter(x => x.y === 'start' && !PLATZ.belegt.has(x.id) && platzRegion(x.lat, x.lon) === id).length
+    startplaetze: RANKED.filter(hier).length, score: RANKED.some(hier)
   };
 }
 /** Region einer Anfrage (?r=gr), ohne Angabe das Berner Oberland. null, wenn es sie nicht gibt. */
@@ -3085,11 +3085,11 @@ const server = http.createServer(async (req, res) => {
         return sendPacked(req, res, pk);
       }
       if (req.method === 'GET' && p === '/api/plaetze') {
-        if (!PLAETZE_ON) return sendJson(req, res, 200, { ok: true, starts: [], landungen: [], bySite: {} });
+        if (!darfPlaetze(req)) return sendJson(req, res, 200, { ok: true, starts: [], landungen: [], bySite: {} });
         return LUFT.plaetze ? sendPacked(req, res, plaetzePayload()) : sendJson(req, res, 202, { warming: true, error: ingest.plaetze?.error || null });
       }
       if (req.method === 'GET' && p === '/api/platz') {
-        const x = PLAETZE_ON && PLATZ.byId.get(u.searchParams.get('id') || '');
+        const x = darfPlaetze(req) && PLATZ.byId.get(u.searchParams.get('id') || '');
         return x ? sendJson(req, res, 200, platzPayload(x)) : sendJson(req, res, 404, { error: 'kein Platz mit dieser Kennung' });
       }
       if (req.method === 'GET' && p === '/api/airspace') {

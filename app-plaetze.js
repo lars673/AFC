@@ -8,7 +8,9 @@ const plStart = id => PL.data?.starts.find(x => x.id === id) || null;
 const plOn = () => { const i = $('#layerPanel input[value="plaetze"]'); return i ? i.checked : true; };
 /** Liste laden, höchstens alle sechs Stunden neu. Ohne Freigabe auf dem Server ist sie leer und nichts ändert sich. */
 async function plLoad() {
-  if (PL.data && Date.now() - PL.at < 6 * 3600000) return PL.data;
+  const uid = ME.user?.id || '';   // nach An- oder Abmelden neu fragen: Der Server entscheidet, wer die SHV-Plätze sieht
+  if (PL.data && PL.uid === uid && Date.now() - PL.at < 6 * 3600000) return PL.data;
+  if (PL.uid !== uid) { PL.uid = uid; PL.data = null; PL.det.clear(); }
   PL.req ??= (async () => {
     try {
       const r = await fetch('/api/plaetze', { cache: 'no-cache' });
@@ -31,6 +33,7 @@ function plDraw() {
   if (!PL.layer) { PL.layer = L.layerGroup().addTo(M.map); M.map.on('moveend', plDraw); }
   if (!PL.data) { plLoad().then(d => { if (d) plDraw(); }); return; }
   plLoad();
+  $('#plOv').hidden = !PL.data.starts.length;
   PL.layer.clearLayers();
   const z = M.map.getZoom(), b = M.map.getBounds().pad(0.15), sicht = x => b.contains([x.lat, x.lon]);
   if (PL.data.starts.length && !PL.attr) { M.map.attributionControl?.addAttribution('Startplätze: <a href="https://www.shv-fsvl.ch/" target="_blank" rel="noopener">SHV</a>'); PL.attr = true; }
