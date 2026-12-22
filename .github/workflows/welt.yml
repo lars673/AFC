@@ -12,12 +12,49 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       regionen: ${{ steps.r.outputs.regionen }}
+      blaetter: ${{ steps.r.outputs.blaetter }}
     steps:
       - uses: actions/checkout@v4
       - id: r
-        run: echo "regionen=$(jq -c . tools/welt/auftrag.json)" >> "$GITHUB_OUTPUT"
-  region:
+        run: |
+          echo "regionen=$(jq -c . tools/welt/auftrag.json)" >> "$GITHUB_OUTPUT"
+          echo "blaetter=$(jq -c 'map(split(" ")[0])|unique' tools/welt/auftrag.json)" >> "$GITHUB_OUTPUT"
+  # Listen der Quelldaten, Seen, Namen und Hintergrund jenseits der Grenze: einmal je Blatt, für alle Teile gemeinsam
+  grund:
     needs: auftrag
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        blatt: ${{ fromJSON(needs.auftrag.outputs.blaetter) }}
+    env:
+      AFC_WELT_BLATT: ${{ matrix.blatt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq gdal-bin unzip
+          pip install -q numpy==2.5.3 pillow==13.0.0 pyogrio==0.13.0 rasterio==1.5.2 scipy==1.18.1 shapely==2.2.0
+          df -h . /mnt | cat
+      - name: grundlagen
+        run: sh tools/welt/region.sh "$HOME/daten" "$HOME/out" "$HOME/pakete" 6 grundlagen
+      - name: hintergrund
+        timeout-minutes: 40
+        run: sh tools/welt/region.sh "$HOME/daten" "$HOME/out" "$HOME/pakete" 6 hintergrund
+      # Die Plätze des SHV gehören nicht in eine öffentliche Ablage: jeder Teil holt sie selbst
+      - run: rm -rf "$HOME/daten/names.gpkg" "$HOME/daten/tlm" "$HOME/daten/shv.json"; mv "$HOME/daten" daten; ls -la daten
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grund-${{ matrix.blatt }}
+          path: daten
+          compression-level: 1
+          retention-days: 3
+  region:
+    needs: [auftrag, grund]
+    if: ${{ !cancelled() && needs.auftrag.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     strategy:
@@ -38,13 +75,13 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq gdal-bin unzip
           pip install -q numpy==2.5.3 pillow==13.0.0 pyogrio==0.13.0 rasterio==1.5.2 scipy==1.18.1 shapely==2.2.0
           df -h . /mnt | cat
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: grund-${{ env.AFC_WELT_BLATT }}
+          merge-multiple: true
+          path: daten
+      - run: mv daten "$HOME/daten"
       # Einzelne Schritte mit eigener Zeitgrenze: So ist im laufenden Betrieb sichtbar, wo ein Teil steht, und nichts hängt unbemerkt
-      - name: grundlagen
-        timeout-minutes: 30
-        run: sh tools/welt/region.sh "$HOME/daten" "$HOME/out" "$HOME/pakete" 6 grundlagen
-      - name: hintergrund
-        timeout-minutes: 30
-        run: sh tools/welt/region.sh "$HOME/daten" "$HOME/out" "$HOME/pakete" 6 hintergrund
       - name: kacheln
         timeout-minutes: 280
         run: sh tools/welt/region.sh "$HOME/daten" "$HOME/out" "$HOME/pakete" 6 kacheln
