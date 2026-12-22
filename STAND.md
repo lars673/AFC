@@ -6,6 +6,7 @@
 - 13.3: 345 Startplätze und 210 Landeplätze des SHV (`lib/shvplaetze.js`, `app-plaetze.js`, `/api/plaetze`, `/api/platz`), Prognose je Platz direkt von MeteoSchweiz, Regionswahl und Suche. Neue Plätze zeigen «Score in Prüfung». Bis der SHV zustimmt, sieht sie nur der Admin. Danach `AFC_PLAETZE=1` für alle.
 - ECMWF und Wettervarianten kommen direkt von der Quelle, zählen aber nur im Vergleich. Der Score bleibt gleich (Open-Meteo, 43 Startplätze). Jeden Morgen und Vorabend rechnet AFC zum Vergleich auch ganz ohne Open-Meteo (`lib/quelle.js`, Tabelle `ms_pred`, Ergebnis in `/status.json`).
 - Umstellen mit `AFC_QUELLE=ms` erst, wenn der Vergleich «bereit» meldet: mindestens 14 Tage und kein zusätzlicher gefährlicher Fall.
+- Variometer (nur auf dem Arbeitszweig, nicht live): AFC Go verbindet Variometer über Bluetooth LE (`VarioLink.swift`, `VarioParser.swift`, Knopf «Vario» in `go.js`). Braucht die iPhone-App, also das Apple-Konto, und vor der Freigabe einen Test mit einem echten Gerät.
 - Nur Berner Oberland: Geländewind (OpenFOAM), echte 3D-Welt, eigenes Höhenmodell. Sonst gilt die einfachere Ansicht.
 - Als Nächstes: zweiter Zeitraum (Herbst 2026) auf dem Mac als unabhängige Prüfung, weil die Regeln am Frühling geschärft wurden. Danach Regionen mit Lars' OK in `FREIGEGEBEN` eintragen.
 - Offen vor dem Verkaufsstart im März 2027: schriftliche Zustimmung des SHV für Lufträume und Startplätze.
