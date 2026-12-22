@@ -112,6 +112,17 @@ def hoehe(k, ziel):
     print(f'{k}: {nx} x {ny} Zellen, {Z.min():.0f} bis {Z.max():.0f} m, {np.isfinite(CH).mean():.0%} swissALTI3D')
 
 
+def unplausibel(asc, speed):
+    """OpenFOAM kann «fertig» melden und trotzdem davonlaufen (22.12.2026: 2 von 1088 Richtungen, überall das Vielfache des Winds)."""
+    with open(asc) as f:
+        leer = [float(f.readline().split()[1]) for _ in range(6)][5]
+        a = np.loadtxt(f)
+    a = a[a != leer] / speed
+    if not a.size or not np.isfinite(a).all(): return 'keine gültigen Werte'
+    m, h = float(np.median(a)), float((a > 2.5).mean())         # üblich: Median 0,31 bis 0,92, höchstens 0,7 % über dem 2,5-Fachen
+    return None if 0.2 < m < 1.3 and h < 0.03 else f'unplausibel: Median {m:.2f}, {h:.0%} über dem 2,5-Fachen'
+
+
 def rechne(ordner):
     import shutil, time
     import windninja as W
@@ -132,6 +143,10 @@ def rechne(ordner):
                 L = [f for f in os.listdir(arb) if f.endswith(f'_{art}.asc')]
                 if L and r.returncode == 0: shutil.move(os.path.join(arb, L[0]), os.path.join(ordner, W.name(d) + f'_{art}.asc'))
             shutil.rmtree(arb, ignore_errors=True)
+            grund = os.path.exists(ziel) and unplausibel(ziel, W.SPEED)
+            if grund:
+                for art in ('vel', 'ang'): os.remove(os.path.join(ordner, W.name(d) + f'_{art}.asc'))
+                print(grund, flush=True)
             print(f'{d:5.1f} Grad, {netz}, {n} Kerne: {"gut" if os.path.exists(ziel) else "abgebrochen"} ({time.time() - t:.0f} s)', flush=True)
             if not os.path.exists(ziel): print(r.stdout[-600:], flush=True)
         if not os.path.exists(ziel): schlecht.append(d)
