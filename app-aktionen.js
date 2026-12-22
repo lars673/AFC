@@ -163,7 +163,7 @@ document.addEventListener('click', async e => {
     case 'bakkeydel': if (await ask({ title: 'Mac-Sicherung beenden?', text: 'Der Mac kann danach nichts mehr abholen, bis du einen neuen Schlüssel erstellst.', ok: 'Beenden', danger: true })) { try { await jsonPost('/api/admin/backup/key', undefined, 'DELETE'); await openAdmin('bak'); } catch (e) { toast(errTxt(e)); } } break;
     case 'admusedays': ADM.useDays = Number(b.dataset.v); ADM.use = null; dlg('#siteDlg', adminHtml()); admUseLoad(); break;
     case 'admuseme': ADM.useMe = b.checked; ADM.use = null; dlg('#siteDlg', adminHtml()); admUseLoad(); break;
-    case 'admtab': ADM.tab = b.dataset.v; if (ADM.tab === 'use' && !ADM.use) admUseLoad(); if (ADM.tab === 'wl' && !ADM.wl) admWlLoad(); dlg('#siteDlg', adminHtml()); $('#siteDlg .adm-tabs [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); break;
+    case 'admtab': ADM.tab = b.dataset.v; if (ADM.tab === 'use' && !ADM.use) admUseLoad(); if (ADM.tab === 'learn' && !ADM.zonen) admZonenLoad(); if (ADM.tab === 'wl' && !ADM.wl) admWlLoad(); dlg('#siteDlg', adminHtml()); $('#siteDlg .adm-tabs [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); break;
     case 'admreset': try { const j = await jsonPost('/api/admin/invite', { kind: 'reset', uid: id }); inviteShow(j.code, 'reset'); } catch (err) { toast(errTxt(err)); } break;
     case 'admdel': {
       if (!(await ask({ title: `${b.dataset.v} entfernen?`, text: 'Konto, Flugbuch, Profil und Rückmeldungen werden gelöscht (vorher legt AFC eine Sicherung an).', ok: 'Entfernen', danger: true }))) break;

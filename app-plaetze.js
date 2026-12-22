@@ -127,7 +127,7 @@ function plAngaben(j, { gefahr = true } = {}) {
     ${p.zugang || weg.length || p.gebuehr ? fold('plz', 'Zugang', plKurz(weg.join(', ') || p.zugang || p.gebuehr), `${weg.length ? `<p style="margin:0 0 6px">${esc(weg.join(', '))}</p>` : ''}${p.zugang ? plText(p.zugang) : ''}${p.gebuehr ? `<p style="margin:6px 0 0"><b>Gebühren</b></p>${plText(p.gebuehr)}` : ''}`) : ''}
     ${art.length || p.stufe || p.verein || p.web ? fold('plv', 'Verein und Eignung', esc([p.stufe && 'Schwierigkeit ' + p.stufe, p.verein].filter(Boolean).join(' · ') || art.join(', ')), `${p.stufe ? `<p style="margin:0">Schwierigkeit laut SHV: ${esc(p.stufe)}</p>` : ''}${art.length ? `<p style="margin:0">Geeignet für: ${esc(art.join(', '))}</p>` : ''}${p.verein ? `<p style="margin:0">Zuständig: ${esc(p.verein)}</p>` : ''}${p.web ? `<p style="margin:6px 0 0"><a href="${esc(p.web)}" target="_blank" rel="noopener">Webseite des Vereins</a></p>` : ''}`) : ''}`;
 }
-const plTagName = d => { const n = Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(todayKey() + 'T12:00:00Z')) / 86400000); return n === 0 ? 'Heute' : n === 1 ? 'Morgen' : new Date(d + 'T12:00:00').toLocaleDateString('de-CH', { weekday: 'long' }); };
+const plTagName = d => { const n = Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(todayKey() + 'T12:00:00Z')) / 86400000); return n === 0 ? 'Heute' : n === 1 ? 'Morgen' : new Date(d + 'T12:00:00').toLocaleDateString('de-CH', { weekday: 'short' }).replace('.', ''); };
 const plTage = (t, date) => `<div class="pl-tage" role="group" aria-label="Tag">${t.map(x => `<button type="button" class="wseg" data-act="platztag" data-d="${x.date}" aria-pressed="${x.date === date}">${esc(plTagName(x.date))}</button>`).join('')}</div>`;
 function plWetter(j, tabs = true) {
   const t = j.wetter?.tage;
@@ -150,7 +150,7 @@ function plBewertung(j) {
     <div class="pl-std" role="group" aria-label="Stunde">${t.stunden.map(h => `<button type="button" class="rc s-${cls(h.score)}${h.h === hr.h ? ' sel' : ''}" data-act="platzstd" data-h="${h.h}" aria-pressed="${h.h === hr.h}" aria-label="${h.h} Uhr, Score ${h.score}"><small>${h.h}</small>${h.score}</button>`).join('')}</div>
     <ul class="why">${hr.why.map(f => { const [z, a] = zeichen[f.lvl] || zeichen.warn; return `<li class="why-${f.lvl}"><span class="why-i" aria-label="${a}">${z}</span><b>${esc(f.k)}</b><span>${esc(f.t)}</span></li>`; }).join('')}</ul>
     ${hr.hard.length ? `<ul class="ko">${hr.hard.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    ${hr.reasons.length ? `<ul class="rs">${hr.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${hr.reasons.length ? fold('plr', 'Alle Punkte', `${hr.reasons.length} ${hr.reasons.length === 1 ? 'Hinweis' : 'Hinweise'} zu dieser Stunde`, `<ul class="rs">${hr.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`) : ''}
     <p class="fine" style="margin:6px 0 10px">Regeln für ${esc(B.zone.name)}, Prognose von MeteoSchweiz (Lauf ${new Date(B.stand).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })} Uhr). Entscheiden musst du am Start selbst.</p></div>`;
 }
 function plRender(j) {

@@ -533,7 +533,7 @@ function adminHtml() {
       ${changed.length ? `<div class="adm-fb">${changed.map(x => `<div class="adm-f"><div class="adm-f-h"><b>${esc(x.name)}</b><small>${x.n} Rückmeldungen von ${x.pilots} ${x.pilots === 1 ? 'Pilot' : 'Piloten'}</small></div>
         <p>${Object.entries(lvN).map(([k, n]) => `${n} ${adjTxt(x.adj[k] ?? 0)}`).join(' · ')}</p>
         <small>richtig ${x.richtig} · zu streng ${x.streng} · zu mild ${x.mild}${x.capped ? ` · ${x.capped} ${x.capped === 1 ? 'Vielflieger' : 'Vielflieger'} auf einen Drittel begrenzt` : ''}</small></div>`).join('')}</div>` : '<p>Die Gruppe hat AFC noch an keinem Platz verändert.</p>'}
-      ${rest ? `<p class="fine">An ${rest} weiteren ${rest === 1 ? 'Platz' : 'Plätzen'} sammelt AFC noch Rückmeldungen (ab 3 pro Platz).</p>` : ''}`;
+      ${rest ? `<p class="fine">An ${rest} weiteren ${rest === 1 ? 'Platz' : 'Plätzen'} sammelt AFC noch Rückmeldungen (ab 3 pro Platz).</p>` : ''}${admZonenHtml()}`;
   }
   if (t === 'bak') {
     const b = d.backup || {};
@@ -599,6 +599,19 @@ const USE_TABS = { ...TAB_NAMES, group: 'Gruppe' };
 const USE_DLG = { site: 'Startplatz', compare: 'Vergleichen', week: 'Wochenblick', admin: 'Testphase', msg: 'Hinweis-Fenster' };
 const useName = k => (k.startsWith('tab:') ? USE_TABS[k.slice(4)] || k.slice(4) : k.startsWith('dlg:') ? (USE_DLG[k.slice(4)] || k.slice(4)) + ' (Fenster)' : USE_TABS[k] || FEATS[k] || k);
 const minTxt = m => (m >= 90 ? `${Math.round(m / 6) / 10} h` : `${Math.round(m)} min`);
+/** Admin: Score gegen Messung je Region der Schweiz, auch für Regionen, deren Score noch nicht freigegeben ist. */
+function admZonenHtml() {
+  const Z = ADM.zonen;
+  if (!Z?.length) return '';
+  const grenze = z => (z.foehnDefault == null ? '–' : `${z.foehnWarn} hPa${z.foehnWarn < z.foehnDefault ? ` (vorher ${z.foehnDefault})` : ''}`);
+  return `<h3 class="adm-h">Score und Messung je Region</h3>
+    <p class="fine" style="margin:0 0 8px">AFC hält jeden Morgen und Abend den Score aller Startplätze fest und vergleicht ihn nach dem Flugtag mit den Messstationen und den Urteilen der Piloten, letzte 60 Tage. Verpasste Föhntage senken die Föhngrenze der Region.</p>
+    <table class="adm-tp"><tr><th>Region</th><th>Tage</th><th>passt</th><th>gefährlich</th><th>zu streng</th><th>Föhn ab</th></tr>${Z.map(z => `<tr><td>${esc(z.name)}${z.frei ? '' : ' <small>in Prüfung</small>'}</td><td>${z.tage}</td><td>${z.n ? Math.round(z.passt / z.n * 100) + ' %' : '–'}</td><td>${z.gefaehrlich + z.zuMild}</td><td>${z.zuStreng}</td><td>${grenze(z)}</td></tr>`).join('')}</table>`;
+}
+async function admZonenLoad() {
+  try { ADM.zonen = await rawFetch('/api/admin/zonen').then(r => (r.ok ? r.json() : null)).then(j => j?.zonen || []); } catch { ADM.zonen = null; }
+  if (isOpen($('#siteDlg')) && S.panel === 'admin' && ADM.tab === 'learn') dlg('#siteDlg', adminHtml());
+}
 async function admUseLoad() {
   ADM.useDays ??= 7;
   try {
@@ -645,6 +658,7 @@ async function openAdmin(tab) {
   S.panel = 'admin';
   dlg('#siteDlg', adminHtml());
   if (ADM.tab === 'use') admUseLoad();
+  if (ADM.tab === 'learn') admZonenLoad();
   try { await adminLoad(); if (isOpen($('#siteDlg')) && S.panel === 'admin') dlg('#siteDlg', adminHtml()); } catch (e) { toast(errTxt(e)); }
 }
 const inviteUrl = (code, kind) => `${location.origin}/?${kind === 'reset' ? 'reset' : 'invite'}=${code}`;
