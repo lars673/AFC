@@ -187,6 +187,8 @@ def main():
     ap.add_argument('--bloecke', help='nur diese z4-Blöcke (Datei mit Zeilen «block bx,by: …», z. B. das Protokoll von bauen.py)')
     a = ap.parse_args()
     K = zonen.kacheln(a.repo)
+    own = zonen.bloecke(K)
+    K[ZB] = zonen.eigene(K, ZB, own, 1)      # mit Rand: die Bäume am Blockrand müssen auch die Häuser nebenan kennen
     S = blaetter(a.daten, K)
     print('Blätter', len(S), flush=True)
     tiles = K[ZB]
@@ -211,6 +213,8 @@ def main():
     if a.bloecke:
         fertig = {tuple(map(int, m.group(1).split(','))) for m in re.finditer(r'block (\d+,\d+):', open(a.bloecke).read())}
     for (x, y), parts in sorted(acc.items()):
+        if (x >> (ZB - 4), y >> (ZB - 4)) not in own:
+            continue
         if fertig is not None and (x >> (ZB - 4), y >> (ZB - 4)) not in fertig:
             continue
         if fertig is not None and not a.neu and os.path.exists(os.path.join(a.out, str(ZB), str(x), f'{y}.b')):

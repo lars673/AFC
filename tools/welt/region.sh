@@ -1,6 +1,7 @@
 #!/bin/sh
 # Eine Region der echten 3D-Welt ganz bauen: Quelldaten holen, Kacheln, Häuser, Bäume, Pakete.
 # Aufruf: AFC_WELT_BLATT=zentral sh tools/welt/region.sh <daten> <out> <pakete> [prozesse]
+# AFC_WELT_TEIL=2/4 baut nur den zweiten von vier Teilen; die Pakete aller Teile zusammen ergeben das Blatt.
 # Fertiges wird übersprungen: nach einem Abbruch einfach nochmals starten. Läuft auch bei GitHub (.github/workflows/welt.yml).
 set -eu
 : "${AFC_WELT_BLATT:?Region fehlt, z. B. AFC_WELT_BLATT=zentral}"
@@ -18,7 +19,7 @@ cd "$W"
 [ -e "$D/tlm/fertig" ] || { python3 tlm_laden.py "$D" && touch "$D/tlm/fertig"; }
 python3 seen.py "$D"
 schritt Hintergrund; python3 ausland.py "$D"
-python3 vektor.py "$D" "$O"
+case "${AFC_WELT_TEIL:-1/1}" in 1/*) python3 vektor.py "$D" "$O" ;; esac   # Linien und Namen nur einmal je Blatt
 schritt Kacheln; python3 bauen.py "$REPO" "$D" "$O" --prozesse "$P"
 schritt Haeuser; python3 gebaeude.py "$REPO" "$D" "$O" --prozesse 4
 schritt Baeume; python3 baeume.py "$REPO" "$D" "$O" --prozesse 6

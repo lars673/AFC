@@ -92,7 +92,7 @@ def main():
     ap.add_argument('--bloecke', help='nur km in diesen fertigen z4-Blöcken (Protokoll von bauen.py); schon geschriebene Kacheln bleiben')
     a = ap.parse_args()
     K = zonen.kacheln(a.repo)
-    tiles = K[ZT]
+    tiles = zonen.eigene(K, ZT, zonen.bloecke(K))
     s10 = size(ZT)
     kms = sorted({(int((E0 + x * s10 + dx) // 1000), int((N0 + y * s10 + dy) // 1000)) for (x, y) in tiles for dx in (0, s10 - 1) for dy in (0, s10 - 1)})
     if a.bloecke:

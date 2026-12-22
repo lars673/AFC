@@ -341,9 +341,9 @@ def main():
     ordner_pruefen(a.daten, a.out)
     K = zonen.kacheln(a.repo)
     json.dump({'e0': E0, 'n0': N0, 's0': S0, 'zmax': ZMAX, 'nv': NV, 'img': IMG}, open(os.path.join(a.out, 'welt.json'), 'w'))
-    if lo <= 5 and not a.nur:
+    if lo <= 5 and not a.nur and zonen.teil()[0] == 1:
         grob(a.daten, a.out, a.daten, K)
-    blocks = sorted(K[4])
+    blocks = sorted(zonen.bloecke(K))
     if a.nur:
         blocks = [tuple(map(int, a.nur.split(',')))]
     t = time.time()

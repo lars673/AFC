@@ -25,9 +25,12 @@ jobs:
       matrix:
         region: ${{ fromJSON(needs.auftrag.outputs.regionen) }}
     env:
-      AFC_WELT_BLATT: ${{ matrix.region }}
+      AUFTRAG: ${{ matrix.region }}   # «zentral» oder ein Teil davon: «zentral 2/4»
     steps:
       - uses: actions/checkout@v4
+      - run: |
+          b=${AUFTRAG%% *}; t=1/1; case "$AUFTRAG" in *" "*) t=${AUFTRAG##* } ;; esac
+          echo "AFC_WELT_BLATT=$b" >> "$GITHUB_ENV"; echo "AFC_WELT_TEIL=$t" >> "$GITHUB_ENV"; echo "NAME=$b-$(echo "$t" | tr / -)" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -41,8 +44,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$HOME/teile" "$HOME/out"
-          if gh release view "welt-stand-$AFC_WELT_BLATT" >/dev/null 2>&1; then
-            gh release download "welt-stand-$AFC_WELT_BLATT" -D "$HOME/teile"
+          if gh release view "welt-stand-$NAME" >/dev/null 2>&1; then
+            gh release download "welt-stand-$NAME" -D "$HOME/teile"
             cat "$HOME"/teile/stand.* | tar -xf - -C "$HOME/out"
           fi
           rm -rf "$HOME/teile"
@@ -58,12 +61,12 @@ jobs:
           rm -rf "$HOME/daten" "$HOME/pakete"; mkdir "$HOME/teile"
           find "$HOME/out" -name '*.tmp' -delete
           tar -cf - -C "$HOME/out" . | split -b 1900M - "$HOME/teile/stand."
-          gh release delete "welt-stand-$AFC_WELT_BLATT" --yes 2>/dev/null || true
-          gh release create "welt-stand-$AFC_WELT_BLATT" "$HOME"/teile/stand.* --draft --title "3D-Welt $AFC_WELT_BLATT (Zwischenstand)" --notes "Nicht fertig: Lauf nochmals starten."
+          gh release delete "welt-stand-$NAME" --yes 2>/dev/null || true
+          gh release create "welt-stand-$NAME" "$HOME"/teile/stand.* --draft --title "3D-Welt $NAME (Zwischenstand)" --notes "Nicht fertig: Lauf nochmals starten."
           echo "::error::Zeit abgelaufen, Stand gesichert. Lauf nochmals starten."; exit 1
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "welt-bau-$AFC_WELT_BLATT-${{ github.run_id }}" --draft --title "3D-Welt $AFC_WELT_BLATT (Zwischenablage)" --notes "Pakete für den Speicher der App. Daten: swisstopo, Copernicus."
-          cd "$HOME/pakete"; ls | xargs -n 20 gh release upload "welt-bau-$AFC_WELT_BLATT-${{ github.run_id }}" --clobber
+          gh release create "welt-bau-$NAME-${{ github.run_id }}" --draft --title "3D-Welt $NAME (Zwischenablage)" --notes "Pakete für den Speicher der App. Daten: swisstopo, Copernicus."
+          cd "$HOME/pakete"; ls | xargs -n 20 gh release upload "welt-bau-$NAME-${{ github.run_id }}" --clobber
           df -h . | cat; cat liste.json

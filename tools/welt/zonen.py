@@ -53,6 +53,32 @@ def kacheln(repo):
         out[z] = keep
     return out
 
+def teil():
+    """AFC_WELT_TEIL=2/4: nur der zweite von vier etwa gleich grossen Teilen, damit mehrere Rechner gleichzeitig bauen können."""
+    i, n = map(int, os.environ.get('AFC_WELT_TEIL', '1/1').split('/'))
+    if not 1 <= i <= n:
+        raise SystemExit('AFC_WELT_TEIL ungültig')
+    return i, n
+
+def bloecke(K):
+    """8-km-Blöcke (Stufe 4) dieses Teils: benachbarte Blöcke bleiben beisammen, jeder Block gehört zu genau einem Teil."""
+    i, n = teil()
+    w = {b: 1 for b in K[4]}
+    for z in range(6, ZMAX + 1):
+        for (x, y) in K[z]:
+            w[x >> (z - 4), y >> (z - 4)] += 1
+    summe, tot, out = 0, sum(w.values()), set()
+    for b in sorted(w):
+        if int((summe + w[b] / 2) * n / tot) == i - 1:
+            out.add(b)
+        summe += w[b]
+    return out
+
+def eigene(K, z, own, rand=0):
+    """Kacheln der Stufe z in den eigenen Blöcken, auf Wunsch mit einem Rand aus Nachbarkacheln."""
+    s = z - 4
+    return {(x, y) for (x, y) in K[z] if any(((x + dx) >> s, (y + dy) >> s) in own for dx in {-rand, 0, rand} for dy in {-rand, 0, rand})}
+
 if __name__ == '__main__':
     K = kacheln(sys.argv[1] if len(sys.argv) > 1 else '../..')
     tot = 0
