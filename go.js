@@ -577,8 +577,11 @@ class GoMap {
       if (g.kind !== 'gewitter' || !num(g.lat)) continue;
       L.circle([g.lat, g.lon], { radius: ((g.r || 2) + 1) * 1000, color: '#c62828', weight: 2, fillColor: '#c62828', fillOpacity: 0.18, interactive: false }).addTo(this.gGw);
       if (g.speed > 0 && num(g.toward)) {
-        const km = g.speed / 4, a = g.toward / 57.2958, to = [g.lat + km / 111.2 * Math.cos(a), g.lon + km / (111.2 * Math.cos(g.lat / 57.2958)) * Math.sin(a)];
-        L.polyline([[g.lat, g.lon], to], { color: '#c62828', weight: 3, dashArray: '6 6', interactive: false }).addTo(this.gGw);
+        // Zugweg der nächsten 15 Minuten als durchgezogener dunkelroter Pfeil (gestrichelt sah er aus wie ein Kabel)
+        const kx = 111.2 * Math.cos(g.lat / 57.2958), at = (km, deg) => { const a = deg / 57.2958; return [km / 111.2 * Math.cos(a), km / kx * Math.sin(a)]; };
+        const [dn, de] = at(g.speed / 4, g.toward), to = [g.lat + dn, g.lon + de], head = d => { const [hn, he] = at(Math.min(1.5, g.speed / 16), g.toward + 180 + d); return [to[0] + hn, to[1] + he]; };
+        L.polyline([[g.lat, g.lon], to], { color: '#7f0000', weight: 4, opacity: 0.9, interactive: false }).addTo(this.gGw);
+        L.polyline([head(-28), to, head(28)], { color: '#7f0000', weight: 4, opacity: 0.9, lineJoin: 'round', interactive: false }).addTo(this.gGw);
       }
     }
   }
