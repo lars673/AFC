@@ -22,7 +22,7 @@ No npm dependencies, no build step (Node >= 22.13).
 ## Lars's rules
 
 **Working with Lars**
-- Lars is a pilot, not a developer. Reply in Swiss German ("ss", never "ß"), give copy-paste commands, use Cmd for Mac shortcuts.
+- Lars is a pilot, not a developer. Reply in German (Swiss spelling: "ss", never "ß"), not in dialect, give copy-paste commands, use Cmd for Mac shortcuts.
 - Never cut quality to save time.
 - Perfect existing features before adding new ones.
 
