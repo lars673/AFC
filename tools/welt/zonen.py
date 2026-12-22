@@ -9,19 +9,24 @@ def innen(b, p):
     e, n = p[0] - BLAETTER[b][0], p[1] - BLAETTER[b][1]
     return min(e, n, S0 - e, S0 - n)
 
+def blatt_fuer(p):
+    """Dieselbe Regel wie blattVon in welt.js: das Blatt, in dem der Ort am weitesten innen liegt."""
+    return max((b for b in BLAETTER if b != 'be'), key=lambda b: innen(b, p))
+
 def plaetze(repo):
-    if BLATT != 'be':
+    s = [(wgs_to_lv95(p['lat'], p['lon']), p['type']) for p in json.load(open(os.path.join(repo, 'lib/sites.json')))['sites']]
+    if BLATT == 'be':
+        return s
+    else:
         # Start- und Landeplätze des SHV (nicht im Repo, die Zustimmung fehlt noch): Datei aus der SHV-Schnittstelle über AFC_WELT_PLAETZE
-        P = []
+        P = s if BLATT == 'beo' else []
         for f in json.load(open(os.environ['AFC_WELT_PLAETZE']))['features']:
             if f['geometry']['type'] != 'Point':
                 continue
             p = wgs_to_lv95(f['geometry']['coordinates'][1], f['geometry']['coordinates'][0])
-            if max(BLAETTER, key=lambda b: innen(b, p)) == BLATT:
+            if blatt_fuer(p) == BLATT:
                 P.append((p, f['properties'].get('Type')))
         return P
-    s = json.load(open(os.path.join(repo, 'lib/sites.json')))['sites']
-    return [(wgs_to_lv95(p['lat'], p['lon']), p['type']) for p in s]
 
 def kacheln(repo):
     P = [p for p, _ in plaetze(repo)]

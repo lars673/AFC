@@ -16,13 +16,13 @@
    * Hier steht nur, was fertig aufbereitet ist (muss zu lib/welt.js und tools/welt/lv95.py passen).
    */
   const BLAETTER = { be: [E0, N0] };
-  /** Blatt für einen Ort: im Berner Oberland wie bisher, sonst das Blatt, in dem der Ort am weitesten innen liegt. null: keines. */
+  /** Blatt für einen Ort: das, in dem er am weitesten innen liegt. null: keines. */
   function blattVon(lat, lon) {
     const [e, n] = toLV(lat, lon);
     let best = null, wert = 500;
     for (const [id, [e0, n0]] of Object.entries(BLAETTER)) {
+      if (id === 'be' && BLAETTER.beo) continue;      // «beo»: gleiche Kacheln und dazu feine um die Plätze des SHV
       const w = Math.min(e - e0, n - n0, e0 + S0 - e, n0 + S0 - n);
-      if (id === 'be' && w > 15000) return id;
       if (w > wert) { best = id; wert = w; }
     }
     return best;

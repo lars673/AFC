@@ -10,7 +10,7 @@ import gzip, json, os, sys
 import numpy as np, pyogrio, shapely
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lv95 import E0, N0, S0, BLATT, ordner_pruefen
+from lv95 import E0, N0, S0, BEO, ordner_pruefen
 
 BOX = (E0, N0, E0 + S0, N0 + S0)
 # Art: Kurzzeichen, Höhe des Seils über Boden an Stütze/Station (m)
@@ -61,9 +61,9 @@ def namen(daten):
     g, fl = lesen(f, ['name', 'objektart', 'hoehe', 'einwohnerkategorie', 'sprachcode', 'status'], layer='swissnames3d_pkt', bbox=BOX)
     seen = set()
     for gg, name, art, h, ew, typ, st in zip(shapely.from_wkb(g), *fl):
-        if not name or (BLATT != 'be' and st != 'offiziell'):
+        if not name or (not BEO and st != 'offiziell'):
             continue           # andere Regionen: der amtliche Name, in der Sprache des Orts
-        if BLATT == 'be' and typ and typ.startswith(('Franz', 'Ital', 'Rumantsch')) and art != 'Ort':
+        if BEO and typ and typ.startswith(('Franz', 'Ital', 'Rumantsch')) and art != 'Ort':
             continue           # im Berner Oberland: deutsche Namen (Orte in der Romandie bleiben)
         k = None
         if art in GIPFEL: k, w = 'g', GIPFEL[art] + (2 if (h or 0) > 3500 else 1 if (h or 0) > 2500 else 0)
@@ -83,11 +83,11 @@ def namen(daten):
     # Seen: Name in die Mitte der Fläche
     g, fl = lesen(f, ['name', 'objektart', 'sprachcode', 'status'], layer='swissnames3d_ply', bbox=BOX)
     for gg, name, art, sp, st in zip(shapely.from_wkb(g), *fl):
-        if art != 'See' or not name or gg is None or gg.area < 3e5 or not ((sp or '').startswith('Hochdeutsch') if BLATT == 'be' else st == 'offiziell'):
+        if art != 'See' or not name or gg is None or gg.area < 3e5 or not ((sp or '').startswith('Hochdeutsch') if BEO else st == 'offiziell'):
             continue
         b = gg.bounds
         if b[0] < BOX[0] or b[1] < BOX[1] or b[2] > BOX[2] or b[3] > BOX[3]:
-            if BLATT == 'be':
+            if BEO:
                 continue
             gg = shapely.intersection(gg, shapely.box(*BOX))
             if gg.area < 3e5:

@@ -179,6 +179,7 @@ test('Blätter: Client und Server kennen dieselben, jede Region bekommt ihr eige
   const AW = loadClient(), { BLAETTER } = await import('../lib/welt.js');
   assert.equal(JSON.stringify(AW.BLAETTER), JSON.stringify(BLAETTER));
   assert.equal(AW.blattVon(46.69, 7.86), 'be');
+  AW.BLAETTER.beo = AW.BLAETTER.be; assert.equal(AW.blattVon(46.69, 7.86), 'beo', 'ersetzt «be», sobald es fertig ist'); delete AW.BLAETTER.beo;
   assert.equal(AW.blattVon(47.4, 9.6), null, 'ohne fertiges Blatt bleibt es bei der einfacheren Ansicht');
   AW.BLAETTER.ost = [2648304, 1185112];
   assert.equal(AW.blattVon(47.4, 9.4), 'ost');
