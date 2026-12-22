@@ -1,0 +1,127 @@
+// Wetterzonen und Score je Startplatz ausserhalb des Berner Oberlands (13.4)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { ZONEN, FREIGEGEBEN, zoneVon, zoneById, foehnFuerZone, regionalFuerZone, zonenPlaetze } from '../lib/wetterzonen.js';
+import { createZonen, zoneDruckLernen, talStationen, rasterId } from '../lib/zonenscore.js';
+import { profilReihe } from '../lib/mswind.js';
+
+const H = 3600000;
+
+test('Jeder Ort liegt in der Zone, deren Wetterregeln dort gelten', () => {
+  const orte = { be: [46.69, 7.86], oberwallis: [46.30, 7.88], wallis: [46.23, 7.36], chablais: [46.25, 7.00], zentral: [46.88, 8.64], gr: [46.70, 8.85],
+    rheintal: [47.14, 9.52], engadin: [46.53, 9.88], tessinnord: [46.46, 8.93], tessin: [46.00, 8.95], ost: [47.33, 9.41], jura: [47.05, 6.85] };
+  for (const [z, [lat, lon]] of Object.entries(orte)) assert.equal(zoneVon(lat, lon), z, `${lat}, ${lon}`);
+  assert.equal(zoneVon(48.8, 2.3), null);
+});
+
+test('Noch keine Zone ist ohne Rückblick-Test freigegeben, und jede Freigabe nennt eine echte Zone', () => {
+  for (const id of FREIGEGEBEN) assert.ok(zoneById(id), id);
+  for (const z of ZONEN) for (const g of [z.sued, z.nord]) if (g) assert.ok(g[0] < g[1], z.id);
+});
+
+test('Föhn: Südföhn warnt im Wallis, Nordföhn im Tessin, nie umgekehrt', () => {
+  const w = zoneById('oberwallis'), t = zoneById('tessinnord'), j = zoneById('jura');
+  assert.deepEqual(foehnFuerZone(w, 2.5, null, null), { level: 'warn', art: 'Südföhn', dp: 2.5 });
+  assert.equal(foehnFuerZone(w, 6.5, null, null).level, 'danger');
+  assert.equal(foehnFuerZone(w, -7, null, null).level, 'ok');
+  assert.deepEqual(foehnFuerZone(t, -4, null, null), { level: 'warn', art: 'Nordföhn', dp: 4 });
+  assert.equal(foehnFuerZone(t, 7, null, null).level, 'ok');
+  assert.equal(foehnFuerZone(j, 9, null, null).level, 'ok');
+  // starker Nordwind in der Höhe zählt im Tessin auch ohne Druckunterschied
+  assert.notEqual(foehnFuerZone(t, 0, { speed: 60, dir: 0 }, { speed: 75, dir: 0 }).level, 'ok');
+  // gelernte Verschiebung senkt die Warngrenze
+  assert.equal(foehnFuerZone(zoneById('wallis'), 3.5, null, null).level, 'ok');
+  assert.equal(foehnFuerZone(zoneById('wallis'), 3.5, null, null, -1).level, 'warn');
+});
+
+test('Gemessener Föhn an den Stationen der Zone ist eine Gefahr, an fremden Stationen nicht', () => {
+  const now = Date.parse('2026-05-10T12:00:00Z'), idx = { VIS: { value: 2 } }, obs = { VIS: { wind: 25, gust: 48, dir: 180 } };
+  assert.equal(regionalFuerZone(zoneById('oberwallis'), obs, idx, {}, now).foehn, 'danger');
+  assert.equal(regionalFuerZone(zoneById('tessin'), obs, idx, {}, now).foehn, 'ok');
+  assert.equal(regionalFuerZone(zoneById('oberwallis'), {}, {}, {}, now).foehn, 'ok');
+});
+
+const item = (id, y, lat, lon, alt, o = {}) => ({ id, y, n: id, lat, lon, alt, asp: [[135, 225]], zu: false, ...o });
+test('Startplätze bekommen das Gebiet ihres Landeplatzes, gesperrte und Berner Oberländer Plätze bleiben weg', () => {
+  const p = zonenPlaetze([
+    item('start-a', 'start', 46.30, 7.90, 2000), item('start-zu', 'start', 46.31, 7.90, 2000, { zu: true }), item('start-be', 'start', 46.69, 7.86, 1500),
+    item('start-weg', 'start', 46.30, 7.91, 2000), item('land-a', 'landung', 46.29, 7.88, 650), item('land-leer', 'landung', 46.55, 8.35, 1300)
+  ], {}, new Set(['start-weg']));
+  assert.deepEqual(Object.keys(p), ['oberwallis']);
+  assert.deepEqual(p.oberwallis.map(x => [x.id, x.type]), [['start-a', 'start'], ['land-a', 'landing']]);
+  assert.equal(p.oberwallis[0].area, p.oberwallis[1].area);
+});
+
+test('Lernen senkt die Föhngrenze der Zone nach verpassten Tagen und hebt sie nie an', () => {
+  const now = Date.parse('2026-05-30T12:00:00Z'), z = zoneById('tessinnord');
+  const tage = (foehnObs, fdp) => Array.from({ length: 30 }, (_, d) => Array.from({ length: 8 }, (_, h) => ({ ms: now - (d + 1) * 24 * H + h * H, target: new Date(now - (d + 1) * 24 * H + h * H).toISOString(), fdp, bdp: 0, odp: fdp, obdp: 0, foehnObs, biseObs: 0 }))).flat();
+  assert.ok(zoneDruckLernen(z, tage(80, -2.4), now).foehn.warn < 3, 'verpasster Nordföhn bei 2.4 hPa');
+  assert.ok(zoneDruckLernen(z, tage(0, -3.5), now).foehn.warn <= 3, 'ohne Föhn bleibt die Grenze höchstens beim Ausgangswert');
+});
+
+test('Höhenprofil: Lücken bis drei Stunden werden ergänzt, grössere bleiben leer', () => {
+  const p = (u, v) => ({ u: Array(9).fill(u), v: Array(9).fill(v), t: Array(9).fill(0), rh: Array(9).fill(50), q: Array(9).fill(50) });
+  const r = profilReihe({ byT: [[0, { p: { r1: p(-5, 0) } }], [3 * H, { p: { r1: p(-10, 0) } }], [9 * H, { p: { r1: p(-10, 0) } }]] }, 'r1', [0, H, 3 * H, 6 * H, 12 * H]);
+  const w = r.wind_speed_700hPa;
+  assert.ok(w[0] > 0 && w[1] > w[0] && w[2] > w[1], w.join());
+  assert.equal(w[3], null); assert.equal(w[4], null);
+  assert.equal(Math.round(r.wind_direction_700hPa[0]), 90);
+  assert.equal(profilReihe({ byT: [] }, 'r1', [0]), null);
+});
+
+const dep = (frei = []) => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE observations (code TEXT, time TEXT, wind REAL, gust REAL, dir REAL, precip REAL, PRIMARY KEY(code,time))');
+  return { db, stationen: () => ({ VIS: { lat: 46.303, lon: 7.843, alt: 639, name: 'Visp' } }), obs: () => ({}), foehnIndex: () => ({}), qff: () => ({}), lernen: () => 'simple', frei: new Set(frei) };
+};
+const plaetze = [item('start-a', 'start', 46.30, 7.90, 2000), item('land-a', 'landung', 46.29, 7.88, 650)];
+const wetterFuer = (Z, now) => {
+  const h0 = Math.floor(now / H) * H - 24 * H, t = Array.from({ length: 96 }, (_, i) => h0 + i * H), f = v => t.map(() => v), byId = {};
+  for (const p of Z.punkte().concat({ id: 'start-a' })) byId[p.id] = { t, temperature_2m: f(12), relative_humidity_2m: f(50), dew_point_2m: f(3), precipitation: f(0), precipitation_probability: f(0), cloud_cover: f(20), cloud_cover_low: f(0), cape: f(0), wind_speed_10m: f(8), wind_gusts_10m: f(14), wind_direction_10m: f(180), pressure_msl: f(1018), shortwave_radiation: f(400), is_day: f(1), weather_code: f(1), freezing_level_height: f(3000), boundary_layer_height: f(1200) };
+  const prof = () => ({ u: Array(9).fill(0), v: Array(9).fill(2), t: Array(9).fill(2), rh: Array(9).fill(50), q: Array(9).fill(50) });
+  Z.setWetter({ ch1: now - 3 * H, ch2: now - 3 * H, byId });
+  Z.setHoehe({ ref: now - 3 * H, byT: t.map(ms => [ms, { p: Object.fromEntries(Z.profile().map(i => [i, prof()])) }]) });
+};
+
+test('Ohne Freigabe kommt kein Score nach aussen, gerechnet und festgehalten wird trotzdem', () => {
+  const now = Date.parse('2026-05-10T06:00:00Z');   // 8 Uhr in der Schweiz: die Prognose vom Morgen zählt
+  const Z = createZonen(dep()); Z.einrichten(plaetze, {}, new Set());
+  assert.ok(Z.hoeheFehlt());
+  wetterFuer(Z, now);
+  assert.equal(Z.hoeheFehlt(), false);
+  assert.deepEqual(Z.scores('normal', now), { zonen: [], dates: [], s: {} });
+  assert.equal(Z.bewertung('start-a', 'normal', now), null);
+  assert.ok(Z.modell('oberwallis', now), 'im Hintergrund gerechnet');
+  assert.ok(Z.tagFesthalten(now) > 0);
+  assert.equal(Z.tagFesthalten(now), 0, 'nur einmal je Tag');
+});
+
+test('Mit Freigabe: Score je Startplatz mit Begründung, bei alter Prognose keiner', () => {
+  const now = Date.parse('2026-05-10T06:00:00Z'), Z = createZonen(dep(['oberwallis'])); Z.einrichten(plaetze, {}, new Set());
+  wetterFuer(Z, now);
+  const s = Z.scores('normal', now), b = Z.bewertung('start-a', 'normal', now);
+  assert.deepEqual(s.zonen, ['oberwallis']);
+  assert.ok(s.s['start-a'][0].s >= 0 && s.s['start-a'][0].s <= 100);
+  assert.equal(b.zone.name, 'Oberwallis');
+  assert.ok(b.tage[0].stunden.length && b.tage[0].stunden.every(h => h.why.length && Array.isArray(h.hard)));
+  Z.neu();
+  assert.deepEqual(Z.scores('normal', now + 12 * H).zonen, [], 'Prognose älter als 12 Stunden');
+});
+
+test('Täglicher Vergleich: hoher Score an einem gemessenen Sturmtag gilt als gefährlich', () => {
+  const D = dep(), Z = createZonen(D); Z.einrichten(plaetze, {}, new Set());
+  const area = Z.modell && D.db && zonenPlaetze(plaetze, {}).oberwallis[0].area, now = Date.parse('2026-05-10T18:00:00Z');
+  D.db.prepare("INSERT INTO zone_pred VALUES('area',?,'oberwallis','2026-05-10','morgen','2026-05-10T06:00:00Z',85,'start-a',12)").run(area);
+  const ins = D.db.prepare('INSERT INTO observations VALUES(?,?,?,?,?,?)');
+  for (let t = Date.parse('2026-05-10T06:00:00Z'); t <= Date.parse('2026-05-10T17:00:00Z'); t += 600000) ins.run('VIS', new Date(t).toISOString(), 38, 62, 200, 0);
+  assert.equal(Z.pruefen(now), 1);
+  const st = Z.status(now).find(z => z.id === 'oberwallis');
+  assert.equal(st.gefaehrlich, 1); assert.equal(st.frei, false);
+});
+
+test('Talstation: ähnliche Höhe wie der Landeplatz, nicht der Berggipfel daneben', () => {
+  const a = { lat: 46.30, lon: 7.88, landings: [{ alt: 650 }], sites: [] };
+  assert.deepEqual(talStationen(a, { TAL: { lat: 46.30, lon: 7.85, alt: 640 }, BERG: { lat: 46.30, lon: 7.88, alt: 2200 }, WEIT: { lat: 46.30, lon: 8.9, alt: 650 } }).map(x => x.code), ['TAL']);
+  assert.match(rasterId(46.3, 7.88), /^r\d+$/);
+});

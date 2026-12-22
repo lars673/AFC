@@ -251,7 +251,8 @@ document.addEventListener('click', async e => {
     case 'layers': { const p = $('#layerPanel'); p.hidden = !p.hidden; b.setAttribute('aria-expanded', String(!p.hidden)); break; }
     case 'locate': locate(); break;
     case 'platz': openPlatz(id); break;
-    case 'platztag': { PL.date = b.dataset.d; const c = PL.det.get(PL.id); if (c) plRender(c.j); break; }
+    case 'platzstd': { PL.h = Number(b.dataset.h); const c = PL.det.get(PL.id); if (c) plRender(c.j); break; }
+    case 'platztag': { PL.date = b.dataset.d; PL.h = null; const c = PL.det.get(PL.id); if (c) plRender(c.j); break; }
     case 'platzkarte': plKarte(id).catch(e => toast(errTxt(e))); break;
     case 'regionen': regSheet(); break;
     case 'reggo': $('#mapSheet').hidden = true; regGo(id); break;

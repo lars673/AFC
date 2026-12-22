@@ -2386,6 +2386,10 @@ html.is-staging body::after{content:'Testserver';position:fixed;top:env(safe-are
 .mk-pln { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #51617a; color: #fff; border: 2px solid #fff; font: 700 13px/1 var(--f-num); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
 .pl-tag { flex: none; font-size: 12.5px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 9px; white-space: nowrap; }
 .pl-note { background: var(--panel2); border: 1px solid var(--line); border-left: 4px solid #51617a; border-radius: 10px; padding: 10px 12px; margin: 8px 0 12px; font-size: 14.5px; }
+.pl-score { margin: 8px 0 4px; }
+.pl-std { display: grid; grid-template-columns: repeat(auto-fit, minmax(38px, 1fr)); gap: 4px; margin: 10px 0 12px; }
+.pl-std .rc { min-height: 44px; border-radius: 6px; flex-direction: column; gap: 3px; color: inherit; font-size: 15px; }
+.pl-std .rc small { font: 500 11.5px/1 var(--f-num); opacity: .8; }
 .pl-note.zu { border-left-color: #c62828; }
 .pl-text { white-space: pre-line; margin: 0; overflow-wrap: anywhere; }
 .pl-tage { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
