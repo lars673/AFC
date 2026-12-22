@@ -1,5 +1,6 @@
 // Simulierte Datenquellen (Open-Meteo, MeteoSchweiz) für Tests ohne Internet.
 import http from 'node:http';
+import { SLF_STATIONS } from '../lib/slf.js';
 import zlib from 'node:zlib';
 
 const PL = [950, 925, 900, 850, 800, 700, 600];
@@ -205,11 +206,13 @@ export function startMock(scenario = 'good', port = 0) {
       return json(out.length === 1 ? out[0] : out);
     }
     // SLF-Bergstationen (IMIS): alle 30 Minuten, m/s; GUT1 vereist (immer 0), MAN1 fällt aus
-    const im = u.pathname.match(/\/public\/api\/imis\/station\/([A-Z0-9]+)\/measurements$/);
-    if (im) {
-      if (im[1] === 'MAN1') { res.writeHead(500); return res.end(); }
-      const t0 = Math.floor((Date.now() - 10 * 60000) / 1800000) * 1800000, v = im[1] === 'GUT1' ? 0 : 5;
-      return json(Array.from({ length: 12 }, (_, i) => ({ station_code: im[1], measure_date: new Date(t0 - (11 - i) * 1800000).toISOString().slice(0, 19) + 'Z', TA_30MIN_MEAN: -2.5, VW_30MIN_MEAN: v, VW_30MIN_MAX: v * 2, DW_30MIN_MEAN: 225 })));
+    if (u.pathname.endsWith('/public/api/imis/stations')) {
+      const st = (code, label, lat, lon, elevation, type = 'WIND') => ({ code, label, lat, lon, elevation, country_code: 'CH', canton_code: 'BE', type });
+      return json([...Object.values(SLF_STATIONS).map(s => st(s.code, s.name, s.lat, s.lon, s.alt)), st('VSC1', 'Piz San Jon Dadaint', 46.7533, 10.3391, 3092), st('DAV2', 'Bärentälli', 46.6989, 9.8194, 2558, 'SNOW_FLAT')]);
+    }
+    if (u.pathname.endsWith('/public/api/imis/measurements')) {
+      const t0 = Math.floor((Date.now() - 10 * 60000) / 1800000) * 1800000;
+      return json([...Object.keys(SLF_STATIONS).filter(c => c !== 'MAN1'), 'VSC1', 'DAV2'].flatMap(c => { const v = c === 'GUT1' ? 0 : 5; return Array.from({ length: 12 }, (_, i) => ({ station_code: c, measure_date: new Date(t0 - (11 - i) * 1800000).toISOString().slice(0, 19) + 'Z', TA_30MIN_MEAN: -2.5, VW_30MIN_MEAN: v, VW_30MIN_MAX: v * 2, DW_30MIN_MEAN: 225 })); }));
     }
     if (u.pathname.endsWith('VQHA80.csv')) {
       const wind = state.scenario === 'foehn' ? 38 : 12, dir = state.scenario === 'foehn' ? 185 : 200;

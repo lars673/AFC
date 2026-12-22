@@ -331,6 +331,7 @@ table.plain th { color: var(--muted); font-weight: 600; }
 .srcs div { display: grid; grid-template-columns: 16px 1fr; gap: 8px; align-items: start; font-size: 14px; }
 .srcs .dot { margin-top: 5px; }
 .srcs small { color: var(--muted); display: block; }
+.srcs-h { margin: 16px 0 8px; font-size: 14px; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabs-h) + 14px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; z-index: 90; width: max-content; max-width: 90vw; font-size: 15px; }
 @media (min-width: 760px) { .toast { bottom: 24px; } }
 /* Feinschliff: weiche Übergänge beim Wechseln, Öffnen und Antippen */

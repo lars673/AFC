@@ -15,7 +15,7 @@ import { spawn, execFile } from 'node:child_process';
 import { LEVELS, DEFAULT_LEVEL } from './lib/scoring.js';
 import * as WN from './lib/wn.js';
 import { fetchForecast, fetchPressureLevels, fetchSecondModel } from './lib/openmeteo.js';
-import { SLF_STATIONS, SLF_MAX_AGE, slfOn, fetchSlf } from './lib/slf.js';
+import { SLF_STATIONS, SLF_MAX_AGE, slfOn, fetchSlf, fetchSlfListe } from './lib/slf.js';
 import { loadStationList, fetchObservations, fetchFoehnIndex, PRESSURE_STATIONS, CORE_STATIONS } from './lib/stations.js';
 import { regionalFromObs } from './lib/regional.js';
 import { PlanModel, areasOf, isRanked, REF_POINT, FOEHN_POINTS, MOUNTAIN_ALT, LEARN_DAYS, LEARN_MIN_N, LEARN_WEIGHT } from './lib/plan.js';
@@ -296,7 +296,7 @@ const ingest = {
   bahnen: { ok: false, at: null, error: null, live: 0 }
 };
 const state = {
-  raw: null, windgrid: null, obs: {}, slf: {}, foehnIndex: {}, regional: null, trend: null,
+  raw: null, windgrid: null, obs: {}, slf: {}, slfStations: SLF_STATIONS, foehnIndex: {}, regional: null, trend: null,
   stationMeta: {}, stationList: {}, mapStations: {}, version: 0, model: null, modelAt: 0, payloads: new Map(), quality: null, qualityAt: 0
 };
 
@@ -363,20 +363,31 @@ async function collectObservations() {
  * SLF-Bergstationen (lib/slf.js): nur Anzeige und «Wind jetzt», nie der Score. Das SLF misst alle 30 Minuten; gefragt
  * werden nur Stationen, bei denen ein neuer Wert fällig ist, und höchstens alle 20 Minuten.
  */
-let slfTry = 0;
+let slfTry = 0, slfListeAt = 0;
+const SLF_LISTE = () => path.join(dataDir, 'slf-stationen.json');
 const loadSlf = () => { state.slf = Object.fromEntries(dbAll('SELECT s.* FROM slf_obs s JOIN (SELECT code, MAX(time) t FROM slf_obs GROUP BY code) m ON s.code=m.code AND s.time=m.t').map(r => [r.code, r])); };
+/** Alle Windstationen des SLF: Liste einmal am Tag, bei einem Ausfall gilt die letzte gute, sonst die feste Liste aus lib/slf.js. */
+async function slfStationen(now) {
+  if (now - slfListeAt < 86400000) return;
+  try {
+    const neu = await fetchSlfListe();
+    if (!neu) throw new Error('Stationsliste nicht lesbar');
+    state.slfStations = neu; slfListeAt = now;
+    fs.writeFile(SLF_LISTE(), JSON.stringify(neu)).catch(() => {});
+  } catch (e) { console.error('SLF-Stationsliste:', errMsg(e)); }
+}
 async function collectSlf(now = Date.now()) {
-  if (!slfOn()) return;
-  const due = Object.keys(SLF_STATIONS).filter(c => !state.slf[c] || now - Date.parse(state.slf[c].time) >= 40 * 60000);
-  if (!due.length || now - slfTry < 19 * 60000) return;
+  if (!slfOn() || now - slfTry < 19 * 60000) return;
   slfTry = now;
   try {
-    const { rows } = await fetchSlf(due);
+    await slfStationen(now);
+    const rows = await fetchSlf(Object.keys(state.slfStations));
     const up = db.prepare('INSERT OR IGNORE INTO slf_obs(code,time,wind,gust,dir,temp) VALUES(?,?,?,?,?,?)');
-    for (const r of rows) up.run(r.code, r.time, r.wind, r.gust, r.dir, r.temp);
+    db.exec('BEGIN');
+    try { for (const r of rows) up.run(r.code, r.time, r.wind, r.gust, r.dir, r.temp); } finally { db.exec('COMMIT'); }
     loadSlf();
-    const all = Object.values(SLF_STATIONS), missing = all.filter(s => !state.slf[s.code] || now - Date.parse(state.slf[s.code].time) > 180 * 60000);
-    ingest.slf = { ok: true, at: nowIso(), error: missing.length ? `ohne ${missing.map(s => s.name).join(', ')}` : null, note: `${all.length - missing.length} von ${all.length} Stationen, alle 30 Minuten` };
+    const all = Object.values(state.slfStations), da = all.filter(s => state.slf[s.code] && now - Date.parse(state.slf[s.code].time) <= 180 * 60000).length;
+    ingest.slf = { ok: true, at: nowIso(), error: da < all.length / 2 ? 'mehr als die Hälfte der Stationen liefert gerade nichts' : null, note: `${da} von ${all.length} Windstationen melden, alle 30 Minuten` };
   } catch (e) { ingest.slf = { ...ingest.slf, ok: false, at: nowIso(), error: errMsg(e) }; }
   windNowHit = null;
   state.payloads.clear();
@@ -1109,6 +1120,17 @@ function windNow() {
 }
 /** Stationen im Fenster einer Region (ohne Region alle). */
 const imFenster = (list, r) => { if (!r) return list; const g = gitterVon(r); return list.filter(s => s.lat >= g.la0 && s.lat <= g.la0 + (g.ny - 1) * g.dla && s.lon >= g.lo0 && s.lon <= g.lo0 + (g.nx - 1) * g.dlo); };
+/** Was AFC in einer Region hat und was fehlt (Profil › Datenquellen). Lücken stehen als null oder 0 da, nie als «alles gut». */
+function regionStand(id) {
+  const r = regionById(id), wg = state.windgrid, ms = Math.floor(Date.now() / 3600000) * 3600000;
+  const da = !!(wg && windSlice(wg, ms, '10m', r)), hier = m => regionVon(m.lat, m.lon) === id;
+  return {
+    wind: da ? { at: new Date(wg.run?.ch2 || wg.fetchedAt).toISOString(), src: wg.run ? 'MeteoSchweiz' : 'Open-Meteo' } : null,
+    fein: !!state.fein?.t.includes(ms) || (id === START_REGION && !!ingest.iconch?.ok),
+    stationen: stationsPayload(true).filter(hier).length,
+    startplaetze: RANKED.filter(hier).length, score: RANKED.some(hier)
+  };
+}
 /** Region einer Anfrage (?r=gr), ohne Angabe das Berner Oberland. null, wenn es sie nicht gibt. */
 const regionOf = u => regionById(u.searchParams.get('r') || START_REGION);
 function windResponse(ms, level, r) {
@@ -1371,15 +1393,18 @@ function stationsPayload(withMap = false) {
     if (age > 180) continue;
     out.push({ code, name: m.name, lat: m.lat, lon: m.lon, alt: m.alt, wind: o.wind, gust: o.gust, dir: o.dir, temp: o.temp, age, time: o.time, ...(m.map ? { map: true } : {}) });
   }
-  for (const [code, m] of Object.entries(SLF_STATIONS)) {
+  // Die bisherigen Stationen im Berner Oberland stehen auch auf den Messkarten, alle anderen nur auf der Karte ihrer Region
+  for (const [code, m] of Object.entries(state.slfStations)) {
+    const nurKarte = !SLF_STATIONS[code];
+    if (nurKarte && !withMap) continue;
     const o = state.slf[code], age = o ? Math.round((Date.now() - Date.parse(o.time)) / 60000) : Infinity;
-    if (age <= 180) out.push({ code, name: m.name, lat: m.lat, lon: m.lon, alt: m.alt, wind: o.wind, gust: o.gust, dir: o.dir, temp: o.temp, age, time: o.time, src: 'SLF', maxAge: SLF_MAX_AGE });
+    if (age <= 180) out.push({ code, name: m.name, lat: m.lat, lon: m.lon, alt: m.alt, wind: o.wind, gust: o.gust, dir: o.dir, temp: o.temp, age, time: o.time, src: 'SLF', maxAge: SLF_MAX_AGE, ...(nurKarte ? { map: true } : {}) });
   }
   return out;
 }
 /** Verlauf einer Station (letzte Stunden, alle 10 Minuten) für das Kärtchen auf der Karte. */
 function stationHistory(code, hours = 3) {
-  const slf = !!SLF_STATIONS[code];
+  const slf = !!state.slfStations[code];
   if (!slf && !state.stationList[code] && !state.mapStations?.[code]) return null;
   const since = new Date(Date.now() - hours * 3600000).toISOString();
   return dbAll(`SELECT time, wind, gust, dir FROM ${slf ? 'slf_obs' : 'observations'} WHERE code=? AND time>=? ORDER BY time`, [code, since]).map(r => ({ t: r.time, w: r.wind, g: r.gust, d: r.dir }));
@@ -1421,7 +1446,7 @@ function planResponse(levelId) {
   payload.stations = stationsPayload(true);
   payload.quality = qualitySummary();
   payload.siteCount = RANKED.length;
-  payload.regionen = regionenListe();
+  payload.regionen = regionenListe().map(r => ({ ...r, stand: regionStand(r.id) }));
   payload.notice = currentNotice();
   if (STAGING) payload.staging = true;
   p = packJson(payload);
@@ -3221,6 +3246,7 @@ async function loadSnapshot() {
       }
     }
   } catch { /* kein Zwischenspeicher */ }
+  try { const l = JSON.parse(await fs.readFile(SLF_LISTE(), 'utf8')); if (Object.keys(l).length >= 5) state.slfStations = l; } catch { /* feste Liste */ }
   try {
     const raw = JSON.parse(await fs.readFile(path.join(dataDir, 'raw-ms.json'), 'utf8'));
     if (Date.now() - raw.fetchedAt < 6 * 3600000 && raw.ref?.sea) state.rawMs = raw;

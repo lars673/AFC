@@ -59,7 +59,11 @@ test('Server liefert Plan, Detail, Health – guter Tag', async () => {
     const els = p.stations.find(x => x.code === 'ELS1');
     assert.ok(els && els.src === 'SLF' && els.wind === 18 && els.gust === 36 && els.dir === 225, JSON.stringify(els));
     assert.ok(!p.stations.some(x => x.code === 'GUT1' || x.code === 'MAN1'));
-    assert.match(p.sources.slf.error, /Männlichen/);
+    assert.match(p.sources.slf.note, /^10 von 12 /);
+    // Windstation ausserhalb des Berner Oberlands: nur auf der Karte; Schneestationen in Mulden gar nicht
+    const vsc = p.stations.find(x => x.code === 'VSC1');
+    assert.ok(vsc && vsc.map === true && vsc.src === 'SLF' && vsc.wind === 18, JSON.stringify(vsc));
+    assert.ok(!p.stations.some(x => x.code === 'DAV2'));
     assert.ok((await (await fetch(s.base + '/api/station?code=ELS1')).json()).hist.length >= 4);
     // nie im Score: kein Startplatz nimmt eine SLF-Station für den Morgen-Abgleich
     assert.ok(!p.sites.some(x => /^[A-Z]{3}[0-9]$/.test(x.nowcast?.station || '')));
