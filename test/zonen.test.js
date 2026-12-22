@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { ZONEN, FREIGEGEBEN, zoneVon, zoneById, foehnFuerZone, regionalFuerZone, zonenPlaetze } from '../lib/wetterzonen.js';
 import { createZonen, zoneDruckLernen, talStationen, rasterId } from '../lib/zonenscore.js';
+import { assessHour, levelOf } from '../lib/scoring.js';
+import { TALWIND, talwindStation, talwindBei } from '../lib/talwind.js';
 import { profilReihe } from '../lib/mswind.js';
 
 const H = 3600000;
@@ -56,8 +58,8 @@ test('Startplätze bekommen das Gebiet ihres Landeplatzes, gesperrte und Berner 
 test('Lernen senkt die Föhngrenze der Zone nach verpassten Tagen und hebt sie nie an', () => {
   const now = Date.parse('2026-05-30T12:00:00Z'), z = zoneById('tessinnord');
   const tage = (foehnObs, fdp) => Array.from({ length: 30 }, (_, d) => Array.from({ length: 8 }, (_, h) => ({ ms: now - (d + 1) * 24 * H + h * H, target: new Date(now - (d + 1) * 24 * H + h * H).toISOString(), fdp, bdp: 0, odp: fdp, obdp: 0, foehnObs, biseObs: 0 }))).flat();
-  assert.ok(zoneDruckLernen(z, tage(80, -2.4), now).foehn.warn < 3, 'verpasster Nordföhn bei 2.4 hPa');
-  assert.ok(zoneDruckLernen(z, tage(0, -3.5), now).foehn.warn <= 3, 'ohne Föhn bleibt die Grenze höchstens beim Ausgangswert');
+  assert.ok(zoneDruckLernen(z, tage(80, -1.4), now).foehn.warn < 2, 'verpasster Nordföhn bei 1.4 hPa');
+  assert.ok(zoneDruckLernen(z, tage(0, -3.5), now).foehn.warn <= 2, 'ohne Föhn bleibt die Grenze höchstens beim Ausgangswert');
 });
 
 test('Höhenprofil: Lücken bis drei Stunden werden ergänzt, grössere bleiben leer', () => {
@@ -124,4 +126,22 @@ test('Talstation: ähnliche Höhe wie der Landeplatz, nicht der Berggipfel daneb
   const a = { lat: 46.30, lon: 7.88, landings: [{ alt: 650 }], sites: [] };
   assert.deepEqual(talStationen(a, { TAL: { lat: 46.30, lon: 7.85, alt: 640 }, BERG: { lat: 46.30, lon: 7.88, alt: 2200 }, WEIT: { lat: 46.30, lon: 8.9, alt: 650 } }).map(x => x.code), ['TAL']);
   assert.match(rasterId(46.3, 7.88), /^r\d+$/);
+});
+
+test('Talwind: Glarus ist an Frühlingsnachmittagen windig, Interlaken nicht, und im Januar bleibt es still', () => {
+  const g = talwindStation(47.03, 9.06, 520), i = talwindStation(46.68, 7.86, 570);
+  assert.equal(g.code, 'GLA'); assert.equal(i.code, 'INT');
+  const nm = talwindBei(g, 5, 14), fr = talwindBei(g, 5, 9);
+  assert.ok(nm.stark && nm.p >= 40); assert.ok(fr && !fr.stark && fr.ab > 9, 'am Morgen: früh landen');
+  assert.equal(talwindBei(g, 1, 14), null);
+  assert.equal(talwindBei(i, 5, 14), null);
+  assert.equal(talwindStation(46.68, 7.86, 2300), null, 'Talstation gilt nicht für den Berg');
+  for (const s of Object.values(TALWIND)) assert.equal(s.tag.length, 12);
+});
+
+test('Talwindregel macht den Score nur vorsichtiger und sagt warum', () => {
+  const site = { id: 'x', name: 'X', alt: 1500, aspects: [[180, 225]], lat: 47, lon: 9 }, w = { ms: Date.parse('2026-05-10T12:00:00Z'), speed: 10, gust: 16, dir: 200, cloudBase: 2800, cloudCover: 20, pop: 0, precip: 0, cape: 0, sun: 600, valley: { speed: 8, gust: 15 }, foehn: 'ok', later: {} };
+  const ohne = assessHour(site, w, levelOf('normal')), mit = t => assessHour(site, { ...w, talwind: { name: 'Glarus', tag: 28, p: t ? 55 : 10, ab: 13, stark: t } }, levelOf('normal'));
+  assert.ok(mit(false).score <= Math.min(79, ohne.score)); assert.ok(mit(true).score <= Math.min(74, ohne.score));
+  assert.ok(mit(true).reasons.some(r => /Talwind.*Glarus/.test(r)));
 });

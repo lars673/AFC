@@ -3,12 +3,15 @@
 //
 //   node tools/zonen-messungen.js                 alle Zonen
 //   node tools/zonen-messungen.js rheintal gr     nur diese
+//   node tools/zonen-messungen.js --talwind       schreibt lib/talwind.json: wie oft der Talwind an jeder Station stark wird
 //
 // Lädt die Stundenwerte der MeteoSchweiz ab 2020 für die Stationen der Zonen (data.geo.admin.ch, frei mit Quellenangabe)
 // und zählt je Druckunterschied, an welchem Anteil der Tage der Föhn oder die Bise zwischen 8 und 15 Uhr UTC an
-// mindestens zwei Stunden wehte. Föhn: Föhnindex 2 mit Böen ab 40 km/h oder Wind ab 25 km/h. Bise: Böen ab 35 km/h aus
+// mindestens zwei Stunden wehte. Föhn: Föhnindex 2 mit Böen ab 30 km/h. Bise: Böen ab 35 km/h aus
 // Nord bis Ost. Dazu der regelmässige Talwind an schönen Sommernachmittagen.
+import { writeFile } from 'node:fs/promises';
 import { ZONEN } from '../lib/wetterzonen.js';
+import { zurichParts } from '../lib/util.js';
 
 const VARS = { wind: 'fu3010h0', gust: 'fu3010h1', dir: 'dkl010h0', rain: 'rre150h0', qff: 'pp0qffh0', foehn: 'wcc006h0' };
 const T0 = Date.UTC(2020, 0, 1), H = 3600000, N = Math.ceil((Date.now() - T0) / H / 24) * 24;
@@ -54,11 +57,52 @@ function jeKlasse(grenzen, druck, treffer, hatWert) {
 }
 const zeile = r => r.filter(x => x.tage).map(x => `${x.von === -99 ? '<' + x.bis : x.bis === 99 ? '≥' + x.von : x.von + '..' + x.bis}: ${x.anteil} % (${x.tage})`).join('  ');
 
+/**
+ * Talwind-Tabelle für lib/talwind.js aus 2020 bis 2025 (2026 bleibt draussen, damit der Rückblick-Test unabhängig ist).
+ * Gezählt werden trockene Tage ohne Föhn- und Biselage. tag: Anteil Tage je Monat mit Böen ab 45 oder Wind ab 30 km/h
+ * zwischen 10 und 16 Uhr (so misst der Rückblick-Test einen schlechten Tag). std: Anteil Tage mit Böen ab 37 km/h je
+ * Stunde von 8 bis 20 Uhr. Nachbarmonate zählen halb mit, damit einzelne Tage wenig ausmachen.
+ */
+async function talwind(lug, klo, gve) {
+  const text = await (await fetch('https://data.geo.admin.ch/ch.meteoschweiz.ogd-smn/ogd-smn_meta_stations.csv')).arrayBuffer().then(b => new TextDecoder('latin1').decode(b));
+  const meta = text.split('\n').slice(1).filter(Boolean).map(l => l.split(';')).map(r => ({ code: r[0], name: r[1], alt: +r[10], lat: +r[14], lon: +r[15] })).filter(m => m.alt <= 2000);
+  const ende = (Date.UTC(2026, 0, 1) - T0) / H, out = {}, teil = [...meta];
+  const glatt = a => a.map((_, m) => [[(m + 11) % 12, 1], [m, 2], [(m + 1) % 12, 1]].reduce((t, [k, w]) => [t[0] + w * a[k][0], t[1] + w * a[k][1]], [0, 0])).map(([n, k]) => (n ? Math.round(k / n * 100) : 0));
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let m; (m = teil.shift());) {
+      const s = await station(m.code);
+      if (!s) continue;
+      const tag = Array.from({ length: 12 }, () => [0, 0]), std = Array.from({ length: 13 }, () => Array.from({ length: 12 }, () => [0, 0]));
+      let tage = 0;
+      for (let d = 0; d + 24 <= ende; d += 24) {
+        const p0 = zurichParts(T0 + (d + 12) * H), o = p0.hour - 12, mo = Number(p0.date.slice(5, 7)) - 1;
+        let ok = 0, schlecht = false, regen = 0, lage = 0;
+        for (let h = d + 10 - o; h <= d + 16 - o; h++) {
+          if (!Number.isNaN(s.gust[h])) ok++;
+          if (s.gust[h] >= 45 || s.wind[h] >= 30) schlecht = true;
+          regen += s.rain[h] || 0;
+          lage = Math.max(lage, Math.abs(lug[h] - klo[h]) / 4 || 0, Math.abs(klo[h] - gve[h]) / 3 || 0);
+        }
+        if (ok < 6 || regen > 0 || lage >= 1) continue;
+        tage++; tag[mo][0]++; if (schlecht) tag[mo][1]++;
+        for (let k = 0; k < 13; k++) { const x = s.gust[d + 8 + k - o]; if (!Number.isNaN(x)) { std[k][mo][0]++; if (x >= 37) std[k][mo][1]++; } }
+      }
+      if (tage < 300) continue;
+      const g = std.map(glatt);   // [Stunde][Monat]
+      out[m.code] = { name: m.name, lat: m.lat, lon: m.lon, alt: m.alt, tage, tag: glatt(tag), ...(Math.max(...g.flat()) >= 20 ? { std: Array.from({ length: 12 }, (_, mo) => g.map(x => x[mo])) } : {}) };
+    }
+  }));
+  const zeilen = Object.keys(out).sort().map(c => `  ${JSON.stringify(c)}: ${JSON.stringify(out[c])}`);
+  await writeFile(new URL('../lib/talwind.json', import.meta.url), `{\n${zeilen.join(',\n')}\n}\n`);
+  console.log(`lib/talwind.json: ${zeilen.length} Stationen`);
+}
+
 const wahl = process.argv.slice(2), [lug, klo, gve] = (await Promise.all(['LUG', 'KLO', 'GVE'].map(S))).map(s => s.qff);
+if (wahl.includes('--talwind')) { await talwind(lug, klo, gve); process.exit(0); }
 for (const z of [BE, ...ZONEN].filter(z => !wahl.length || wahl.includes(z.id))) {
   console.log(`\n${z.name}: Föhn ab ${z.sued ? z.sued.join('/') + ' hPa Süd' : z.nord ? z.nord.join('/') + ' hPa Nord' : 'keine Grenze'}, Bise ${z.bise}`);
   const F = (await Promise.all(z.foehnSt.map(S))).filter(Boolean), B = (await Promise.all(z.biseSt.map(S))).filter(Boolean);
-  if (F.length) console.log('  Föhn je LUG−KLO  ', zeile(jeKlasse([-99, -8, -6, -4, -3, -2, 0, 2, 3, 4, 5, 6, 8, 99], h => lug[h] - klo[h], h => F.some(s => s.foehn[h] >= 2 && (s.gust[h] >= 40 || s.wind[h] >= 25)), h => F.some(s => !Number.isNaN(s.foehn[h])))));
+  if (F.length) console.log('  Föhn je LUG−KLO  ', zeile(jeKlasse([-99, -8, -6, -4, -3, -2.5, -2, -1.5, -1, 0, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 99], h => lug[h] - klo[h], h => F.some(s => s.foehn[h] >= 2 && s.gust[h] >= 30), h => F.some(s => !Number.isNaN(s.foehn[h])))));
   if (B.length) console.log('  Bise je KLO−GVE  ', zeile(jeKlasse([-99, 0, 1, 2, 3, 4, 6, 99], h => klo[h] - gve[h], h => B.some(s => s.gust[h] >= 35 && s.dir[h] >= 0 && s.dir[h] <= 100), h => B.some(s => !Number.isNaN(s.gust[h])))));
   for (const [i, c] of z.foehnSt.entries()) {
     const s = await S(c);
