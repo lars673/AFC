@@ -160,6 +160,13 @@ test('Föhn, der erst später kommt, steht schon vorher in den Gründen', () => 
   assert.ok(a.score <= 79); assert.ok(a.reasons.includes('Südföhn ab ca. 14 Uhr möglich: vorher landen'));
 });
 
+test('Föhnsignal vom Vormittag: der Nachmittag bleibt höchstens «Prüfen»', () => {
+  const site = { id: 'x', name: 'X', alt: 1500, aspects: [[180, 225]], lat: 46.45, lon: 8.95 }, w = { ms: Date.parse('2026-10-16T12:00:00Z'), speed: 8, gust: 12, dir: 200, cloudBase: 3200, cloudCover: 20, pop: 0, precip: 0, cape: 0, sun: 600, foehn: 'ok', later: {} };
+  const ohne = assessHour(site, w, levelOf('normal')), mit = assessHour(site, { ...w, foehnVorher: { hour: 11, art: 'Nordföhn' } }, levelOf('normal'));
+  assert.ok(ohne.score >= 80); assert.ok(mit.score <= 79);
+  assert.ok(mit.reasons.some(r => r.startsWith('Nordföhnsignal bis 11 Uhr')));
+});
+
 test('Passwind: nur Station auf Starthöhe, nur in windigen Monaten, nur vorsichtiger', () => {
   const s = passwindStation(46.81, 10.28, 2150);
   assert.equal(s.code, 'NAS');
