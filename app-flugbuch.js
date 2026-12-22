@@ -630,7 +630,8 @@ const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'A
 /** AFC-Wert eines Startplatzes an einem Tag zur Startzeit (oder bestes Fenster), solange der Plan den Tag kennt. */
 function afcScoreAt(siteId, date, start) {
   const p = S.plan, d = p?.dates?.indexOf(date) ?? -1, site = siteId && p?.sites?.find(x => x.id === siteId);
-  if (!site || d < 0) return null;
+  if (!site) return siteId && date === todayKey() ? PL.sc?.s?.[siteId]?.[PL.sc.dates.indexOf(date)]?.s ?? null : null;
+  if (d < 0) return null;
   const day = site.days?.[d], h = start ? Number(start.slice(0, 2)) : NaN;
   const at = Number.isFinite(h) ? day?.scores?.[h - (p.h0 ?? 6)] : null;
   return num(at) ? at : day?.best?.score ?? null;
@@ -1176,7 +1177,9 @@ function flightForm(id, copyId) {
   const v = (f && { ...f }) || (src ? { ...src, id: undefined, start: '', rating: null, afcVerdict: '', afcScore: null, afcFc: null, track: null, pilot: null } : null) || { date: todayKey(), start: '', durMin: 0, gliderId: def.glider, harnessId: def.harness, reserveId: def.reserve, rating: null };
   const opts = (type, sel) => `<option value="">–</option>` + d.gear.filter(g => g.type === type && (!g.retired || g.id === sel)).map(g => `<option value="${esc(g.id)}" ${g.id === sel ? 'selected' : ''}>${esc(L.gearName(g))}</option>`).join('');
   // Start- und Landeplätze mit Höhe: die Höhe wird beim Eintragen automatisch übernommen
-  const startPl = [...(S.plan?.sites || []), ...(S.plan?.unrated || [])], landPl = S.plan?.landings || [];
+  // dazu die Plätze der ganzen Schweiz (app-plaetze.js), damit auch dort das Urteil zum Startplatz zählt
+  const shv = l => (l || []).map(x => ({ id: x.id, name: x.n, alt: x.alt }));
+  const startPl = [...(S.plan?.sites || []), ...(S.plan?.unrated || []), ...shv(PL.data?.starts)], landPl = [...(S.plan?.landings || []), ...shv(PL.data?.landungen)];
   const byName = list => { const m = new Map(); for (const s of list) if (!m.has(s.name)) m.set(s.name, s); return m; };
   const siteMap = byName(startPl), landMap = byName(landPl);
   const sites = [...siteMap.keys()].sort((a, b) => a.localeCompare(b, 'de'));

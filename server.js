@@ -1100,7 +1100,10 @@ async function collectPlatzWetter(now = Date.now()) {
   if (neu) await fs.writeFile(PLATZ_WETTER_FILE() + '.tmp', JSON.stringify(PLATZ.wetter)).then(() => fs.rename(PLATZ_WETTER_FILE() + '.tmp', PLATZ_WETTER_FILE())).catch(() => {});   // nach einem Neustart sofort wieder da
   ingest.platzwetter = { ok: !!PLATZ.wetter, at: nowIso(), error: fehler, run: ch1 || ch2 ? new Date(Math.max(ch1?.ref || 0, ch2?.ref || 0)).toISOString() : null };
 }
-const plaetze = async () => { await collectPlaetze(); await collectPlatzWetter(); };
+/** Ein laufender Abruf wird geteilt: Beim Start brauchen Plätze und Windkarte (Höhenprofile der Zonen) dieselbe Liste. */
+let plaetzeLauf = null;
+const plaetzeLaden = () => (plaetzeLauf ??= collectPlaetze().finally(() => { plaetzeLauf = null; }));
+const plaetze = async () => { await plaetzeLaden(); await collectPlatzWetter(); };
 function plaetzePayload() {
   PLATZ.pk ??= packJson({ ok: true, at: LUFT.plaetze.at, quelle: 'SHV/FSVL', ...platzListe(LUFT.plaetze.items, PLATZ.belegt, PLATZ.gelaende), bySite: PLATZ.bySite });
   return PLATZ.pk;
@@ -3663,7 +3666,7 @@ function checkTreffer(now = Date.now()) {
   return n;
 }
 /** Was AFC am Morgen für diesen Startplatz gesagt hat (für Kurzbewertungen am Abend, wenn die App schon morgen zeigt). */
-const morningScore = (siteId, date) => dbGet("SELECT score FROM day_pred WHERE scope='site' AND id=? AND date=? ORDER BY CASE kind WHEN 'morgen' THEN 0 ELSE 1 END LIMIT 1", [siteId, date])?.score ?? null;
+const morningScore = (siteId, date) => dbGet("SELECT score FROM day_pred WHERE scope='site' AND id=? AND date=? ORDER BY CASE kind WHEN 'morgen' THEN 0 ELSE 1 END LIMIT 1", [siteId, date])?.score ?? ZON.scoreVom(siteId, date);
 function thermalLearned() {
   if (state.thermal && Date.now() - state.thermalAt < 3600000) return state.thermal;
   const flights = allFlights().filter(f => f.track?.thermals?.length);   // Flüge aller Piloten
@@ -3910,7 +3913,7 @@ async function start() {
   timers.push(setInterval(() => planTick(), 5 * 60000));   // Prognose, Windraster, Varianten: nach Tagesplan
   if (OGN_URL() && process.env.AFC_OGN_COLLECT !== '0') timers.push(setInterval(() => tick('ognspot', () => collectOgnSpots()), 60000));
   if (ICH_ON) { setTimeout(() => tick('ich', () => collectIconCh()), 90000).unref(); timers.push(setInterval(() => tick('ich', () => collectIconCh()), 20 * 60000)); timers.push(setInterval(() => tick('sonde', collectSonde), 30 * 60000)); timers.push(setInterval(() => tick('kenda', () => collectKenda()), 15 * 60000)); setTimeout(() => tick('kenda', () => collectKenda()), 150000).unref(); setTimeout(() => tick('sonde', collectSonde), 120000).unref(); }
-  if (MSW_ON) { const karten = async () => { await collectMsWind(); await collectFein(); }; setTimeout(() => tick('msw', karten), 20000).unref(); timers.push(setInterval(() => tick('msw', karten), 15 * 60000)); }
+  if (MSW_ON) { const karten = async () => { if (ZONEN_ON && !PLATZ.byId.size) await plaetzeLaden().catch(e => console.warn('Plätze', errMsg(e))); await collectMsWind(); await collectFein(); }; setTimeout(() => tick('msw', karten), 20000).unref(); timers.push(setInterval(() => tick('msw', karten), 15 * 60000)); }
   if (MSD_ON) { const msd = async () => { await collectMsDirect(); await collectZweitblick(); }; setTimeout(() => tick('msd', msd), 240000).unref(); timers.push(setInterval(() => tick('msd', msd), 20 * 60000)); }
   timers.push(setInterval(maintenance, 24 * 3600000));
   timers.push(setInterval(() => tick('air', collectAirspace), 3600000));   // prüft stündlich, lädt höchstens alle 11 h neu
