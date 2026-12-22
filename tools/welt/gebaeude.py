@@ -9,11 +9,11 @@ Ein Haus gehört zu der Kachel, in der seine Mitte liegt (nichts wird zerschnitt
 Aufruf: python3 -I gebaeude.py <repo> <daten> <out> [--prozesse 4]
 """
 import argparse, gzip, json, os, re, shutil, struct, subprocess, sys, tempfile, time
-from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from arbeit import verteilen
 from lv95 import E0, N0, S0, size, bounds, wgs_to_lv95
 import zonen
 
@@ -62,7 +62,7 @@ def blatt(args):
     try:
         z = os.path.join(tmp, 'b.zip')
         for i in range(5):
-            if subprocess.call(['curl', '-sf', '--retry', '5', '-o', z, href]) == 0:
+            if subprocess.call(['curl', '-sf', '--retry', '5', '--connect-timeout', '15', '--speed-time', '30', '--speed-limit', '5000', '-o', z, href]) == 0:
                 break
             time.sleep(5)
         subprocess.check_call(['unzip', '-q', '-o', z, '-d', tmp])
@@ -199,11 +199,13 @@ def main():
     else:
         acc = {}
         t0 = time.time()
-        with ProcessPoolExecutor(a.prozesse) as ex:
-            for i, (sheet, res) in enumerate(ex.map(blatt, [(s, h, tiles) for s, h in sorted(S.items())])):
-                for k, v in res.items():
-                    acc.setdefault(k, []).append(v.astype(np.float64))
-                print(f'{sheet}: {sum(len(v) for v in res.values())} Dreiecke ({i + 1}/{len(S)}, {time.time() - t0:.0f}s)', flush=True)
+        teile = {}
+        for i, (sheet, res) in enumerate(verteilen(blatt, [(s, h, tiles) for s, h in sorted(S.items())], a.prozesse, 1800)):
+            teile[sheet] = res
+            print(f'{sheet}: {sum(len(v) for v in res.values())} Dreiecke ({i + 1}/{len(S)}, {time.time() - t0:.0f}s)', flush=True)
+        for sheet in sorted(teile):                             # feste Reihenfolge: gleiche Eingaben ergeben gleiche Dateien
+            for k, v in teile[sheet].items():
+                acc.setdefault(k, []).append(v.astype(np.float64))
         pickle.dump(acc, open(pk, 'wb'), protocol=5)
     if a.nur_sammeln:
         return

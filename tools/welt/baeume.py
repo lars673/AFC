@@ -9,15 +9,11 @@ Format .t (gzip): 'AFT1', u32 Anzahl, dann je Baum 12 Byte: u16 x, u16 y (dm ab 
 Aufruf: python3 -I baeume.py <repo> <daten> <out> [--prozesse 6]
 """
 import argparse, gzip, json, math, os, pickle, struct, sys, time
-from multiprocessing import Pool
 import numpy as np
 from scipy.ndimage import gaussian_filter, maximum_filter, binary_dilation
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-os.environ.setdefault('GDAL_DISABLE_READDIR_ON_OPEN', 'EMPTY_DIR')
-os.environ.setdefault('CPL_VSIL_CURL_ALLOWED_EXTENSIONS', '.tif')
-os.environ.setdefault('GDAL_HTTP_MAX_RETRY', '6')
-os.environ.setdefault('GDAL_HTTP_RETRY_DELAY', '3')
+from arbeit import verteilen      # zuerst: setzt die Zeitgrenzen für GDAL
 import rasterio
 from rasterio.enums import Resampling
 from rasterio import features
@@ -113,13 +109,12 @@ def main():
         return out
     acc = {}
     t0 = time.time()
-    with Pool(a.prozesse) as p:
-        jobs = ((ke, kn, a.daten, a.out, tiles, geb_km(ke, kn)) for (ke, kn) in kms)
-        for i, res in enumerate(p.imap_unordered(km, jobs, chunksize=2)):
-            for k, v in res.items():
-                acc.setdefault(k, []).extend(v)
-            if i % 50 == 0:
-                print(f'{i}/{len(kms)} km, {sum(len(v) for v in acc.values())} Bäume, {time.time() - t0:.0f}s', flush=True)
+    jobs = ((ke, kn, a.daten, a.out, tiles, geb_km(ke, kn)) for (ke, kn) in kms)
+    for i, res in enumerate(verteilen(km, jobs, a.prozesse)):
+        for k, v in res.items():
+            acc.setdefault(k, []).extend(v)
+        if i % 50 == 0:
+            print(f'{i}/{len(kms)} km, {sum(len(v) for v in acc.values())} Bäume, {time.time() - t0:.0f}s', flush=True)
     B = Bilder(a.out)
     n = 0
     for (x, y), L in sorted(acc.items()):

@@ -8,7 +8,7 @@ Je Kachel (Stufe z, Spalte x, Zeile y im LV95-Raster aus lv95.py) entstehen zwei
 Aufruf:  python3 -I bauen.py <repo> <daten> <out> [--nur z4x,z4y] [--stufen 6-11] [--prozesse 4]
 """
 import argparse, gzip, io, json, math, os, struct, sys, time
-from multiprocessing import Pool
+from collections import OrderedDict
 
 import numpy as np
 from PIL import Image
@@ -19,14 +19,10 @@ from lv95 import E0, N0, S0, ZMAX, size, bounds, ordner_pruefen
 import zonen
 import seen as seen_mod
 
-os.environ.setdefault('GDAL_DISABLE_READDIR_ON_OPEN', 'EMPTY_DIR')
-os.environ.setdefault('CPL_VSIL_CURL_ALLOWED_EXTENSIONS', '.tif')
+from arbeit import verteilen      # zuerst: setzt die Zeitgrenzen für GDAL
 os.environ.setdefault('GDAL_HTTP_MULTIRANGE', 'YES')
 os.environ.setdefault('GDAL_HTTP_MERGE_CONSECUTIVE_RANGES', 'YES')
-os.environ.setdefault('GDAL_HTTP_MAX_RETRY', '6')
-os.environ.setdefault('GDAL_HTTP_RETRY_DELAY', '3')
 os.environ.setdefault('VSI_CACHE', 'TRUE')
-os.environ.setdefault('GDAL_CACHEMAX', '512')
 import rasterio
 from rasterio.enums import Resampling
 
@@ -41,11 +37,12 @@ QUELLE = {11: (0.2, 'alti05', 1.0), 10: (0.4, 'alti2', 2.0), 9: (0.8, 'alti2', 4
 
 
 class Quellen:
-    """Liest 1-km-Kacheln (COG) in einer gewünschten Auflösung und hält sie für die laufende Stufe im Speicher."""
+    """Liest 1-km-Kacheln (COG) in einer gewünschten Auflösung und hält die zuletzt gebrauchten im Speicher (höchstens MEM Byte)."""
+    MEM = 700_000_000
 
     def __init__(self, daten, ausland=True):
         self.url = {k: json.load(open(os.path.join(daten, k + '.json'))) for k in ('dop10', 'alti2', 'alti05')}
-        self.mem = {}
+        self.mem = OrderedDict(); self.gross = 0
         # Hintergrund jenseits der Grenze (ausland.py), falls es ihn für dieses Blatt gibt
         ab, ah = os.path.join(daten, 'aus_bild.npy'), os.path.join(daten, 'aus_hoehe.npy')
         self.aus = (np.load(ab, mmap_mode='r'), np.load(ah, mmap_mode='r')) if ausland and os.path.exists(ab) and os.path.exists(ah) else None
@@ -70,11 +67,12 @@ class Quellen:
         return np.stack([map_coordinates(b, [R, C], order=1, mode='nearest') for b in w]).round().clip(0, 255).astype(np.uint8)
 
     def leeren(self):
-        self.mem.clear()
+        self.mem.clear(); self.gross = 0
 
     def km(self, art, ke, kn, res):
         key = (art, ke, kn, res)
         if key in self.mem:
+            self.mem.move_to_end(key)
             return self.mem[key]
         u = self.url[art].get(f'{ke}-{kn}')
         n = int(round(1000 / res))
@@ -106,6 +104,10 @@ class Quellen:
                     if h is not None:
                         arr = np.where(leer, h, arr)
         self.mem[key] = arr
+        self.gross += 0 if arr is None else arr.nbytes
+        while self.gross > self.MEM:
+            alt = self.mem.popitem(last=False)[1]
+            self.gross -= 0 if alt is None else alt.nbytes
         return arr
 
     def fenster(self, art, res, ea, na, eb, nb):
@@ -248,28 +250,20 @@ def ziel(out, z, x, y, ext):
 
 
 def block(args):
-    """Alle Kacheln der Stufen 6..11 in einem 8-km-Block (Stufe 4)."""
-    bx, by, daten, out, stufen, K = args
+    """Alle Kacheln einer Stufe (6..11) in einem 8-km-Block (Stufe 4)."""
+    bx, by, z, tiles, masken, daten, out = args
     Q = Quellen(daten)
-    n = 0
-    for z in stufen:
-        if z < 6:
+    ires, hart, hres = QUELLE[z]
+    n, s = 0, size(z)
+    # km-Quadrat um km-Quadrat, damit die grossen Bilder nur kurz im Speicher bleiben
+    for (x, y) in sorted(tiles, key=lambda t: (int(t[0] * s // 1000), int(t[1] * s // 1000), t)):
+        hp, ip = ziel(out, z, x, y, 'h'), ziel(out, z, x, y, 'webp')
+        if os.path.exists(hp) and os.path.exists(ip):
             continue
-        f = 1 << (z - 4)
-        tiles = sorted((x, y) for (x, y) in K[z] if x // f == bx and y // f == by)
-        if not tiles:
-            continue
-        ires, hart, hres = QUELLE[z]
-        for (x, y) in tiles:
-            hp, ip = ziel(out, z, x, y, 'h'), ziel(out, z, x, y, 'webp')
-            if os.path.exists(hp) and os.path.exists(ip):
-                continue
-            h = kachel_hoehen(Q, z, x, y, hart, hres)
-            schreibe_h(hp, h, kinder_maske(K, z, x, y))
-            speichern(kachel_bild(Q, z, x, y, ires), daten, z, x, y, ip)
-            n += 1
-        Q.leeren()
-    return bx, by, n
+        schreibe_h(hp, kachel_hoehen(Q, z, x, y, hart, hres), masken[x, y])
+        speichern(kachel_bild(Q, z, x, y, ires), daten, z, x, y, ip)
+        n += 1
+    return bx, by, z, n
 
 
 # ---- grobe Stufen 0..5 aus einem Gesamtbild (10 m) und Gesamt-Höhenraster (25 m)
@@ -296,7 +290,7 @@ def gesamt(daten, cache):
     t = time.time()
     with ThreadPoolExecutor(12) as ex:
         for i, (ke, kn, a, h) in enumerate(ex.map(eins, jobs)):
-            Q.mem.clear()
+            Q.leeren()
             r = (m0 + nk - 1 - kn)
             c = ke - k0
             if a is not None:
@@ -347,10 +341,19 @@ def main():
     if a.nur:
         blocks = [tuple(map(int, a.nur.split(',')))]
     t = time.time()
-    jobs = [(bx, by, a.daten, a.out, stufen, K) for (bx, by) in blocks]
-    with Pool(a.prozesse) as p:
-        for i, (bx, by, n) in enumerate(p.imap_unordered(block, jobs)):
-            print(f'block {bx},{by}: {n} Kacheln  ({i + 1}/{len(jobs)}, {time.time() - t:.0f}s)', flush=True)
+    jobs, offen, neu = [], {}, {}
+    for z in reversed([z for z in stufen if z >= 6]):          # die langen Stufen zuerst, so sind am Schluss alle Prozesse beschäftigt
+        je = {}
+        for (x, y) in K[z]:
+            je.setdefault((x >> (z - 4), y >> (z - 4)), []).append((x, y))
+        for b in blocks:
+            if b in je:
+                jobs.append((*b, z, je[b], {t: kinder_maske(K, z, *t) for t in je[b]}, a.daten, a.out)); offen[b] = offen.get(b, 0) + 1
+    for i, (bx, by, z, n) in enumerate(verteilen(block, jobs, a.prozesse, 3000)):
+        b = (bx, by); offen[b] -= 1; neu[b] = neu.get(b, 0) + n
+        print(f'Stufe {z} in {bx},{by}: {n}  ({i + 1}/{len(jobs)}, {time.time() - t:.0f}s)', flush=True)
+        if not offen[b]:
+            print(f'block {bx},{by}: {neu[b]} Kacheln', flush=True)
 
 
 if __name__ == '__main__':

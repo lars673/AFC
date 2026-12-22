@@ -11,16 +11,11 @@ Aufruf: AFC_WELT_BLATT=vs python3 -I ausland.py <daten>
 """
 import json, math, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
-from multiprocessing import Pool
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-os.environ.setdefault('GDAL_DISABLE_READDIR_ON_OPEN', 'EMPTY_DIR')
-os.environ.setdefault('CPL_VSIL_CURL_ALLOWED_EXTENSIONS', '.tif')
-os.environ.setdefault('GDAL_HTTP_MAX_RETRY', '6')
-os.environ.setdefault('GDAL_HTTP_RETRY_DELAY', '3')
-os.environ.setdefault('GDAL_CACHEMAX', '512')
+from arbeit import verteilen      # zuerst: setzt die Zeitgrenzen für GDAL
 import rasterio
 from rasterio.enums import Resampling
 from rasterio.transform import from_origin
@@ -137,12 +132,11 @@ def bild(daten, fehlt):
     jobs = [(i, j) for i in range(0, NK, B) for j in range(0, NK, B) if fehlt[i:i + B, j:j + B].any()]
 
     t = time.time()
-    with Pool(8) as ex:
-        for k, (i, j, m) in enumerate(ex.imap_unordered(_block, [(a, b, B, S) for a, b in jobs])):
-            if m is not None:
-                out[:, i * n:i * n + m.shape[1], j * n:j * n + m.shape[2]] = m
-            if k % 10 == 0:
-                print('Bild', k, len(jobs), f'{time.time() - t:.0f}s', flush=True)
+    for k, (i, j, m) in enumerate(verteilen(_block, [(a, b, B, S) for a, b in jobs], 5, 600)):
+        if m is not None:
+            out[:, i * n:i * n + m.shape[1], j * n:j * n + m.shape[2]] = m
+        if k % 10 == 0 or k == len(jobs) - 1:
+            print('Bild', k + 1, len(jobs), f'{time.time() - t:.0f}s', flush=True)
     out.flush()
     os.replace(ziel + '.tmp', ziel)
 
