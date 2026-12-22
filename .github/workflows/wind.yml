@@ -1,0 +1,63 @@
+# Geländewind (WindNinja mit OpenFOAM) für die Startplätze ausserhalb des bisherigen Gebiets rechnen, siehe tools/wind/region.py.
+# Startet nur, wenn tools/wind/auftrag.json ändert: ["alle"] oder einzelne Kacheln. Ergebnis: Entwurf unter «Releases» (nicht öffentlich).
+name: Geländewind
+on:
+  push:
+    paths: [tools/wind/auftrag.json]
+permissions:
+  contents: write
+jobs:
+  liste:
+    if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/feature/autostart-terrain-score'
+    runs-on: ubuntu-latest
+    outputs:
+      kacheln: ${{ steps.l.outputs.kacheln }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: l
+        run: |
+          if [ "$(jq -r '.[0]' tools/wind/auftrag.json)" = alle ]; then
+            curl -sSf --retry 5 -o /tmp/shv.json https://airspace.shv-fsvl.ch/api/v2/geojson/flyingsites
+            python3 -c 'import numpy' 2>/dev/null || pip install -q numpy
+            K=$(python3 tools/wind/region.py liste /tmp/shv.json)
+          else K=$(jq -c . tools/wind/auftrag.json); fi
+          echo "kacheln=$K" >> "$GITHUB_OUTPUT"
+  kachel:
+    needs: liste
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        kachel: ${{ fromJSON(needs.liste.outputs.kacheln) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -q numpy==2.5.3 rasterio==1.5.2 scipy==1.18.1
+      - run: docker build -q -t afc-wind tools/wind
+      - run: mkdir -p "$HOME/w" && python tools/wind/region.py hoehe ${{ matrix.kachel }} "$HOME/w/dem.tif"
+      - run: docker run --rm -v "$PWD/tools:/t:ro" -v "$HOME/w:/d" afc-wind python3 /t/wind/region.py rechne /d
+      - run: docker run --rm -v "$PWD/tools:/t:ro" -v "$HOME/w:/d" afc-wind python3 /t/wind/region.py pack ${{ matrix.kachel }} /d /d/fertig
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wn-${{ matrix.kachel }}
+          path: ~/w/fertig/*.wn
+  sammeln:
+    needs: kachel
+    if: ${{ !cancelled() && needs.kachel.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wn-*
+          merge-multiple: true
+          path: fertig
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls fertig | wc -l; tar cf wind.tar -C fertig .
+          gh release create "wind-bau-${{ github.run_id }}" --draft --title "Geländewind (Zwischenablage)" --notes "WindNinja mit OpenFOAM. Höhen: swisstopo, Copernicus." wind.tar
