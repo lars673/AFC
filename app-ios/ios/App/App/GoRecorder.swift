@@ -38,6 +38,9 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
     private var lastSec = -1.0
     private var pressure: (t: TimeInterval, alt: Double)? = nil
     private var vz: Double? = nil
+    /// Liefert ein Variometer (VarioLink), gelten seine Werte statt GPS und Luftdruck des iPhones.
+    private var varioGPS = SourceGate()
+    private var varioBaro = SourceGate()
     private var pilot = ""
     private var glider = ""
     private var account: String? = nil
@@ -56,6 +59,8 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
         lm.activityType = .airborne
         lm.pausesLocationUpdatesAutomatically = false
         UIDevice.current.isBatteryMonitoringEnabled = true
+        VarioLink.shared.onGPS = { [weak self] g in self?.take(g) }
+        VarioLink.shared.onBaro = { [weak self] p, v in self?.varioPressure(pAlt: p, climb: v) }
         NotificationCenter.default.addObserver(self, selector: #selector(batteryChanged),
                                                name: UIDevice.batteryLevelDidChangeNotification, object: nil)
     }
@@ -146,6 +151,9 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
         return l >= 0 ? Double(l) : nil
     }
 
+    /// Woher die Punkte der Aufnahme gerade kommen
+    var gpsFromVario: Bool { recording && varioGPS.active(t: ProcessInfo.processInfo.systemUptime) }
+
     var noticeOk: Bool { defaults.bool(forKey: "goNoticeOk") }
 
     /// Aufnahme beginnen. Leere Angaben: die zuletzt verwendeten (die Offline-Seite kennt kein Konto).
@@ -169,6 +177,8 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
         lastSec = -1
         pressure = nil
         vz = nil
+        varioGPS.reset()
+        varioBaro.reset()
         batteryWarned = false
         flewThisSession = false
         recording = true
@@ -232,10 +242,32 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
     }
 
     private func pressureUpdate(t: TimeInterval, kPa: Double) {
-        guard kPa > 0, kPa.isFinite else { return }
+        guard kPa > 0, kPa.isFinite, !varioBaro.active(t: t) else { return }
+        if fromVario { switchBaro(toVario: false) }
         let alt = PressureAltitude.meters(hPa: kPa * 10)
         pressure = (t, alt)
         vz = vario.update(t: t, alt: alt).vz
+    }
+
+    /// Höhe und Steigen vom Variometer. Sein Steigen gilt direkt, sonst rechnet AFC es aus der Druckhöhe.
+    private func varioPressure(pAlt: Double?, climb: Double?) {
+        guard recording, let alt = pAlt else { return }
+        let t = ProcessInfo.processInfo.systemUptime
+        _ = varioBaro.seen(t: t)
+        if !fromVario { switchBaro(toVario: true) }
+        pressure = (t, alt)
+        let own = vario.update(t: t, alt: alt).vz
+        vz = climb ?? own
+    }
+
+    /// Zwei Drucksensoren messen nie genau gleich: beim Wechsel Filter und Höhenabgleich neu beginnen, sonst entsteht ein falsches Steigen.
+    private var fromVario = false
+    private func switchBaro(toVario: Bool) {
+        fromVario = toVario
+        vario = VarioFilter()
+        fusion = AltitudeFusion()
+        pressure = nil
+        vz = nil
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -249,19 +281,33 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
 
     private func take(_ l: CLLocation) {
         guard l.horizontalAccuracy >= 0, l.horizontalAccuracy <= 100 else { return }
-        let sec = l.timestamp.timeIntervalSince1970.rounded(.down)
+        let up = ProcessInfo.processInfo.systemUptime
+        guard !varioGPS.active(t: up) else { return }   // das iPhone-GPS läuft weiter (hält die App wach) und springt sofort ein
+        let vAcc: Double? = l.verticalAccuracy > 0 ? l.verticalAccuracy : nil
+        add(t: l.timestamp.timeIntervalSince1970, up: up, lat: l.coordinate.latitude, lon: l.coordinate.longitude,
+            gpsAlt: vAcc != nil ? l.altitude : nil, vAcc: vAcc, gs: l.speed >= 0 ? l.speed : nil,
+            trk: l.course >= 0 ? l.course : nil, acc: l.horizontalAccuracy)
+    }
+
+    /// Punkt vom Variometer. Weicht seine Uhr mehr als 15 Sekunden ab (kein sauberer GPS-Empfang), zählt er nicht.
+    private func take(_ g: VarioGPS) {
+        guard recording, abs(g.t / 1000 - Date().timeIntervalSince1970) < 15, (g.acc ?? 0) <= 100 else { return }
+        let up = ProcessInfo.processInfo.systemUptime
+        _ = varioGPS.seen(t: up)
+        add(t: g.t / 1000, up: up, lat: g.lat, lon: g.lon, gpsAlt: g.alt, vAcc: g.alt != nil ? 10 : nil, gs: g.gs, trk: g.trk, acc: g.acc)
+    }
+
+    /// Höchstens ein Punkt pro Sekunde, gleich für iPhone und Variometer.
+    private func add(t: TimeInterval, up: TimeInterval, lat: Double, lon: Double, gpsAlt: Double?, vAcc: Double?,
+                     gs: Double?, trk: Double?, acc: Double?) {
+        let sec = t.rounded(.down)
         guard sec > lastSec else { return }
         lastSec = sec
-        let up = ProcessInfo.processInfo.systemUptime
         var pAlt: Double? = nil
         if let p = pressure, up - p.t < 5 { pAlt = p.alt }
-        let vAcc: Double? = l.verticalAccuracy > 0 ? l.verticalAccuracy : nil
-        let gpsAlt: Double? = vAcc != nil ? l.altitude : nil
         let alt = fusion.update(t: up, pAlt: pAlt, gpsAlt: gpsAlt, vAcc: vAcc)
-        let fix = GoFix(t: sec * 1000, lat: l.coordinate.latitude, lon: l.coordinate.longitude, alt: alt,
-                        gpsAlt: gpsAlt, pAlt: pAlt, vz: pAlt != nil ? vz : nil,
-                        gs: l.speed >= 0 ? l.speed : nil, trk: l.course >= 0 ? l.course : nil,
-                        acc: l.horizontalAccuracy)
+        let fix = GoFix(t: sec * 1000, lat: lat, lon: lon, alt: alt, gpsAlt: gpsAlt, pAlt: pAlt,
+                        vz: pAlt != nil ? vz : nil, gs: gs, trk: trk, acc: acc)
         record(fix, uptime: up)
     }
 

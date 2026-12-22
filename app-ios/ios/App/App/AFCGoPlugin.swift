@@ -20,6 +20,11 @@ public class AFCGoPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "igc", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "markUploaded", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "varioStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "varioScan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "varioScanStop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "varioConnect", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "varioForget", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise)
     ]
 
@@ -32,6 +37,7 @@ public class AFCGoPlugin: CAPPlugin, CAPBridgedPlugin {
                                                   "landedAt": AFCGoPlugin.num(landedAt)])
         }
         r.onFlight = { [weak self] m in self?.notifyListeners("flight", data: AFCGoPlugin.flight(m)) }
+        VarioLink.shared.onChange = { [weak self] in self?.notifyListeners("vario", data: AFCGoPlugin.vario()) }
         r.onBattery = { [weak self] level in self?.notifyListeners("battery", data: ["level": level]) }
     }
 
@@ -127,6 +133,44 @@ public class AFCGoPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    // Variometer über Bluetooth. varioStatus verbindet ein gemerktes Gerät wieder; suchen fragt beim ersten Mal nach Bluetooth.
+
+    @objc func varioStatus(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            VarioLink.shared.resume()
+            call.resolve(AFCGoPlugin.vario())
+        }
+    }
+
+    @objc func varioScan(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            VarioLink.shared.scan()
+            call.resolve(AFCGoPlugin.vario())
+        }
+    }
+
+    @objc func varioScanStop(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            VarioLink.shared.stopScan()
+            call.resolve(AFCGoPlugin.vario())
+        }
+    }
+
+    @objc func varioConnect(_ call: CAPPluginCall) {
+        guard let id = call.getString("id"), !id.isEmpty else { call.reject("Gerät fehlt", "NO_ID"); return }
+        DispatchQueue.main.async {
+            guard VarioLink.shared.connect(id: id) else { call.reject("Gerät nicht gefunden", "NOT_FOUND"); return }
+            call.resolve(AFCGoPlugin.vario())
+        }
+    }
+
+    @objc func varioForget(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            VarioLink.shared.forget()
+            call.resolve(AFCGoPlugin.vario())
+        }
+    }
+
     @objc func openSettings(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -152,6 +196,14 @@ public class AFCGoPlugin: CAPPlugin, CAPBridgedPlugin {
         return ["recording": r.recording, "phase": r.phase.rawValue, "takeoffAt": num(r.takeoffAt),
                 "landedAt": num(r.landedAt), "battery": num(r.battery), "noticeOk": r.noticeOk,
                 "pending": pending, "location": r.access.rawValue]
+    }
+
+    static func vario() -> [String: Any] {
+        let v = VarioLink.shared
+        return ["state": v.state.rawValue, "name": str(v.savedName), "reading": v.reading, "gps": v.hasGPS,
+                "unreadable": v.unreadable, "used": GoRecorder.shared.gpsFromVario,
+                "battery": num(v.battery), "alt": num(v.pAlt), "vz": num(v.vz),
+                "found": v.found.map { ["id": $0.id, "name": $0.name, "rssi": $0.rssi] as [String: Any] }]
     }
 
     static func fix(_ f: GoFix) -> [String: Any] {
