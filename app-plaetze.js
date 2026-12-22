@@ -113,6 +113,16 @@ async function openPlatz(id) {
     if (PL.id === id && isOpen($('#siteDlg'))) dlg('#siteDlg', `<div class="dlg-in">${plHead(x?.n || 'Startplatz')}<p><b>Keine Angaben verfügbar.</b> ${esc(errTxt(e))}</p><div class="btn-row"><button class="btn" type="button" data-act="platz" data-id="${esc(id)}">Nochmals versuchen</button></div></div>`);
   }
 }
+/** Platz des SHV in der Form der eigenen Startplätze, für die 3D-Ansicht. Ohne Landevolte: dort gilt die Volte des Vereins. */
+async function plSite3d(id) {
+  const x = plStart(id); if (!x) return null;
+  let j = null; try { j = await plDetail(id); } catch { /* dann ohne Landeplatz und Wind */ }
+  const l = j?.landungen.find(q => !q.zu), tag = L => L?.find(t => t.date === S.plan?.dates?.[S.day])?.stunden;
+  return { id, shv: true, name: x.n, alt: x.alt, lat: x.lat, lon: x.lon, aspects: x.asp || [],
+    stunde: h => { const w = tag(j?.wetter?.tage)?.find(q => q.h === h); return w ? { speed: w.w, gust: w.g, dir: w.dir } : null; },
+    score: h => (x.zu ? null : tag(j?.bewertung?.tage)?.find(q => q.h === h)?.score ?? null),
+    land: l && { id: l.id, name: l.n, lat: l.lat, lon: l.lon, alt: l.alt } };
+}
 const plText = t => `<p class="pl-text">${esc(t)}</p>`;
 const plKurz = t => { const s = String(t).split('\n').find(z => z.trim()) || ''; return esc(s.length > 70 ? s.slice(0, 68).trimEnd() + '…' : s); };
 const LAGE = { passt: ['zum Start', 'pl-passt'], quer: ['von der Seite', 'pl-quer'], rueckenwind: ['Rückenwind', 'pl-rueck'], schwach: ['schwach', ''] };
@@ -166,7 +176,7 @@ function plRender(j) {
       ${start ? fold('pll', 'Landeplätze', j.landungen.length ? `${esc(j.landungen[0].n)}, ${j.landungen[0].km} km` : 'keiner im Umkreis von 8 km erfasst', j.landungen.length ? `<ul class="pl-list">${j.landungen.map(l => `<li><span><b>${esc(l.n)}</b><small>${l.alt ?? '–'} m · ${l.km} km Luftlinie${l.zu ? ' · gesperrt' : ''}</small>${l.gefahr ? `<small class="pl-gef">${esc(l.gefahr)}</small>` : ''}</span><button class="btn sec" type="button" data-act="platz" data-id="${esc(l.id)}">Details</button></li>`).join('')}</ul><p class="fine" style="margin:6px 0 0">Entfernung in der Luftlinie. Ob du ihn erreichst, hängt von Wind und Schirm ab.</p>` : '<p class="fine" style="margin:0">Der SHV führt in der Nähe keinen Landeplatz. Beim Verein nachfragen.</p>') : ''}
       ${j.gelaende ? fold('plh', 'Gelände', `Hang ${Math.round(j.gelaende.slopeDeg)}° steil`, `<p style="margin:0">Der Hang am Start ist rund ${Math.round(j.gelaende.slopeDeg)}° steil. Im Umkreis von 500 m beträgt der Höhenunterschied ${Math.round(j.gelaende.relief500m)} m.</p><p class="fine" style="margin:4px 0 0">Gerechnet aus offenen Höhendaten mit rund 30 m Auflösung.</p>`) : ''}
     </div>
-    <div class="btn-row" style="justify-content:flex-start;margin-top:12px"><button class="btn sec" type="button" data-act="platzkarte" data-id="${esc(p.id)}">${eigen ? 'Flächen und Volte auf der Karte' : 'Auf der Karte zeigen'}</button></div>
+    <div class="btn-row" style="justify-content:flex-start;margin-top:12px">${start && miniOk() ? `<button class="btn sec" type="button" data-act="site3d" data-id="${esc(p.id)}">In 3D ansehen</button>` : ''}<button class="btn sec" type="button" data-act="platzkarte" data-id="${esc(p.id)}">${eigen ? 'Flächen und Volte auf der Karte' : 'Auf der Karte zeigen'}</button></div>
     <p class="fine">Angaben: Schweizerischer Hängegleiter-Verband SHV, Stand ${esc(whenTxt(Date.parse(j.stand)))}. Verbindlich sind die Tafeln vor Ort und der Verein.</p>
   </div>`);
   const el = $('#siteDlg .dlg-in'); if (el) el.scrollTop = scroll;

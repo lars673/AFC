@@ -996,16 +996,16 @@ function lv3Frame(sc, ts, on) {
 
 /* ---- Startplatz in 3D */
 function v3dSiteBar() {
-  return `<div class="v3d-chips" role="group" aria-label="Was im Gelände gezeigt wird">${v3dChip('v3dtog', 'wind', 'Wind', V3.wind)}${v3dChip('v3dtog', 'clouds', 'Wolken', V3.clouds)}${v3dChip('v3dtog', 'cables', 'Kabel', V3.cables)}${v3dLayerChips()}${V3.land ? v3dChip('v3dvolte', '', 'Landevolte', V3.volte) : ''}</div>
+  return `<div class="v3d-chips" role="group" aria-label="Was im Gelände gezeigt wird">${v3dChip('v3dtog', 'wind', 'Wind', V3.wind)}${v3dChip('v3dtog', 'clouds', 'Wolken', V3.clouds)}${v3dChip('v3dtog', 'cables', 'Kabel', V3.cables)}${v3dLayerChips()}${V3.land && !V3.site.shv ? v3dChip('v3dvolte', '', 'Landevolte', V3.volte) : ''}</div>
     <div class="v3d-time"><button type="button" class="film-btn" id="v3dPlay" data-act="v3dplay" aria-pressed="false" aria-label="Tag abspielen" title="Tag abspielen">${PLAY_SVG}</button><b id="v3dHourT">${V3.hour} Uhr</b><input id="v3dHour" type="range" min="6" max="20" step="any" value="${V3.hour}" aria-label="Uhrzeit in der 3D-Ansicht"></div>
     <p class="fine v3d-note" id="v3dNote"></p>`;
 }
 async function open3dSite(id) {
-  const s = siteById(id);
+  const s = S.plan && (siteById(id) || await plSite3d(id));   // eigener Startplatz oder Platz aus dem Verzeichnis des SHV
   if (!s || !S.plan) return;
   if (!window.AFC3D?.supported()) { toast('Dieses Gerät kann die 3D-Ansicht nicht darstellen.'); return; }
   v3dEnd(); setTimeout(miniWake, 0);
-  const tok = V3.tok, l = nearestLanding(s)?.l || null;
+  const tok = V3.tok, l = s.shv ? s.land : nearestLanding(s)?.l || null;
   const hour = Math.min(20, Math.max(6, S.site === id && num(S.hour) ? S.hour : W.hour));
   Object.assign(V3, { mode: 'site', site: s, land: l, hour, t: hour, layer: null });
   regTo(s.lat, s.lon);
@@ -1029,6 +1029,7 @@ async function open3dSite(id) {
 /** Bewertung der Stunde aus den Details (wenn geladen), sonst der Score aus dem Plan. */
 function v3dHourData() {
   const s = V3.site, det = S.detailData?.site?.id === s.id ? S.detailData : S.detail.get(`${S.level}:${s.id}`)?.data;
+  if (s.shv) return { hr: V3.hr = s.stunde(V3.hour), score: s.score(V3.hour) };
   const hr = det?.days?.[S.day]?.hours?.find(h => h.h === V3.hour) || null;
   V3.hr = hr;
   return { hr, score: hr?.score ?? siteById(s.id)?.days?.[S.day]?.scores?.[V3.hour - S.plan.h0] ?? null };
