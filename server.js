@@ -55,7 +55,7 @@ import { httpGet } from './lib/http.js';
 import { createBahnen, bahnPayload, jungfrauPerioden, jungfrauHeute } from './lib/bahnen.js';
 import { planOk, platzBahn } from './lib/fahrplan.js';
 import { ablage } from './lib/weltablage.js';
-import { BLAETTER, createWelt, serveWelt, bucketFromEnv, remoteFromUrl, syncWelt } from './lib/welt.js';
+import { BLAETTER, createWelt, weltSpeicher, serveWelt, bucketFromEnv, remoteFromUrl, syncWelt } from './lib/welt.js';
 import { createSplats, serveSplat } from './lib/splats.js';
 import { fetchEnsemble, ensembleCheck, pairDiff, ENS_MIN } from './lib/ensemble.js';
 import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
@@ -132,7 +132,8 @@ const WELT_DIR = process.env.AFC_WELT_DIR || path.join(dataDir, 'welt');
 const WIND = createKacheln(async f => { try { return await fs.readFile(path.join(WELT_DIR, 'wind', f)); } catch { return WELT_BUCKET ? WELT_BUCKET.get('wind/v1/' + f) : null; } });
 const WELT = createWelt({ dir: WELT_DIR, bucket: WELT_BUCKET, remote: WELT_REMOTE });
 // Weitere Regionen: je Blatt ein Unterordner (Mac) oder der Bucket unter welt/v1-<blatt>/ (abgelegt über lib/weltablage.js). Ihr Verzeichnis lädt erst bei Bedarf, das spart Arbeitsspeicher.
-const WELTEN = new Map(Object.keys(BLAETTER).map(b => [b, b === 'be' ? WELT : createWelt({ blatt: b, dir: path.join(WELT_DIR, b), bucket: WELT_BUCKET, mem: 32 * 1024 * 1024, blockMem: 48 * 1024 * 1024 })]));
+const WELT_SPEICHER = weltSpeicher({ mem: 48 * 1024 * 1024, blockMem: 96 * 1024 * 1024 });   // gemeinsam für alle weiteren Regionen
+const WELTEN = new Map(Object.keys(BLAETTER).map(b => [b, b === 'be' ? WELT : createWelt({ blatt: b, dir: path.join(WELT_DIR, b), bucket: WELT_BUCKET, speicher: WELT_SPEICHER })]));
 if (!process.env.AFC_WELT_NOWARM && !process.env.NODE_TEST_CONTEXT) {
   // grobe Welt und Verzeichnis sofort, danach die Umgebung der Startplätze: so lädt die 3D-Ansicht auch nach einem Neustart gleich
   WELT.warm(m => console.log(m)).then(ok => ok && WELT.warmAround(SITES.filter(s => Number.isFinite(s.lat)).map(s => [s.lat, s.lon])))

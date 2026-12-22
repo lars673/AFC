@@ -6,7 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import zlib from 'node:zlib';
 import vm from 'node:vm';
-import { packOf, parseIndex, buildPack, createWelt, serveWelt, s3Sign, remoteFromUrl } from '../lib/welt.js';
+import { packOf, parseIndex, buildPack, createWelt, weltSpeicher, serveWelt, s3Sign, remoteFromUrl } from '../lib/welt.js';
 
 // welt.js läuft im Browser (window.AFCWelt); hier in einer kleinen Sandbox laden
 function loadClient() {
@@ -180,8 +180,9 @@ test('Blätter: Client und Server kennen dieselben, jede Region bekommt ihr eige
   assert.equal(JSON.stringify(AW.BLAETTER), JSON.stringify(BLAETTER));
   assert.equal(AW.blattVon(46.69, 7.86), 'be');
   AW.BLAETTER.beo = AW.BLAETTER.be; assert.equal(AW.blattVon(46.69, 7.86), 'beo', 'ersetzt «be», sobald es fertig ist'); delete AW.BLAETTER.beo;
-  assert.equal(AW.blattVon(47.4, 9.6), null, 'ohne fertiges Blatt bleibt es bei der einfacheren Ansicht');
-  AW.BLAETTER.ost = [2648304, 1185112];
+  assert.equal(AW.blattVon(48.4, 9.6), null, 'ohne Blatt bleibt es bei der einfacheren Ansicht');
+  for (const [ort, la, lo, b] of [['Verbier', 46.12, 7.24, 'vs'], ['Zinal', 46.14, 7.63, 'vs'], ['Lugano', 46.0, 8.95, 'ti'], ['Scuol', 46.8, 10.3, 'gr'], ['Genf', 46.2, 6.15, 'west'], ['Weissenstein', 47.25, 7.51, 'jura']])
+    assert.equal(AW.blattVon(la, lo), b, ort);
   assert.equal(AW.blattVon(47.4, 9.4), 'ost');
   assert.equal(AW.blattVon(46.69, 7.86), 'be');
   const w = AW.shared('/welt', 47.4, 9.4), [e, n] = AW.toLV(47.4, 9.4);
@@ -190,6 +191,14 @@ test('Blätter: Client und Server kennen dieselben, jede Region bekommt ihr eige
   assert.ok(e > w.root.e0 && n > w.root.n0 && w.root.e0 === 2648304);
   assert.equal(AW.shared('/welt', 46.69, 7.86).base, '/welt/v1');
   assert.equal(AW.shared('/welt', 47.4, 9.4), w, 'nur einmal laden');
+});
+test('Blätter: gemeinsamer Merkspeicher bleibt begrenzt und verwechselt keine Kacheln', async () => {
+  const S = weltSpeicher({ mem: 100, blockMem: 100 });
+  const ordner = async (b, txt) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'afc-blatt-')); fs.mkdirSync(path.join(d, '3/1'), { recursive: true }); for (const y of [1, 2, 3]) fs.writeFileSync(path.join(d, '3/1', y + '.h'), txt.repeat(20) + y); return createWelt({ blatt: b, dir: d, speicher: S }); };
+  const A = await ordner('vs', 'VS'), B = await ordner('ti', 'TI');
+  assert.match(String(await A.get(3, 1, 1, 'h')), /^VS.*1$/); assert.match(String(await B.get(3, 1, 1, 'h')), /^TI.*1$/);
+  for (const y of [1, 2, 3]) { assert.match(String(await A.get(3, 1, y, 'h')), /^VS/); assert.match(String(await B.get(3, 1, y, 'h')), /^TI/); }
+  assert.ok(A.stats().memSize <= 100 && A.stats().memSize === B.stats().memSize);
 });
 test('Blätter: der Server liefert je Blatt aus seinem Ordner', async () => {
   const antwort = async (W, p) => { const r = {}; await serveWelt(W, { method: 'GET' }, { writeHead: c => { r.code = c; }, end: b => { r.body = b?.toString(); } }, p); return r; };

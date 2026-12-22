@@ -15,7 +15,10 @@
    * liegt mindestens 15 km innen; so genügt einer Ansicht immer ein Blatt. Alle Ursprünge liegen auf dem 8-km-Raster von «be».
    * Hier steht nur, was fertig aufbereitet ist (muss zu lib/welt.js und tools/welt/lv95.py passen).
    */
-  const BLAETTER = { be: [E0, N0] };
+  const BLAETTER = {
+    be: [E0, N0], vs: [2533616, 1045848], west: [2476272, 1078616], jura: [2517232, 1160536],
+    zentral: [2631920, 1127768], ost: [2648304, 1185112], gr: [2713840, 1103192], ti: [2640112, 1054040]
+  };
   /** Blatt für einen Ort: das, in dem er am weitesten innen liegt. null: keines. */
   function blattVon(lat, lon) {
     const [e, n] = toLV(lat, lon);
