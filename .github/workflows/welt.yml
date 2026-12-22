@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: '3.13'
       - run: |
-          sudo apt-get update -q && sudo apt-get install -yq gdal-bin unzip
+          for i in 1 2 3; do sudo timeout 60 apt-get update -q && sudo timeout 150 apt-get install -yq gdal-bin unzip && break; sleep 5; done; command -v gdalwarp unzip
           pip install -q numpy==2.5.3 pillow==13.0.0 pyogrio==0.13.0 rasterio==1.5.2 scipy==1.18.1 shapely==2.2.0
           df -h . /mnt | cat
       - name: grundlagen
@@ -73,7 +73,7 @@ jobs:
         with:
           python-version: '3.13'
       - run: |
-          sudo apt-get update -q && sudo apt-get install -yq gdal-bin unzip
+          for i in 1 2 3; do sudo timeout 60 apt-get update -q && sudo timeout 150 apt-get install -yq gdal-bin unzip && break; sleep 5; done; command -v gdalwarp unzip
           pip install -q numpy==2.5.3 pillow==13.0.0 pyogrio==0.13.0 rasterio==1.5.2 scipy==1.18.1 shapely==2.2.0
           df -h . /mnt | cat
       - uses: actions/download-artifact@v4
@@ -95,9 +95,13 @@ jobs:
       - name: pakete
         timeout-minutes: 20
         run: sh tools/welt/region.sh "$HOME/daten" "$HOME/out" "$HOME/pakete" 6 pakete
-      - env:
+      - name: ablegen
+        timeout-minutes: 30
+        env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "welt-bau-$NAME-${{ github.run_id }}" --draft --title "3D-Welt $NAME (Zwischenablage)" --notes "Pakete für den Speicher der App. Daten: swisstopo, Copernicus."
-          cd "$HOME/pakete"; ls | xargs -n 20 gh release upload "welt-bau-$NAME-${{ github.run_id }}" --clobber
-          df -h . | cat; cat liste.json
+          # Eine einzige Datei: Einzelne Pakete wären über 10'000 Aufrufe und damit über der Stundengrenze von GitHub
+          r="welt-bau-$NAME-${{ github.run_id }}"; tar cf "$HOME/$NAME.tar" -C "$HOME/pakete" .; ls -la "$HOME/$NAME.tar"
+          gh release view "$r" >/dev/null 2>&1 || gh release create "$r" --draft --title "3D-Welt $NAME (Zwischenablage)" --notes "Pakete für den Speicher der App. Daten: swisstopo, Copernicus."
+          for i in 1 2 3 4; do gh release upload "$r" "$HOME/$NAME.tar" --clobber && exit 0; sleep $((i * 20)); done; exit 1
