@@ -7,6 +7,7 @@ import { readGrid, elevAt } from '/pano.js';
 import { estimateWind } from '/igc.js';
 import { luftZustand, giltZwischen } from '/luftstatus.js';
 import { uploadPending } from '/go-upload.js';
+import { stormNear, stormText, stormLevelNow } from '/gewitter-lib.js';
 
 const TILES = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-grau/default/current/3857/{z}/{x}/{y}.jpeg';
 const Z_CIRCLE = 15, Z_GLIDE = 13, Z_GROUND = 15;
@@ -72,6 +73,7 @@ class GoMap {
     this.target = null; this.lands = []; this.landAt = 0; this.landMk = new Map();
     this.obst = null; this.obstBox = null; this.obstBusy = false; this.airAt = null;
     this.warnKey = ''; this.warned = new Map();
+    this.storms = null; this.stormsAt = 0; this.stormsTry = 0; this.stormSaid = 0;
     this.phase = mode === 'native' ? 'ground' : 'view'; this.takeoffAt = null; this.landedAt = null;
     this.batt = null; this.timers = []; this.subs = []; this.closed = false; this.sumShown = false;
     this.build(); this.initMap(); this.bind();
@@ -138,7 +140,7 @@ class GoMap {
     this.rTrack = L.canvas({ pane: 'goTrack', padding: 0.6 });
     this.rLine = L.svg({ pane: 'goLine', padding: 0.6 });
     this.gAir = L.layerGroup().addTo(m); this.gObst = L.layerGroup().addTo(m); this.gTrack = L.layerGroup().addTo(m);
-    this.gSt = L.layerGroup().addTo(m); this.gLive = L.layerGroup().addTo(m); this.gLand = L.layerGroup().addTo(m);
+    this.gSt = L.layerGroup().addTo(m); this.gGw = L.layerGroup().addTo(m); this.gLive = L.layerGroup().addTo(m); this.gLand = L.layerGroup().addTo(m);
     this.me = L.marker([46.69, 7.86], { pane: 'goMe', interactive: false, keyboard: false, icon: L.divIcon({ className: 'gox-me', html: '<i class="gox-me-c"></i><i class="gox-me-d"></i>', iconSize: [72, 72], iconAnchor: [36, 36] }) });
     this.view([46.69, 7.86], 11);
   }
@@ -610,6 +612,39 @@ class GoMap {
     this.obstDone = true;
     this.obstBusy = false;
   }
+  async loadStorms() {
+    this.stormsTry = Date.now();
+    try {
+      const r = await fetch('/api/gewitter', { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      this.storms = j.storms || []; this.stormsAt = Math.min(Date.now(), j.time || j.liTime || Date.now()); this.stormsFail = false;
+      this.drawStorms();
+    } catch { this.stormsFail = true; }
+  }
+  /** Gewitter auf der Karte: rote Fläche um die Zelle und ein Pfeil, wohin sie in 15 Minuten zieht. */
+  drawStorms() {
+    const L = window.L; if (!L || !this.gGw) return;
+    this.gGw.clearLayers();
+    for (const g of this.storms || []) {
+      if (g.kind !== 'gewitter' || !num(g.lat)) continue;
+      L.circle([g.lat, g.lon], { radius: ((g.r || 2) + 1) * 1000, color: '#c62828', weight: 2, fillColor: '#c62828', fillOpacity: 0.18, interactive: false }).addTo(this.gGw);
+      if (g.speed > 0 && num(g.toward)) {
+        // Zugweg der nächsten 15 Minuten als durchgezogener dunkelroter Pfeil (gestrichelt sah er aus wie ein Kabel)
+        const kx = 111.2 * Math.cos(g.lat / 57.2958), at = (km, deg) => { const a = deg / 57.2958; return [km / 111.2 * Math.cos(a), km / kx * Math.sin(a)]; };
+        const [dn, de] = at(g.speed / 4, g.toward), to = [g.lat + dn, g.lon + de], head = d => { const [hn, he] = at(Math.min(1.5, g.speed / 16), g.toward + 180 + d); return [to[0] + hn, to[1] + he]; };
+        L.polyline([[g.lat, g.lon], to], { color: '#7f0000', weight: 4, opacity: 0.9, interactive: false }).addTo(this.gGw);
+        L.polyline([head(-28), to, head(28)], { color: '#7f0000', weight: 4, opacity: 0.9, lineJoin: 'round', interactive: false }).addTo(this.gGw);
+      }
+    }
+  }
+  say(text) {
+    try {
+      const ss = window.speechSynthesis; if (!ss || !text) return;
+      const u = new SpeechSynthesisUtterance(text); u.lang = 'de-CH'; u.rate = 1;
+      ss.cancel(); ss.speak(u);
+    } catch { /* ohne Sprachausgabe bleibt die Warnung auf dem Bildschirm und das Vibrieren */ }
+  }
   warn(f) {
     const out = [], flying = this.mode === 'native' ? this.phase === 'flying' : this.takeoffAt && !this.landedAt;
     if (this.obst && flying && f.gs >= 3) {
@@ -635,6 +670,18 @@ class GoMap {
     for (const st of ['fehlt', 'veraltet']) {
       const n = zu.filter(x => x[1] === st).map(x => x[0]);
       if (n.length) out.push({ lvl: 'info', key: 'd' + st, t: `${n.join(' und ')}: Daten ${st === 'fehlt' ? 'fehlen' : 'veraltet'}`, s: 'nicht als frei verstehen' });
+    }
+    // Gewitter in der Nähe (Radar MeteoSchweiz + Blitze vom Meteosat-Satelliten), alle 2 Minuten neu, mit Abstand, Richtung und Zug
+    const tw = Date.now();
+    if (tw - this.stormsTry > 120000 && navigator.onLine !== false) this.loadStorms();
+    const sn = this.storms && tw - this.stormsAt < 20 * 60000 ? stormNear(this.storms, f.lat, f.lon) : null, sl = stormLevelNow(sn);
+    if (sl) {
+      out.push({ lvl: sl === 'danger' ? 'red' : 'orange', key: 'gw', t: esc(stormText(sn)), s: sn.approaching || sn.km <= 10 ? 'Landung jetzt planen' : 'Entwicklung beobachten' });
+      // laut sagen (auch mit dem iPhone in der Tasche): beim ersten Mal und dann höchstens alle 5 Minuten, solange es gefährlich ist
+      if (sl === 'danger' && tw - this.stormSaid > 5 * 60000) { this.stormSaid = tw; this.say(stormText(sn)); }
+    } else if (this.stormsTry && (this.stormsFail || (this.storms && tw - this.stormsAt >= 20 * 60000)) && [4, 5, 6, 7, 8, 9].includes(new Date().getMonth() + 1)) {
+      // Sommer: fehlende oder alte Gewitterdaten heissen nicht «kein Gewitter»
+      out.push({ lvl: 'info', key: 'gwx', t: this.storms ? 'Gewitterdaten veraltet' : 'Gewitterdaten fehlen', s: 'Himmel selber beobachten' });
     }
     if (this.batt != null && this.batt < 0.15) out.push({ lvl: 'orange', key: 'batt', t: `Akku ${Math.round(this.batt * 100)} %`, s: 'Aufnahme läuft weiter, dunkler Bildschirm spart Strom' });
     const rank = { red: 0, orange: 1, green: 2, info: 3 };

@@ -30,7 +30,8 @@ test('Lernen: Reiter ersetzt Lage, Lage-Tabelle steckt aufklappbar im Entscheid'
   const app = appQuelle();
   assert.match(html, /data-tab="learn"/);
   assert.doesNotMatch(html, /data-tab="lage"/);
-  assert.match(html, /src="\/lernen\.js"/);
+  assert.doesNotMatch(html, /src="\/lernen\.js"/);                          // Inhalte laden erst beim Öffnen (schnellerer Start)
+  assert.match(fs.readFileSync(new URL('../lernen-ui.js', import.meta.url), 'utf8'), /import\('\/lernen\.js'\)/);
   assert.match(app, /fold\('lage', 'Lage der Region'/);
   assert.match(app, /'learn', 'go', 'book', 'group', 'profile'\]\.includes\(t\)/);   // «Flugtag» heisst seit AFC Go «go»
 });

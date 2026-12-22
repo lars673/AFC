@@ -849,6 +849,8 @@ button.st-site .st-sn { color: var(--accent); text-decoration: underline; }
 .obst-list li.ob-pt { border-left: 4px dotted #c62828; }
 .rad-near { border-left: 5px solid var(--go); padding: 6px 10px; border-radius: 6px; background: var(--panel2); }
 .rad-near.warn { border-left-color: var(--wait); background: color-mix(in srgb, var(--wait) 14%, var(--panel)); }
+.rad-near.danger { border-left-color: var(--no); background: color-mix(in srgb, var(--no) 16%, var(--panel)); }
+.rad-near + .rad-near { margin-top: 6px; }
 .cam-img { margin: 0; }
 .cam-img > button { display: block; width: 100%; padding: 0; border: 0; background: none; border-radius: 12px; overflow: hidden; }
 .cam-img img { display: block; width: 100%; height: 132px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); transition: height var(--t2) var(--ease); }
@@ -2406,3 +2408,7 @@ html.is-staging body::after{content:'Testserver';position:fixed;top:env(safe-are
 .reg-heim { flex: none; min-width: 104px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--muted); font: inherit; font-size: 13px; }
 .reg-heim[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 @media (min-width: 900px) { .sheet:has(#regList) { right: auto; width: 400px; } #regList { max-height: 34vh; } }
+/* Gewitter jetzt oben auf der Startseite */
+.storm-home { display: grid; gap: 2px; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; border-left: 5px solid var(--wait); background: color-mix(in srgb, var(--wait) 14%, var(--panel)); }
+.storm-home.danger { border-left-color: var(--no); background: color-mix(in srgb, var(--no) 16%, var(--panel)); }
+.storm-home span { font-size: .85em; opacity: .75; }

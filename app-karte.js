@@ -220,6 +220,20 @@ async function radarNear(lat, lon, radiusKm = 30) {
   RAD.near.set(key, { at: Date.now(), v });
   return v;
 }
+/** Gewitter jetzt beim Startplatz (Radar MeteoSchweiz + Blitze vom Meteosat-Satelliten): nächstes Gewitter, Zug, Satz. */
+async function gewitterNear(lat, lon) {
+  const r = await fetch(`/api/gewitter?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, { cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Gewitterdaten nicht verfügbar');
+  return j;
+}
+function gewitterHtml(g) {
+  if (!g) return '';
+  const src = `Radar ${g.time ? timeOf(new Date(g.time).toISOString()) + ' Uhr' : 'fehlt'}, Blitze ${g.liTime ? timeOf(new Date(g.liTime).toISOString()) + ' Uhr' : 'fehlen'}`;
+  if (!g.level) return `<div class="rad-near ok"><b>Kein Gewitter</b> in der Nähe <span class="fine">(${src})</span></div>`;
+  const n = g.near, extra = n.flashes ? ` · ${n.flashes} Blitze in 15 Minuten` : '';
+  return `<div class="rad-near ${g.level === 'danger' ? 'danger' : 'warn'}"><b>${esc(g.text)}</b>${extra} <span class="fine">(${src})</span></div>`;
+}
 const DIR8 = ['Norden', 'Nordosten', 'Osten', 'Südosten', 'Süden', 'Südwesten', 'Westen', 'Nordwesten'];
 const dir8 = deg => DIR8[Math.round(deg / 45) % 8];
 const DIR8_ADJ = ['nördlich', 'nordöstlich', 'östlich', 'südöstlich', 'südlich', 'südwestlich', 'westlich', 'nordwestlich'];
@@ -245,8 +259,10 @@ async function fillRadarNear(s) {
   if (old) { nearShow('radar', old); if (Date.now() - old.at < 120000) return; }
   let st;
   try {
-    const v = await radarNear(s.lat, s.lon), d = v.now ? Math.max(1, Math.round(v.now.d)) : null, html = radarNearHtml(v);
-    st = { id: s.id, at: Date.now(), html, lvl: /rad-near warn/.test(html) ? 'warn' : '', sum: d == null ? `kein Regen im Umkreis von ${v.radiusKm} km` : d <= 2 ? 'Regen hier' : `Regen ${d} km ${DIR8_ADJ[Math.round(v.now.deg / 45) % 8]}` };
+    const [v, g] = await Promise.all([radarNear(s.lat, s.lon), gewitterNear(s.lat, s.lon).catch(() => null)]);
+    const d = v.now ? Math.max(1, Math.round(v.now.d)) : null;
+    const html = gewitterHtml(g) + radarNearHtml(v);
+    st = { id: s.id, at: Date.now(), html, lvl: g?.level || /rad-near warn/.test(html) ? 'warn' : '', sum: g?.level ? g.text.replace(/ \(in etwa.*$/, '') : d == null ? `kein Regen im Umkreis von ${v.radiusKm} km` : d <= 2 ? 'Regen hier' : `Regen ${d} km ${DIR8_ADJ[Math.round(v.now.deg / 45) % 8]}` };
   } catch (e) { st = { id: s.id, at: 0, lvl: '', sum: 'Regenradar nicht verfügbar', html: `<p class="fine" style="margin:0">Regenradar nicht verfügbar (${esc(errTxt(e))}).</p>` }; }
   NEAR.radar = st;
   if ($('#radarNear') === el) nearShow('radar', st);

@@ -2350,5 +2350,5 @@
     return { elev: elev / D2R, az: (az / D2R + 540) % 360, t: ms };
   }
 
-  window.AFC3D = { Scene, sunAt, loadDem, himmel: { skyMat, starLim, starRgb, moonAt, moonTex, planetsAt }, supported() { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl') || c.getContext('experimental-webgl')); } catch { return false; } } };
+  window.AFC3D = { Scene, sunAt, loadDem, himmel: { skyMat, starLim, starRgb, moonAt, moonTex, planetsAt }, supported() { if (this._sup == null) { try { const c = document.createElement('canvas'); this._sup = !!(c.getContext('webgl') || c.getContext('experimental-webgl')); c.getContext('webgl')?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { this._sup = false; } } return this._sup; } };   // einmal prüfen: jede Prüfung legte eine neue Grafik-Verbindung an
 })();
