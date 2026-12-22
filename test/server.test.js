@@ -262,6 +262,7 @@ test('Lufträume: Server liefert SHV-Lufträume und Wildschutz, abgelaufene und 
     const j = await r.json();
     assert.deepEqual(j.items.map(a => a.k).sort(), ['block', 'block', 'warn', 'wild']);
     assert.ok(j.items.every(a => a.p.length >= 3 && a.b.length === 4 && a.lo && a.hi));
+    for (let i = 0; i < 40 && !/Lufträume: 5/.test(s.log()); i++) await new Promise(res => setTimeout(res, 50));   // die Zeile kommt kurz nach den Daten
     assert.match(s.log(), /Lufträume: 5/);
   } finally { await s.stop(); }
 });
