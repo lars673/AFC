@@ -315,6 +315,12 @@
 
   // Die App ruft render() bei jedem Datenupdate auf. Die Seite nur neu bauen, wenn sich zeigt, was sich ändert:
   // sonst springen Animationen, die 3D-Szene startet neu und beantwortete Quizfragen wären weg.
+  // Die Inhalte (gut 200 KB) laden erst, wenn sie gebraucht werden oder die App beim Öffnen fertig ist: so bremsen sie den Start nicht.
+  let dataP = null;
+  const loadData = () => dataP || (dataP = import('/lernen.js').catch(e => { dataP = null; throw e; }));
+  const idle = window.requestIdleCallback ? (f, o) => window.requestIdleCallback(f, o) : f => setTimeout(f, 1500);
+  window.addEventListener?.('load', () => setTimeout(() => idle(() => loadData().catch(() => {}), { timeout: 4000 }), 2500), { once: true });
+
   function render(el, force) {
     const L = window.AFCLernen;
     const key = L ? `${st.open}|${st.filt}|${Object.keys(st.done).length}` : 'laden';
@@ -322,7 +328,7 @@
     el.dataset.lnKey = key;
     cancelAnimationFrame(st.anim);
     for (const m of mounts) m.destroy?.(); mounts = [];
-    if (!L) { el.innerHTML = '<div class="panel"><p>Die Lerninhalte laden noch …</p></div>'; return; }
+    if (!L) { el.innerHTML = '<div class="panel"><p>Die Lerninhalte laden noch …</p></div>'; loadData().then(() => { if (el.isConnected) render(el, true); }); return; }
     const l = st.open && L.lessonById(st.open);
     el.innerHTML = l && L.isReady(l) ? lesson(l) : hub();
     for (const fig of el.querySelectorAll('.ln-fig')) ANIMS[fig.dataset.anim]?.(fig);

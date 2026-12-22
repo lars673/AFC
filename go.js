@@ -139,7 +139,7 @@ class GoMap {
     this.rTrack = L.canvas({ pane: 'goTrack', padding: 0.6 });
     this.rLine = L.svg({ pane: 'goLine', padding: 0.6 });
     this.gAir = L.layerGroup().addTo(m); this.gObst = L.layerGroup().addTo(m); this.gTrack = L.layerGroup().addTo(m);
-    this.gSt = L.layerGroup().addTo(m); this.gLive = L.layerGroup().addTo(m); this.gLand = L.layerGroup().addTo(m);
+    this.gSt = L.layerGroup().addTo(m); this.gGw = L.layerGroup().addTo(m); this.gLive = L.layerGroup().addTo(m); this.gLand = L.layerGroup().addTo(m);
     this.me = L.marker([46.69, 7.86], { pane: 'goMe', interactive: false, keyboard: false, icon: L.divIcon({ className: 'gox-me', html: '<i class="gox-me-c"></i><i class="gox-me-d"></i>', iconSize: [72, 72], iconAnchor: [36, 36] }) });
     this.view([46.69, 7.86], 11);
   }
@@ -566,7 +566,21 @@ class GoMap {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       this.storms = j.storms || []; this.stormsAt = Math.min(Date.now(), j.time || j.liTime || Date.now()); this.stormsFail = false;
+      this.drawStorms();
     } catch { this.stormsFail = true; }
+  }
+  /** Gewitter auf der Karte: rote Fläche um die Zelle und ein Pfeil, wohin sie in 15 Minuten zieht. */
+  drawStorms() {
+    const L = window.L; if (!L || !this.gGw) return;
+    this.gGw.clearLayers();
+    for (const g of this.storms || []) {
+      if (g.kind !== 'gewitter' || !num(g.lat)) continue;
+      L.circle([g.lat, g.lon], { radius: ((g.r || 2) + 1) * 1000, color: '#c62828', weight: 2, fillColor: '#c62828', fillOpacity: 0.18, interactive: false }).addTo(this.gGw);
+      if (g.speed > 0 && num(g.toward)) {
+        const km = g.speed / 4, a = g.toward / 57.2958, to = [g.lat + km / 111.2 * Math.cos(a), g.lon + km / (111.2 * Math.cos(g.lat / 57.2958)) * Math.sin(a)];
+        L.polyline([[g.lat, g.lon], to], { color: '#c62828', weight: 3, dashArray: '6 6', interactive: false }).addTo(this.gGw);
+      }
+    }
   }
   say(text) {
     try {

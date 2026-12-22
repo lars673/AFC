@@ -60,7 +60,12 @@ const fehlerLine = (cls = '') => `<a class="afc-fehler${cls ? ' ' + cls : ''}" h
 const DECISION = { go: 'Sehr gut', ready: 'Gut', check: 'Prüfen', wait: 'Abwarten', no: 'Nicht starten', none: '–' };
 // Pfeil zeigt, wohin der Wind weht (seit 12.36.1 überall gleich wie Windkarte und Messstationen)
 const arrow = dir => (num(dir) ? `<svg class="arr" viewBox="0 0 24 24" style="transform:rotate(${Math.round(dir)}deg)" aria-hidden="true"><path d="M12 3v17M5 13l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>` : '');
-const todayKey = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
+// Datum und Stunde in Zürich: die Formatierer einmal anlegen und das Ergebnis eine Minute merken (wird beim Zeichnen
+// hundertfach gefragt; neu formatieren kostete beim Öffnen auf dem iPhone über 100 ms)
+const ZH_DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }), ZH_HOUR = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Zurich' });
+const ZH = { at: 0, day: '', hour: 0 };
+const zhNow = () => { const t = Date.now(); if (t - ZH.at > 30000 || Math.floor(t / 3600000) !== Math.floor(ZH.at / 3600000)) { const d = new Date(t); ZH.day = ZH_DAY.format(d); ZH.hour = Number(ZH_HOUR.format(d)) % 24; ZH.at = t; } return ZH; };
+const todayKey = () => zhNow().day;
 const timeOf = iso => { try { return new Date(iso).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' }); } catch { return '–'; } };
 
 const clientId = (() => {
@@ -227,7 +232,7 @@ function ribbon(scores, best, o = {}) {
   return out;
 }
 const isToday = () => S.plan?.dates[S.day] === todayKey();
-const nowHourToday = () => (isToday() ? Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Zurich' })) : null);
+const nowHourToday = () => (isToday() ? zhNow().hour : null);
 
 function pill(score, small = true) {
   const c = cls(score);
