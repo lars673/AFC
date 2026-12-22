@@ -15,7 +15,7 @@ const store = {
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '13.4.2';
+const APP_VER = '13.4.3';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };
@@ -100,16 +100,22 @@ function applyTheme() {
 
 /* ---------------------------------------------------------------- Laden */
 let loadTimer = null;
+/** Letzten gespeicherten Plan sofort zeigen (deutlich als alt markiert), bis der neue da ist. */
+function showCachedPlan() {
+  if (S.plan) return false;
+  const c = store.get('plan');
+  if (!(c?.plan && c.level === S.level)) return false;
+  S.plan = c.plan; S.cachedAt = c.at; S.refreshing = true; S.cachedShownAt = performance.now(); S.day = defaultDay(c.plan); render();
+  setTimeout(() => { if (S.refreshing) renderBanner(); }, 1600);
+  return true;
+}
 async function loadPlan(manual) {
   clearTimeout(loadTimer);
   panoLoad();
   if (!LIVE.timer) liveLoad();
   $('.stamp-btn')?.classList.add('spin');
   // Beim Öffnen sofort den letzten Stand zeigen (schlechter Empfang am Startplatz), deutlich als alt markiert
-  if (!S.plan) {
-    const c = store.get('plan');
-    if (c?.plan && c.level === S.level) { S.plan = c.plan; S.cachedAt = c.at; S.refreshing = true; S.day = defaultDay(c.plan); render(); }
-  }
+  showCachedPlan();
   const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
   try {
     const r = await fetch(`/api/plan?level=${S.level}`, { cache: 'no-cache', signal: ctl.signal }).catch(e => { throw e.name === 'AbortError' ? new Error('keine Antwort nach 15 s, schlechter Empfang?') : e; });
@@ -134,7 +140,10 @@ async function loadPlan(manual) {
       if (c?.plan && c.level === S.level) { S.plan = c.plan; S.cachedAt = c.at; }
     }
   } finally {
-    clearTimeout(to); S.refreshing = false;
+    clearTimeout(to);
+    // Läuft gerade der Auftakt mit dem gespeicherten Stand, den neuen Stand erst danach zeigen (sonst springt die Animation zurück)
+    for (let i = 0; i < 20 && document.querySelector('.view.live-first'); i++) await new Promise(r => setTimeout(r, 100));
+    S.refreshing = false;
     $('.stamp-btn')?.classList.remove('spin');
     if (S.plan) S.day = S.dayPicked ? Math.min(S.day, S.plan.dates.length - 1) : defaultDay(S.plan);
     render();

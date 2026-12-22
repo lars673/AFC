@@ -2412,3 +2412,15 @@ html.is-staging body::after{content:'Testserver';position:fixed;top:env(safe-are
 .storm-home { display: grid; gap: 2px; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; border-left: 5px solid var(--wait); background: color-mix(in srgb, var(--wait) 14%, var(--panel)); }
 .storm-home.danger { border-left-color: var(--no); background: color-mix(in srgb, var(--no) 16%, var(--panel)); }
 .storm-home span { font-size: .85em; opacity: .75; }
+
+/* Auftakt beim Öffnen (13.4.3): zuerst geht der Himmel auf, die Berge steigen, dann der Satz des Tages, zuletzt der Score.
+   Nur beim ersten Stand nach dem Öffnen (lively first), nie beim blossen Neuzeichnen; ohne Bewegung (noMotion) aus. */
+@keyframes hero-open { from { clip-path: inset(62% 0 0 0 round 0 11px 0 0); filter: saturate(.6) brightness(1.08); } to { clip-path: inset(0 0 0 0 round 0 11px 0 0); } }
+@keyframes hero-sun { from { translate: -30px 60px; opacity: 0; } }
+@keyframes hero-title { from { opacity: 0; translate: 0 10px; letter-spacing: .04em; filter: blur(4px); } }
+.view.live-first .hl-hero { animation: hero-open .85s var(--ease) both; }
+.view.live-first .hl-hero .hs-sun { animation: hero-sun 1.2s var(--ease) .1s backwards, hs-sun 6s ease-in-out 1.3s infinite alternate; }
+.view.live-first .hl-hero h2 { animation: hero-title .7s var(--ease) .38s both; }
+.view.live-first .hl-hero .sky-hud { animation: live-up var(--t2) var(--ease) .55s both; }
+.view.live-first .hl-best .mini-pill { animation: pill-pop var(--t3) var(--ease) .62s both; }
+@media (prefers-reduced-motion: reduce) { .view.live-first .hl-hero, .view.live-first .hl-hero h2, .view.live-first .hl-hero .hs-sun, .view.live-first .hl-hero .sky-hud, .view.live-first .hl-best .mini-pill { animation: none; } }

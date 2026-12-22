@@ -1,6 +1,6 @@
 # Stand (22.12.2026)
 
-- Live: 13.4.2 seit 22.12.2026 mit Lars' OK (main und feature gleich). Neu: Gewitter jetzt aus Radar (MeteoSchweiz) und Blitzen (EUMETSAT Meteosat, CC BY 4.0) in `lib/gewitter.js`, `/api/gewitter`, Warnung in AFC Go und auf der Startseite, nicht im Score; schnellerer Start (Lerninhalte laden später). 13.4.1: Ablage der 3D-Pakete im Speicher «Welt».
+- Live: 13.4.3 seit 22.12.2026 mit Lars' OK (main und feature gleich). 13.4.3: App startet sofort aus dem Speicher (`sw.js` Speicher zuerst, neue Version beim nächsten Zurückkommen), kleines Wolkenbild `/api/sat/wolken`, Auftakt-Animation. 13.4.2: Gewitter jetzt aus Radar und Blitzen (EUMETSAT, CC BY 4.0, `lib/gewitter.js`), Warnung in AFC Go, nicht im Score.
 - 13.4: 12 Wetterzonen (`lib/wetterzonen.js`), Talwind aus Messungen (`lib/talwind.js`), Score, täglicher Vergleich und Lernen je Platz (`lib/zonenscore.js`). `FREIGEGEBEN` ist leer, also ist noch kein neuer Score sichtbar.
 - Rückblick April bis Juni 2026 (Berner Oberland: im Tal 4 von 1365 Gebietstagen gefährlich, auf Starthöhe 0): ohne zusätzliche gefährliche Fälle sind rheintal, zentral, gr, tessin, wallis, west und ost. Auf Starthöhe auffällig: tessinnord, engadin, oberwallis, chablais, jura.
 - 13.3: 345 Startplätze und 210 Landeplätze des SHV (`lib/shvplaetze.js`, `app-plaetze.js`, `/api/plaetze`, `/api/platz`), Prognose je Platz direkt von MeteoSchweiz, Regionswahl und Suche. Neue Plätze zeigen «Score in Prüfung». Bis der SHV zustimmt, sieht sie nur der Admin. Danach `AFC_PLAETZE=1` für alle.

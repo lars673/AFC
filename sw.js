@@ -1,9 +1,9 @@
 // AFC Service Worker
-// - App-Dateien: Netzwerk zuerst (immer aktuelle Version), Zwischenspeicher nur als Offline-Rückfall.
+// - App-Dateien: sofort aus dem Zwischenspeicher, im Hintergrund aktualisiert (neue Fassung beim nächsten Öffnen).
 // - /api/ wird nie zwischengespeichert; die App hält den letzten Plan selbst vor und kennzeichnet ihn als alt.
 // - Leaflet liegt im Projekt (/vendor/leaflet) und gehört zu den App-Dateien.
-const CACHE = 'afc-13.4.2';
-const CORE = ['/', '/app.js', '/app-entscheid.js', '/app-flugbuch.js', '/app-dialoge.js', '/app-karte.js', '/app-plaetze.js', '/app-aktionen.js', '/app-konto.js', '/app-3d.js', '/app-filme.js', '/app-gruppe.js', '/app-start.js', '/welt.js', '/view3d.js', '/motion.js', '/pilot.js', '/route.js', '/airspace.js', '/luftstatus.js', '/logbook.js', '/igc.js', '/lernen.js', '/lernen-ui.js', '/lernen-3d.js', '/lernen-3d-szenen.js', '/app.css', '/manifest.json', '/pano.json', '/icon-192.png', '/icon-512.png', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css', '/vendor/fonts/fonts.css'];
+const CACHE = 'afc-13.4.3';
+const CORE = ['/', '/app.js', '/app-entscheid.js', '/app-flugbuch.js', '/app-dialoge.js', '/app-karte.js', '/app-plaetze.js', '/app-aktionen.js', '/app-konto.js', '/app-3d.js', '/app-filme.js', '/app-gruppe.js', '/app-start.js', '/welt.js', '/view3d.js', '/motion.js', '/pilot.js', '/route.js', '/airspace.js', '/luftstatus.js', '/logbook.js', '/igc.js', '/lernen.js', '/lernen-ui.js', '/lernen-3d.js', '/lernen-3d-szenen.js', '/app.css', '/manifest.json', '/pano.json', '/icon-192.png', '/icon-512.png', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css', '/vendor/fonts/fonts.css', '/vendor/fonts/instrument-sans-latin.woff2', '/vendor/fonts/barlow-400-latin.woff2', '/vendor/fonts/barlow-500-latin.woff2', '/vendor/fonts/barlow-600-latin.woff2', '/vendor/fonts/barlow-700-latin.woff2', '/vendor/fonts/barlow-condensed-600-latin.woff2', '/vendor/fonts/barlow-condensed-700-latin.woff2'];
 
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE);
@@ -26,18 +26,23 @@ self.addEventListener('fetch', e => {
 
   if (u.origin !== self.location.origin) return;
 
+  // Sofort aus dem Speicher auf dem Handy, im Hintergrund die neue Fassung holen (gilt ab dem nächsten Öffnen).
+  // Vorher wartete jeder Start auf das Netz: am Startplatz mit schlechtem Empfang bis zu 4 Sekunden.
+  // Eine neue Version (neuer Name in CACHE) legt beim Installieren einen ganz neuen Speicher an, dann lädt die App neu (app-start.js).
+  // Andere Seiten (/genau, /quellen, /status, /start …) kommen vom Server und bleiben Netz zuerst.
+  const nav = req.mode === 'navigate', root = nav && u.pathname === '/', key = root ? '/' : req;
+  if (nav && !root) {
+    e.respondWith(fetch(req).catch(async () => (await caches.match(req)) || new Response('AFC offline', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })));
+    return;
+  }
+  const refresh = caches.open(CACHE).then(c => fetch(req, { cache: 'no-cache' }).then(res => { if (res.ok && res.type === 'basic') c.put(key, res.clone()); return res; }));
+  refresh.catch(() => {});
   e.respondWith((async () => {
-    // Schlechter Empfang am Startplatz: nach 4 s die gespeicherte Version zeigen, im Hintergrund weiter laden
-    const net = fetch(req, { cache: 'no-cache' }).then(async res => { if (res.ok) await (await caches.open(CACHE)).put(req, res.clone()); return res; });
-    net.catch(() => {});
-    const cached = () => caches.match(req).then(hit => hit || (req.mode === 'navigate' ? caches.match('/') : null));
-    const slow = new Promise(r => setTimeout(r, 4000)).then(cached);
-    try {
-      const first = await Promise.race([net, slow]);
-      if (first) return first;
-      return await net;
-    } catch {
-      return (await cached()) || new Response('AFC offline', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    const c = await caches.open(CACHE);
+    const hit = await c.match(key);
+    if (hit) { e.waitUntil(refresh.catch(() => {})); return hit; }
+    try { return await refresh; } catch {
+      return (await caches.match(key)) || new Response('AFC offline', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
   })());
 });

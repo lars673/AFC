@@ -62,6 +62,7 @@ const satStamp = iso => iso.slice(0, 16).replace(/[-:T]/g, '');
 const loadImg = url => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('Satellitenbild nicht geladen')); i.src = url; });
 /** Rohdaten eines Satellitenbilds: Wolkenanteil (0–1 je Pixel, aus dem Snow RGB oder der Maske), Helligkeit und Streckung. */
 function satPrep(g, vis, snow, clm) {
+  if (vis?.afcWolken) return satPrepW(g, vis);
   if (!snow && !clm) throw new Error('Wolkenmaske nicht verfügbar');
   const w = g.nx * 2, h = g.ny * 2, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -83,6 +84,19 @@ function satPrep(g, vis, snow, clm) {
   let p95 = 255; for (let v = 255, acc = 0; v > 0; v--) { acc += hist[v]; if (acc >= nc * 0.05) { p95 = v; break; } }
   return { w, h, cloud, bri, gain: 255 / Math.max(60, p95), cv };
 }
+/** Wie satPrep, aber aus dem fertigen Wolkenbild des Servers (Rot = Helligkeit, Grün = Wolkenanteil). */
+function satPrepW(g, im) {
+  const w = g.nx * 2, h = g.ny * 2, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(im, 0, 0, w, h); const px = ctx.getImageData(0, 0, w, h).data;
+  const n = w * h, cloud = new Uint8Array(n), bri = new Uint8Array(n);
+  for (let j = 0, i = 0; j < n; j++, i += 4) { bri[j] = px[i]; cloud[j] = px[i + 1]; }
+  const hist = new Uint32Array(256); let nc = 0;
+  for (let j = 0; j < n; j += 4) if (cloud[j] > 170) { hist[bri[j]]++; nc++; }
+  let p95 = 255; for (let v = 255, acc = 0; v > 0; v--) { acc += hist[v]; if (acc >= nc * 0.05) { p95 = v; break; } }
+  return { w, h, cloud, bri, gain: 255 / Math.max(60, p95), cv };
+}
 /** Wolkenbild malen: nur wo Wolken sind, hell nach dem sichtbaren Bild (Alpha bis 235). */
 function satPaint(p, gain = p.gain) {
   const cv = p.cv, ctx = cv.getContext('2d', { willReadFrequently: true }), im = ctx.createImageData(p.w, p.h), px = im.data;
@@ -94,7 +108,9 @@ function satPaint(p, gain = p.gain) {
   ctx.putImageData(im, 0, 0);
   return cv;
 }
-const satImgs = (f, q = regQ(REG.id, true)) => Promise.all([loadImg(`/api/sat/vis/${satStamp(f.vis)}.png${q}`), loadImg(`/api/sat/snow/${satStamp(f.vis)}.png${q}`).catch(() => null), loadImg(`/api/sat/clm/${satStamp(f.clm)}.png${q}`).catch(() => null)]);
+// Zuerst das kleine fertige Wolkenbild des Servers; klappt das nicht, wie früher die drei Einzelbilder
+const satImgs = (f, q = regQ(REG.id, true)) => loadImg(`/api/sat/wolken/${satStamp(f.vis)}-${satStamp(f.clm)}.png${q}`).then(i => { i.afcWolken = true; return [i, null, null]; })
+  .catch(() => Promise.all([loadImg(`/api/sat/vis/${satStamp(f.vis)}.png${q}`), loadImg(`/api/sat/snow/${satStamp(f.vis)}.png${q}`).catch(() => null), loadImg(`/api/sat/clm/${satStamp(f.clm)}.png${q}`).catch(() => null)]));
 /** Zusammengesetztes Wolkenbild (Canvas) und Zeiten, höchstens alle 5 Minuten neu. */
 async function satClouds(force) {
   const id = REG.id;
