@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { ZONEN, FREIGEGEBEN, zoneVon, zoneById, foehnFuerZone, regionalFuerZone, zonenPlaetze } from '../lib/wetterzonen.js';
 import { createZonen, zoneDruckLernen, talStationen, rasterId } from '../lib/zonenscore.js';
 import { assessHour, levelOf } from '../lib/scoring.js';
-import { TALWIND, talwindStation, talwindBei } from '../lib/talwind.js';
+import { TALWIND, talwindStation, talwindBei, passwindStation, passwindBei } from '../lib/talwind.js';
 import { profilReihe } from '../lib/mswind.js';
 
 const H = 3600000;
@@ -156,4 +156,18 @@ test('Föhn, der erst später kommt, steht schon vorher in den Gründen', () => 
   const site = { id: 'x', name: 'X', alt: 1500, aspects: [[180, 225]], lat: 47, lon: 9 }, w = { ms: Date.parse('2026-05-10T09:00:00Z'), speed: 10, gust: 16, dir: 200, cloudBase: 2800, cloudCover: 20, pop: 0, precip: 0, cape: 0, sun: 600, foehn: 'ok', later: {} };
   const a = assessHour(site, { ...w, foehnLater: { hour: 14, art: 'Südföhn' } }, levelOf('normal'));
   assert.ok(a.score <= 79); assert.ok(a.reasons.includes('Südföhn ab ca. 14 Uhr möglich: vorher landen'));
+});
+
+test('Passwind: nur Station auf Starthöhe, nur in windigen Monaten, nur vorsichtiger', () => {
+  const s = passwindStation(46.81, 10.28, 2150);
+  assert.equal(s.code, 'NAS');
+  assert.equal(passwindStation(46.81, 10.28, 1300), null, 'gilt nicht im Tal');
+  assert.equal(passwindStation(46.68, 7.86, 2100), null, 'im Berner Oberland keine');
+  assert.equal(passwindBei(s, 1), null);
+  const p = passwindBei(s, 7);
+  assert.ok(p.tag >= 25 && p.ab >= 12);
+  const site = { id: 'x', name: 'X', alt: 2150, aspects: [[135, 225]], lat: 46.81, lon: 10.28 }, w = { ms: Date.parse('2026-07-10T09:00:00Z'), speed: 10, gust: 16, dir: 180, cloudBase: 3200, cloudCover: 20, pop: 0, precip: 0, cape: 0, sun: 700, foehn: 'ok', later: {} };
+  const ohne = assessHour(site, w, levelOf('normal')), mit = assessHour(site, { ...w, passwind: p }, levelOf('normal'));
+  assert.ok(mit.score <= Math.min(79, ohne.score));
+  assert.ok(mit.reasons.some(r => r.includes('Naluns')));
 });

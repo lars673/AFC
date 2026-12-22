@@ -4,6 +4,7 @@
 //   node tools/zonen-messungen.js                 alle Zonen
 //   node tools/zonen-messungen.js rheintal gr     nur diese
 //   node tools/zonen-messungen.js --talwind       schreibt lib/talwind.json: wie oft der Talwind an jeder Station stark wird
+//   node tools/zonen-messungen.js --passwind      schreibt lib/passwind.json: wo nach ruhigem Morgen am Berg oft Starkwind folgt
 //
 // Lädt die Stundenwerte der MeteoSchweiz ab 2020 für die Stationen der Zonen (data.geo.admin.ch, frei mit Quellenangabe)
 // und zählt je Druckunterschied, an welchem Anteil der Tage der Föhn oder die Bise zwischen 8 und 15 Uhr UTC an
@@ -97,7 +98,49 @@ async function talwind(lug, klo, gve) {
   console.log(`lib/talwind.json: ${zeilen.length} Stationen`);
 }
 
+/**
+ * Passwind-Tabelle für lib/talwind.js aus 2020 bis 2025: Stationen ab 1000 m. Gezählt werden trockene Tage ohne Föhn-
+ * und Biselage mit ruhigem Morgen (Böen unter 25 km/h). tag: an wie vielen davon (Prozent je Monat) wehten zwischen 10 und
+ * 17 Uhr Böen ab 40 oder Wind ab 28 km/h, ab: erste Stunde, in der das an jedem fünften dieser Tage so ist. So bleibt
+ * der grossräumige Wind draussen, den die Prognose kennt. Nachbarmonate zählen halb mit. Monate mit weniger als rund 20 solchen Tagen zählen nicht.
+ */
+async function passwind(lug, klo, gve) {
+  const text = await (await fetch('https://data.geo.admin.ch/ch.meteoschweiz.ogd-smn/ogd-smn_meta_stations.csv')).arrayBuffer().then(b => new TextDecoder('latin1').decode(b));
+  const teil = text.split('\n').slice(1).filter(Boolean).map(l => l.split(';')).map(r => ({ code: r[0], name: r[1], alt: +r[10], lat: +r[14], lon: +r[15] })).filter(m => m.alt >= 1000);
+  const ende = (Date.UTC(2026, 0, 1) - T0) / H, out = {};
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let m; (m = teil.shift());) {
+      const s = await station(m.code);
+      if (!s) continue;
+      const mon = Array.from({ length: 12 }, () => ({ n: 0, k: 0, std: Array(8).fill(0) }));
+      for (let d = 0; d + 24 <= ende; d += 24) {
+        const p0 = zurichParts(T0 + (d + 12) * H), o = p0.hour - 12, M = mon[Number(p0.date.slice(5, 7)) - 1];
+        let ok = 0, regen = 0, lage = 0, frueh = 0, fn = 0;
+        const stark = [];
+        for (let h = d + 7 - o; h <= d + 9 - o; h++) if (!Number.isNaN(s.gust[h])) { fn++; frueh = Math.max(frueh, s.gust[h]); }
+        for (let k = 0; k < 8; k++) {
+          const h = d + 10 + k - o;
+          if (!Number.isNaN(s.gust[h])) ok++;
+          stark.push(s.gust[h] >= 40 || s.wind[h] >= 28);
+          regen += s.rain[h] || 0;
+          lage = Math.max(lage, Math.abs(lug[h] - klo[h]) / 4 || 0, Math.abs(klo[h] - gve[h]) / 3 || 0);
+        }
+        if (ok < 7 || fn < 2 || regen > 0 || lage >= 1 || frueh >= 25) continue;
+        M.n++; if (stark.some(Boolean)) M.k++; stark.forEach((x, k) => { if (x) M.std[k]++; });
+      }
+      const glatt = mon.map((_, i) => [[(i + 11) % 12, 1], [i, 2], [(i + 1) % 12, 1]].reduce((t, [j, w]) => ({ n: t.n + w * mon[j].n, k: t.k + w * mon[j].k, std: t.std.map((y, q) => y + w * mon[j].std[q]) }), { n: 0, k: 0, std: Array(8).fill(0) }));
+      const tag = glatt.map(x => (x.n >= 80 ? Math.round(x.k / x.n * 100) : 0));
+      if (Math.max(...tag) < 25) continue;
+      out[m.code] = { name: m.name, lat: m.lat, lon: m.lon, alt: m.alt, tag, ab: glatt.map((x, i) => { const k = tag[i] ? x.std.findIndex(y => y / x.n >= 0.2) : -1; return k < 0 ? null : k + 10; }) };
+    }
+  }));
+  const zeilen = Object.keys(out).sort().map(c => `  ${JSON.stringify(c)}: ${JSON.stringify(out[c])}`);
+  await writeFile(new URL('../lib/passwind.json', import.meta.url), `{\n${zeilen.join(',\n')}\n}\n`);
+  console.log(`lib/passwind.json: ${zeilen.length} Stationen`);
+}
+
 const wahl = process.argv.slice(2), [lug, klo, gve] = (await Promise.all(['LUG', 'KLO', 'GVE'].map(S))).map(s => s.qff);
+if (wahl.includes('--passwind')) { await passwind(lug, klo, gve); process.exit(0); }
 if (wahl.includes('--talwind')) { await talwind(lug, klo, gve); process.exit(0); }
 for (const z of [BE, ...ZONEN].filter(z => !wahl.length || wahl.includes(z.id))) {
   console.log(`\n${z.name}: Föhn ab ${z.sued ? z.sued.join('/') + ' hPa Süd' : z.nord ? z.nord.join('/') + ' hPa Nord' : 'keine Grenze'}, Bise ${z.bise}`);
