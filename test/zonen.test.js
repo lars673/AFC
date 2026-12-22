@@ -145,3 +145,15 @@ test('Talwindregel macht den Score nur vorsichtiger und sagt warum', () => {
   assert.ok(mit(false).score <= Math.min(79, ohne.score)); assert.ok(mit(true).score <= Math.min(74, ohne.score));
   assert.ok(mit(true).reasons.some(r => /Talwind.*Glarus/.test(r)));
 });
+
+test('Talwindstation: an der Talmündung die windigere, ohne Landeplatz das Tal unter dem Start', () => {
+  assert.equal(talwindStation(47.12, 9.09, 424).code, 'GLA');            // zwischen Quinten und Glarus
+  assert.equal(talwindStation(46.99, 9.44, null, 1470).code, 'RAG');     // nur Starts am Pizol, kein Landeplatz im Verzeichnis
+  assert.equal(talwindStation(46.99, 9.44, null, null), null);
+});
+
+test('Föhn, der erst später kommt, steht schon vorher in den Gründen', () => {
+  const site = { id: 'x', name: 'X', alt: 1500, aspects: [[180, 225]], lat: 47, lon: 9 }, w = { ms: Date.parse('2026-05-10T09:00:00Z'), speed: 10, gust: 16, dir: 200, cloudBase: 2800, cloudCover: 20, pop: 0, precip: 0, cape: 0, sun: 600, foehn: 'ok', later: {} };
+  const a = assessHour(site, { ...w, foehnLater: { hour: 14, art: 'Südföhn' } }, levelOf('normal'));
+  assert.ok(a.score <= 79); assert.ok(a.reasons.includes('Südföhn ab ca. 14 Uhr möglich: vorher landen'));
+});
