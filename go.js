@@ -2,7 +2,7 @@
 // Vario-Farben, der Schirm als Punkt mit Kurs (gleitet zwischen den Fixes, 60 Bilder pro Sekunde), grosse Zahlen,
 // Landeplätze mit nötiger Gleitzahl, Ziel, Lufträume, Kabel, Stationen und Live-Piloten. Quellen: die iPhone-App
 // (Plugin AFCGo, zeichnet auch mit dunklem Bildschirm auf), der Browser (nur Anzeige) und ein Demo-Flug zum Ausprobieren.
-import { VARIO_COLORS, varioBin, isCircling, vzFromAlt, bearing, distM, landingsGlide, airspaceState, cablesAhead, trackSegments, fmtAlt, fmtVz, fmtDur } from '/go-lib.js';
+import { VARIO_COLORS, varioBin, isCircling, vzFromAlt, bearing, distM, landingsGlide, airspaceState, cablesAhead, trackSegments, fmtAlt, fmtVz, fmtDur, varioName, varioText } from '/go-lib.js';
 import { readGrid, elevAt } from '/pano.js';
 import { estimateWind } from '/igc.js';
 import { luftZustand, giltZwischen } from '/luftstatus.js';
@@ -105,6 +105,7 @@ class GoMap {
         <button type="button" class="gox-b" data-a="zin" aria-label="Näher">+</button>
         <button type="button" class="gox-b" data-a="zout" aria-label="Weiter weg">−</button>
         <button type="button" class="gox-b gox-ctr" data-a="ctr" aria-label="Zum Schirm" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button type="button" class="gox-b gox-va" data-a="vario" aria-label="Variometer" hidden><i aria-hidden="true"></i>Vario</button>
       </div>
       <div class="gox-comp" aria-hidden="true">
         <svg viewBox="-50 -50 100 100"><circle class="gox-c-ring" r="44"/><text class="gox-c-n" y="-28">N</text>
@@ -245,8 +246,60 @@ class GoMap {
     await on('flight', e => this.landed(e));
     await on('battery', e => { this.batt = num(e?.level) ? e.level : null; this.row(); });
     if (num(st?.battery)) this.batt = st.battery;
+    await on('vario', v => this.varioSet(v));
+    P.varioStatus().then(v => this.varioSet(v)).catch(() => {});   // ältere App: kein Knopf
     await this.catchUp();
   }
+  /* ---- Variometer über Bluetooth */
+  varioSet(v) {
+    if (this.closed || !v?.state) return;
+    this.va = v;
+    const b = this.$('.gox-va'), t = varioText(v);
+    b.hidden = false;
+    b.dataset.c = t.cls;
+    b.setAttribute('aria-label', 'Variometer' + (t.cls === 'ok' ? ', verbunden' : t.cls ? ', keine Daten' : ''));
+    this.varioDraw();
+  }
+  async varioDo(what, arg) {
+    try { this.varioSet(await this.P[what](arg || {})); } catch { this.h.toast?.('Das hat nicht geklappt. Suche nochmals.'); }
+  }
+  varioSheet() {
+    this.sheet(`<div class="gox-sh-h"><h2>Variometer</h2><button type="button" class="gox-sh-x" data-a="shx" aria-label="Schliessen">✕</button></div>
+      <div class="gox-va-s" aria-live="polite"></div>
+      <ul class="gox-list gox-va-l"></ul>
+      <details class="gox-va-o" hidden><summary>Andere Geräte (<span>0</span>)</summary><ul class="gox-list"></ul></details>
+      <div class="gox-va-b"></div>`);
+    this.varioDraw();
+  }
+  /** Nur ändern, was neu ist: sonst verschwindet eine Zeile unter dem Finger. */
+  varioDraw() {
+    const s = this.$('.gox-va-s'), v = this.va;
+    if (!s || !v) return;
+    const put = (el, html) => { if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; } };
+    const t = varioText(v), scan = v.state === 'scanning';
+    const batt = num(v.battery) ? ` · Akku ${Math.round(v.battery * 100)} %` : '';
+    put(s, scan ? '<p class="gox-va-t">Suche läuft. Schalte dein Variometer und sein Bluetooth ein.</p>'
+      : (v.name ? `<h3>${esc(v.name)}${batt}</h3>` : '') + (t.text ? `<p class="gox-va-t" data-c="${t.cls}">${esc(t.text)}</p>`
+        : '<p class="gox-va-t">Verbinde dein Variometer über Bluetooth. Dann kommen GPS, Höhe und Steigen von dort, und AFC Go verbindet es künftig von selbst.</p>'));
+    const near = this.$('.gox-va-l'), rest = this.$('.gox-va-o'), list = scan || !v.name ? v.found || [] : [];
+    if (!list.length) { near.innerHTML = ''; rest.hidden = true; rest.querySelector('ul').innerHTML = ''; }
+    for (const d of list) {
+      const ul = varioName(d.name) ? near : rest.querySelector('ul');
+      if ([...ul.children].some(li => li.dataset.id === d.id)) continue;
+      const li = document.createElement('li');
+      li.dataset.id = d.id;
+      li.innerHTML = `<button type="button" data-a="vcon" data-id="${esc(d.id)}"><span class="gox-l-n"><b>${esc(d.name)}</b></span><span class="gox-va-c">Verbinden</span></button>`;
+      ul.append(li);
+    }
+    const n = rest.querySelector('ul').children.length;
+    if (n) { rest.hidden = false; rest.querySelector('span').textContent = n; }
+    const can = v.state !== 'unsupported' && v.state !== 'denied' && v.state !== 'off';
+    put(this.$('.gox-va-b'), (t.settings ? '<button type="button" class="gox-b gox-wide gox-pri" data-a="settings">Einstellungen öffnen</button>' : '')
+      + (scan ? '<button type="button" class="gox-b gox-wide" data-a="vstop">Suche beenden</button>'
+        : can ? `<button type="button" class="gox-b gox-wide${v.name ? '' : ' gox-pri'}" data-a="vscan">${v.name ? 'Anderes Variometer suchen' : 'Variometer suchen'}</button>` : '')
+      + (v.name && !scan ? '<button type="button" class="gox-b gox-wide" data-a="vdel">Nicht mehr verwenden</button>' : ''));
+  }
+
   /** Nach dunklem Bildschirm oder beim Öffnen mitten im Flug: was die App inzwischen aufgezeichnet hat. */
   async catchUp() {
     if (!this.P || this.closed) return;
@@ -785,7 +838,12 @@ class GoMap {
     else if (a === 'ctr') this.recenter();
     else if (a === 'goal') this.goalSheet();
     else if (a === 'tgt') { this.setTarget(b.dataset.id || null); if (!this.sumShown) this.sheet(null); }
-    else if (a === 'shx') this.sheet(null);
+    else if (a === 'shx') { if (this.va?.state === 'scanning') this.varioDo('varioScanStop'); this.sheet(null); }
+    else if (a === 'vario') this.varioSheet();
+    else if (a === 'vscan') this.varioDo('varioScan');
+    else if (a === 'vstop') this.varioDo('varioScanStop');
+    else if (a === 'vdel') this.varioDo('varioForget');
+    else if (a === 'vcon') this.varioDo('varioConnect', { id: b.dataset.id });
     else if (a === 'speed') this.demoSpeed();
     else if (a === 'again') this.restartDemo();
     else if (a === 'retry') this.uploadNow(this.flightId);

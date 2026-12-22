@@ -5,7 +5,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { ZONEN, FREIGEGEBEN, zoneVon, zoneById, foehnFuerZone, regionalFuerZone, zonenPlaetze } from '../lib/wetterzonen.js';
 import { createZonen, zoneDruckLernen, talStationen, rasterId } from '../lib/zonenscore.js';
 import { assessHour, levelOf } from '../lib/scoring.js';
-import { TALWIND, talwindStation, talwindBei } from '../lib/talwind.js';
+import { readFileSync } from 'node:fs';
+import { REGIONEN, eingetreten, merkmale, chance, lernen, auc, erkannt } from '../lib/wetterkette.js';
+import { TALWIND, talwindStation, talwindBei, passwindStation, passwindBei } from '../lib/talwind.js';
 import { profilReihe } from '../lib/mswind.js';
 
 const H = 3600000;
@@ -156,4 +158,36 @@ test('Föhn, der erst später kommt, steht schon vorher in den Gründen', () => 
   const site = { id: 'x', name: 'X', alt: 1500, aspects: [[180, 225]], lat: 47, lon: 9 }, w = { ms: Date.parse('2026-05-10T09:00:00Z'), speed: 10, gust: 16, dir: 200, cloudBase: 2800, cloudCover: 20, pop: 0, precip: 0, cape: 0, sun: 600, foehn: 'ok', later: {} };
   const a = assessHour(site, { ...w, foehnLater: { hour: 14, art: 'Südföhn' } }, levelOf('normal'));
   assert.ok(a.score <= 79); assert.ok(a.reasons.includes('Südföhn ab ca. 14 Uhr möglich: vorher landen'));
+});
+
+test('Passwind: nur Station auf Starthöhe, nur in windigen Monaten, nur vorsichtiger', () => {
+  const s = passwindStation(46.81, 10.28, 2150);
+  assert.equal(s.code, 'NAS');
+  assert.equal(passwindStation(46.81, 10.28, 1300), null, 'gilt nicht im Tal');
+  assert.equal(passwindStation(46.68, 7.86, 2100), null, 'im Berner Oberland keine');
+  assert.equal(passwindBei(s, 1), null);
+  const p = passwindBei(s, 7);
+  assert.ok(p.tag >= 25 && p.ab >= 12);
+  const site = { id: 'x', name: 'X', alt: 2150, aspects: [[135, 225]], lat: 46.81, lon: 10.28 }, w = { ms: Date.parse('2026-07-10T09:00:00Z'), speed: 10, gust: 16, dir: 180, cloudBase: 3200, cloudCover: 20, pop: 0, precip: 0, cape: 0, sun: 700, foehn: 'ok', later: {} };
+  const ohne = assessHour(site, w, levelOf('normal')), mit = assessHour(site, { ...w, passwind: p }, levelOf('normal'));
+  assert.ok(mit.score <= Math.min(79, ohne.score));
+  assert.ok(mit.reasons.some(r => r.includes('Naluns')));
+});
+
+test('Wetterkette: Modelle passen zu den Merkmalen, Nachbarn liegen ausserhalb der Region', () => {
+  const K = JSON.parse(readFileSync(new URL('../lib/wetterkette.json', import.meta.url), 'utf8')), leer = () => null;
+  for (const [art, x] of Object.entries(K)) for (const [id, k] of Object.entries(x)) {
+    const r = REGIONEN.find(y => y.id === id), f = merkmale(art, r, k.nachbarn, leer, 10);
+    assert.equal(f.length, k.mu.length, `${art} ${id}`); assert.equal(k.w.length, f.length + 1);
+    assert.ok(k.nachbarn.every(c => !r.orte.includes(c)));
+    const c = chance(k, f); assert.ok(c > 0 && c < 0.5, 'ohne Messungen gilt die mittlere Chance');
+  }
+  // Regen in den Stationen im Westen hebt die Chance im Berner Oberland
+  const be = REGIONEN[0], k = K.regen.be, m = nass => (c, a) => (a === 'rain' ? (nass && k.nachbarn.includes(c) ? 2 : 0) : null);
+  assert.ok(chance(k, merkmale('regen', be, k.nachbarn, m(true), 10)) > 2 * chance(k, merkmale('regen', be, k.nachbarn, m(false), 10)));
+  assert.equal(eingetreten('regen', be, leer, 10), null, 'nicht gemessen ist nicht trocken');
+});
+test('Wetterkette: lernt einen klaren Zusammenhang', () => {
+  const X = Array.from({ length: 400 }, (_, i) => [i % 20, (i * 7) % 5]), y = X.map(x => (x[0] >= 15 ? 1 : 0)), mo = lernen(X, y, 80), p = X.map(x => chance(mo, x));
+  assert.ok(auc(p, y) > 0.99); assert.equal(erkannt(p, y, 0.25), 1);
 });

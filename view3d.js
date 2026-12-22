@@ -735,7 +735,7 @@
       const AW = typeof window !== 'undefined' ? window.AFCWelt : null;
       this._wtOff?.(); this._wtOff = null;
       if (this.o.welt === false || !AW || !this._u32) { this.W = null; return; }
-      const w = AW.shared(this.o.weltBase);
+      const w = AW.shared(this.o.weltBase, lat, lon);
       if (!w.covers(lat, lon)) { this.W = null; return; }
       const W = this.W = { w, ok: false, key: [lat, lon, this.ex].join(','), lat, lon, mLon: this.mLon, ex: this.ex, grid: this.g, tau: this.o.spin ? 1.6 : 1.25, reach: Math.max(this.R * 6, 42000) };
       const coarse = this._groundBase || (this._groundBase = this.ground);

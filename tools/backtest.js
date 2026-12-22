@@ -348,7 +348,7 @@ for (let d = from; d <= to; d += DAY) {
   }
   // Föhn-/Bisedruck und Modellwahl nur im vollen Lauf (nicht --lernen-einfach, nicht --ohne-lernen)
   const full = own && !process.argv.includes('--ohne-lernen') && !process.argv.includes('--lernen-einfach');
-  const model = new PlanModel({ zone: ZONE, now: nowMs, raw, obs: mObs, stationMeta: { ...allMeta, ...mMeta, ...(own ? own.ownMeta : {}) }, learned: learnedAt(d), regional, trend: null, sites, fetchedAt: d,
+  const model = new PlanModel({ zone: ZONE, ohnePasswind: process.argv.includes('--ohne-passwind'), bergAbklingen: Number(arg('berg-abklingen')) || null, now: nowMs, raw, obs: mObs, stationMeta: { ...allMeta, ...mMeta, ...(own ? own.ownMeta : {}) }, learned: learnedAt(d), regional, trend: null, sites, fetchedAt: d,
     pressureLearn: full ? pressureLearn(own.reg, d) : null, modelLearn: full ? modelLearn(own.mod, d) : null,
     wn: process.argv.includes('--wn') ? (lat, lon, dir) => WN.at(ROOT, lat, lon, dir) : null });
   if (!model.ok) continue;

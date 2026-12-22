@@ -1,0 +1,16 @@
+{
+  "ANT": {"name":"Andermatt","lat":46.630914,"lon":8.580553,"alt":1435,"tag":[22,16,14,30,56,71,71,67,58,39,23,23],"ab":[null,null,null,null,14,13,13,14,14,15,null,null]},
+  "BEH": {"name":"Passo del Bernina","lat":46.409158,"lon":10.019567,"alt":2260,"tag":[6,9,8,9,16,26,28,21,15,11,8,5],"ab":[null,null,null,null,null,null,null,null,null,null,null,null]},
+  "BIN": {"name":"Binn","lat":46.367661,"lon":8.192306,"alt":1479,"tag":[3,8,12,16,22,30,35,30,21,13,6,3],"ab":[null,null,null,null,null,null,16,null,null,null,null,null]},
+  "CMA": {"name":"Crap Masegn","lat":46.842275,"lon":9.180042,"alt":2468,"tag":[10,6,13,26,33,39,40,29,16,11,12,13],"ab":[null,null,null,null,16,16,16,null,null,null,null,null]},
+  "GRH": {"name":"Grimsel Hospiz","lat":46.571689,"lon":8.333256,"alt":1980,"tag":[0,0,0,13,21,28,26,14,4,0,0,0],"ab":[null,null,null,null,null,null,null,null,null,null,null,null]},
+  "GSB": {"name":"Col du Grand St-Bernard","lat":45.869092,"lon":7.170683,"alt":2472,"tag":[4,5,9,14,22,39,46,38,24,13,6,3],"ab":[null,null,null,null,null,15,14,15,null,null,null,null]},
+  "GUE": {"name":"Gütsch, Andermatt","lat":46.652475,"lon":8.615531,"alt":2286,"tag":[0,0,16,15,24,27,21,20,22,22,27,24],"ab":[null,null,null,null,null,17,null,null,null,null,15,null]},
+  "NAS": {"name":"Naluns / Schlivera","lat":46.817164,"lon":10.2614,"alt":2380,"tag":[2,5,10,14,22,34,40,29,14,6,3,2],"ab":[null,null,null,null,null,17,16,null,null,null,null,null]},
+  "SAM": {"name":"Samedan","lat":46.526247,"lon":9.879469,"alt":1709,"tag":[3,5,8,20,35,48,57,56,42,24,7,1],"ab":[null,null,null,null,16,15,14,14,15,null,null,null]},
+  "SIA": {"name":"Segl-Maria","lat":46.432331,"lon":9.762325,"alt":1804,"tag":[2,3,7,18,43,65,71,68,52,27,8,3],"ab":[null,null,null,null,15,14,13,14,14,null,null,null]},
+  "ULR": {"name":"Ulrichen","lat":46.504881,"lon":8.308236,"alt":1346,"tag":[0,4,12,24,35,37,32,23,15,9,5,1],"ab":[null,null,null,null,null,17,17,null,null,null,null,null]},
+  "VAB": {"name":"Valbella","lat":46.755039,"lon":9.554433,"alt":1568,"tag":[0,1,7,17,30,29,18,11,9,6,2,0],"ab":[null,null,null,null,17,17,null,null,null,null,null,null]},
+  "WFJ": {"name":"Weissfluhjoch","lat":46.833342,"lon":9.806397,"alt":2691,"tag":[0,0,4,5,17,25,19,12,7,2,2,0],"ab":[null,null,null,null,null,null,null,null,null,null,null,null]},
+  "ZER": {"name":"Zermatt","lat":46.029272,"lon":7.752433,"alt":1638,"tag":[0,3,6,12,22,26,22,14,8,3,1,0],"ab":[null,null,null,null,null,null,null,null,null,null,null,null]}
+}

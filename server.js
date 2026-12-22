@@ -52,7 +52,8 @@ import { luftZustand, giltZwischen, pruefeEintraege, ablehnung, unterschied, reg
 import { zipHas, zipName, grundNr, parseObstacleAixm, parseObstacleKmz, indexObstacles, obstaclesInBox, obstaclesNear } from './lib/obstacles.js';
 import { httpGet } from './lib/http.js';
 import { createBahnen, bahnPayload, jungfrauPerioden, jungfrauHeute } from './lib/bahnen.js';
-import { createWelt, serveWelt, bucketFromEnv, remoteFromUrl, syncWelt } from './lib/welt.js';
+import { ablage } from './lib/weltablage.js';
+import { BLAETTER, createWelt, serveWelt, bucketFromEnv, remoteFromUrl, syncWelt } from './lib/welt.js';
 import { createSplats, serveSplat } from './lib/splats.js';
 import { fetchEnsemble, ensembleCheck, pairDiff, ENS_MIN } from './lib/ensemble.js';
 import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
@@ -124,7 +125,10 @@ const backupsDir = path.join(dataDir, 'backups');
 const WELT_URL = process.env.AFC_WELT_URL || 'https://raw.githubusercontent.com/lars673/afc-welt/main/';
 const WELT_REMOTE = WELT_URL !== '0' ? remoteFromUrl(WELT_URL, { token: process.env.AFC_WELT_TOKEN }) : null;
 const WELT_BUCKET = bucketFromEnv();
-const WELT = createWelt({ dir: process.env.AFC_WELT_DIR || path.join(dataDir, 'welt'), bucket: WELT_BUCKET, remote: WELT_REMOTE });
+const WELT_DIR = process.env.AFC_WELT_DIR || path.join(dataDir, 'welt');
+const WELT = createWelt({ dir: WELT_DIR, bucket: WELT_BUCKET, remote: WELT_REMOTE });
+// Weitere Regionen: je Blatt ein Unterordner (Mac) oder der Bucket unter welt/v1-<blatt>/ (abgelegt über lib/weltablage.js). Ihr Verzeichnis lädt erst bei Bedarf, das spart Arbeitsspeicher.
+const WELTEN = new Map(Object.keys(BLAETTER).map(b => [b, b === 'be' ? WELT : createWelt({ blatt: b, dir: path.join(WELT_DIR, b), bucket: WELT_BUCKET, mem: 32 * 1024 * 1024, blockMem: 48 * 1024 * 1024 })]));
 if (!process.env.AFC_WELT_NOWARM && !process.env.NODE_TEST_CONTEXT) {
   // grobe Welt und Verzeichnis sofort, danach die Umgebung der Startplätze: so lädt die 3D-Ansicht auch nach einem Neustart gleich
   WELT.warm(m => console.log(m)).then(ok => ok && WELT.warmAround(SITES.filter(s => Number.isFinite(s.lat)).map(s => [s.lat, s.lon])))
@@ -2894,6 +2898,7 @@ const server = http.createServer(async (req, res) => {
       return widgetRoute(req, res, u);
     }
     // 13.1 Statusseite: öffentlich, ohne Anmeldung und ohne JavaScript (lib/status.js)
+    if (p === '/api/welt/ablage' && req.method === 'POST') { const r = await ablage({ body: await readRaw(req, 64 * 1024), sig: req.headers['x-afc-sig'], bucket: WELT_BUCKET }); return sendJson(req, res, r.status, r.json); }   // nur mit Unterschrift (lib/weltablage.js)
     if ((p === '/status' || p === '/status.json') && req.method === 'GET') {
       if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       const st = currentStatus();
@@ -3396,7 +3401,7 @@ const server = http.createServer(async (req, res) => {
       return serveStatic(req, res, [path.join(dataDir, 'kk7-grid.bin'), 'application/octet-stream']);
     }
     // Echte 3D-Welt: Luftbild SWISSIMAGE und Höhen swissALTI3D (© swisstopo) in Kacheln mit Detailstufen (tools/welt/)
-    if (p.startsWith('/welt/') && (req.method === 'GET' || req.method === 'HEAD') && await serveWelt(WELT, req, res, p, SEC)) return;
+    if (p.startsWith('/welt/') && (req.method === 'GET' || req.method === 'HEAD') && await serveWelt(WELTEN, req, res, p, SEC)) return;
     if (p.startsWith('/splats/') && (req.method === 'GET' || req.method === 'HEAD') && await serveSplat(SPLATS, req, res, p, SEC)) return;
     // Feines Gelände aus swissALTI3D (© swisstopo), von tools/swisstopo-dem.py erzeugt: Höhenkacheln im Terrarium-Format
     const dm = /^\/dem\/(1[0-3])\/(\d{1,5})\/(\d{1,5})\.png$/.exec(p);

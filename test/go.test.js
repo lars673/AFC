@@ -8,7 +8,7 @@ import { estimateWind } from '../lib/igc.js';
 import { demoFlight } from '../lib/go-demo.js';
 import {
   varioBin, VARIO_COLORS, turnRate, isCircling, vzFromAlt, bearing, distM, glideNeed, glideCan, glideVerdict,
-  terrainBlocked, landingsGlide, airspaceState, cablesAhead, trackSegments, fmtAlt, fmtVz, fmtDur
+  terrainBlocked, landingsGlide, airspaceState, cablesAhead, trackSegments, fmtAlt, fmtVz, fmtDur, varioName, varioText
 } from '../lib/go.js';
 
 const M_LAT = 111195; // Meter pro Grad Breite (R = 6371 km)
@@ -247,4 +247,32 @@ test('demoFlight: Wind aus den Kreisen stimmt mit dem Demo-Wind überein', () =>
   assert.ok(w, 'Wind erkannt');
   assert.ok(Math.abs(w.speed - 12) <= 4, `Wind ${w.speed} km/h`);
   assert.ok(Math.abs(((w.dir - 250 + 540) % 360) - 180) <= 25, `Richtung ${w.dir}`);
+});
+
+test('Variometer: der Pilot sieht immer, woher die Daten kommen', () => {
+  const v = o => varioText({ state: 'connected', name: 'XCTracer', reading: true, gps: true, alt: 1500, vz: 1, ...o });
+  assert.equal(varioText(null).text, '');
+  assert.equal(varioText({ state: 'idle', name: null }).cls, '', 'ohne Variometer keine Warnung');
+  assert.match(v({}).text, /^GPS, Höhe und Steigen/);
+  assert.match(v({ gps: false }).text, /kein GPS, die Position kommt vom iPhone/);
+  assert.match(v({ alt: null, vz: null }).text, /Steigen vom iPhone/);
+  assert.equal(v({ reading: false }).cls, 'warn');
+  assert.match(v({ reading: false, unreadable: true }).text, /XCTRC, LK8EX1 oder LXWP0/);
+  assert.match(v({ state: 'connecting', reading: false }).text, /Daten des iPhones/);
+  assert.equal(v({ state: 'off' }).cls, 'warn');
+  assert.equal(v({ state: 'denied' }).settings, true);
+  for (const n of ['XCTracer Maxx II', 'UltraBip-12', 'Flymaster GPS LS', 'BlueFlyVario']) assert.ok(varioName(n), n);
+  for (const n of ['AirPods', 'JBL Go 3', '', null]) assert.ok(!varioName(n), String(n));
+});
+
+test('Variometer: Web-App und iPhone-App benutzen dieselben Namen', () => {
+  const swift = readFileSync(new URL('../app-ios/ios/App/App/AFCGoPlugin.swift', import.meta.url), 'utf8');
+  const go = readFileSync(new URL('../go.js', import.meta.url), 'utf8');
+  for (const m of ['varioStatus', 'varioScan', 'varioScanStop', 'varioConnect', 'varioForget']) {
+    assert.ok(swift.includes(`name: "${m}"`) && swift.includes(`@objc func ${m}(`), m);
+    assert.ok(go.includes(m), m);
+  }
+  const plist = readFileSync(new URL('../app-ios/ios/App/App/Info.plist', import.meta.url), 'utf8');
+  assert.match(plist, /NSBluetoothAlwaysUsageDescription/);
+  assert.match(plist, /bluetooth-central/);
 });

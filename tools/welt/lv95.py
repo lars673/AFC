@@ -1,6 +1,23 @@
 """LV95 <-> WGS84 (Näherungsformeln swisstopo, Genauigkeit rund 1 m) und das Kachelraster der AFC-Welt."""
-E0, N0, S0 = 2_550_000.0, 1_095_000.0, 131_072.0   # Ursprung (unten links) und Seitenlänge der Wurzelkachel in m
+import os
+
+# Je Region ein Blatt von 131 km Seite. Ursprünge auf dem 8-km-Raster von «be», damit gleiche Kacheln deckungsgleich sind.
+BLAETTER = {'be': (2_550_000, 1_095_000), 'vs': (2_533_616, 1_045_848), 'west': (2_476_272, 1_078_616), 'jura': (2_517_232, 1_160_536),
+            'zentral': (2_631_920, 1_127_768), 'ost': (2_648_304, 1_185_112), 'gr': (2_713_840, 1_103_192), 'ti': (2_640_112, 1_054_040)}
+BLATT = os.environ.get('AFC_WELT_BLATT', 'be')     # welches Blatt die Werkzeuge bauen
+E0, N0 = map(float, BLAETTER[BLATT])
+S0 = 131_072.0   # Seitenlänge der Wurzelkachel in m
 ZMAX = 11
+
+def ordner_pruefen(*ordner):
+    """Jeder Arbeitsordner gehört zu genau einem Blatt: verhindert, dass Kacheln zweier Regionen gemischt werden."""
+    for d in ordner:
+        os.makedirs(d, exist_ok=True)
+        f = os.path.join(d, 'blatt.txt')
+        if not os.path.exists(f):
+            open(f, 'w').write(BLATT)
+        elif open(f).read().strip() != BLATT:
+            raise SystemExit(f'{d} gehört zum Blatt {open(f).read().strip()}, gesetzt ist AFC_WELT_BLATT={BLATT}')
 
 def wgs_to_lv95(lat, lon):
     p = (lat * 3600 - 169028.66) / 10000

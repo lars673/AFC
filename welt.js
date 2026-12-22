@@ -10,6 +10,23 @@
   // Raster (muss zu tools/welt/lv95.py passen)
   const E0 = 2550000, N0 = 1095000, S0 = 131072, ZMAX = 11, NV = 64, NB = NV + 3, IMG = 256;
   const VER = 'v1';
+  /**
+   * Blätter: je Region ein eigenes Kachelgebiet von 131 km Seite mit eigenem Ursprung (LV95). Sie überlappen sich, jeder Startplatz
+   * liegt mindestens 15 km innen; so genügt einer Ansicht immer ein Blatt. Alle Ursprünge liegen auf dem 8-km-Raster von «be».
+   * Hier steht nur, was fertig aufbereitet ist (muss zu lib/welt.js und tools/welt/lv95.py passen).
+   */
+  const BLAETTER = { be: [E0, N0] };
+  /** Blatt für einen Ort: im Berner Oberland wie bisher, sonst das Blatt, in dem der Ort am weitesten innen liegt. null: keines. */
+  function blattVon(lat, lon) {
+    const [e, n] = toLV(lat, lon);
+    let best = null, wert = 500;
+    for (const [id, [e0, n0]] of Object.entries(BLAETTER)) {
+      const w = Math.min(e - e0, n - n0, e0 + S0 - e, n0 + S0 - n);
+      if (id === 'be' && w > 15000) return id;
+      if (w > wert) { best = id; wert = w; }
+    }
+    return best;
+  }
 
   /* ---- Landeskoordinaten (Näherungsformeln swisstopo, rund 1 m genau) */
   function toLV(lat, lon) {
@@ -82,7 +99,7 @@
   class Node {
     constructor(w, z, x, y, parent) {
       this.w = w; this.z = z; this.x = x; this.y = y; this.p = parent; this.k = key(z, x, y);
-      this.s = size(z); this.e0 = E0 + x * this.s; this.n0 = N0 + y * this.s;
+      this.s = size(z); this.e0 = w.e0 + x * this.s; this.n0 = w.n0 + y * this.s;
       this.st = 0;            // 0 nichts, 1 lädt, 2 da, 3 fehlt, 4 Fehler (später nochmals)
       this.kids = null; this.h = null; this.img = null; this.used = 0; this.tries = 0;
       this.min = parent ? parent.min : 0; this.max = parent ? parent.max : 4500;
@@ -102,16 +119,18 @@
   }
 
   class Welt {
-    /** base: Adresse der Kacheln (ohne Version). o.maxLoad: gleichzeitige Downloads. */
+    /** base: Adresse der Kacheln (ohne Version). o.maxLoad: gleichzeitige Downloads, o.blatt: Kachelgebiet (Standard «be»). */
     constructor(base = '/welt', o = {}) {
-      this.base = base.replace(/\/$/, '') + '/' + VER;
+      this.blatt = o.blatt && BLAETTER[o.blatt] ? o.blatt : 'be';
+      [this.e0, this.n0] = BLAETTER[this.blatt];
+      this.base = base.replace(/\/$/, '') + '/' + VER + (this.blatt === 'be' ? '' : '-' + this.blatt);
       this.root = new Node(this, 0, 0, 0, null);
       this.maxLoad = o.maxLoad || 16;
       this.loading = 0; this.queue = new Map(); this.listeners = new Set(); this.frame = 0;
       this.ready = 0; this.failed = false; this.meta = null;
     }
     /** Liegt ein Punkt im Gebiet mit Daten? (grob: Wurzelkachel; genauer entscheidet, ob Kacheln kommen) */
-    covers(lat, lon) { const [e, n] = toLV(lat, lon); return e > E0 + 500 && n > N0 + 500 && e < E0 + S0 - 500 && n < N0 + S0 - 500; }
+    covers(lat, lon) { const [e, n] = toLV(lat, lon); return e > this.e0 + 500 && n > this.n0 + 500 && e < this.e0 + S0 - 500 && n < this.n0 + S0 - 500; }
     onLoad(f) { this.listeners.add(f); return () => this.listeners.delete(f); }
     _emit(nd) { for (const f of this.listeners) { try { f(nd); } catch { /* Zuhörer weg */ } } }
 
@@ -202,7 +221,7 @@
       // Alle Stufen gleichzeitig anfordern statt eine nach der anderen (die Lage jeder Kachel ist bekannt; was es nicht gibt, meldet 404)
       this.frame++;
       for (let z = 0; z <= zTo; z++) {
-        const s = size(z), x0 = Math.floor((e - radius - E0) / s), x1 = Math.floor((e + radius - E0) / s), y0 = Math.floor((n - radius - N0) / s), y1 = Math.floor((n + radius - N0) / s);
+        const s = size(z), x0 = Math.floor((e - radius - this.e0) / s), x1 = Math.floor((e + radius - this.e0) / s), y0 = Math.floor((n - radius - this.n0) / s), y1 = Math.floor((n + radius - this.n0) / s);
         for (let x = Math.max(0, x0); x <= x1; x++) for (let y = Math.max(0, y0); y <= y1; y++) {
           if (x >= 1 << z || y >= 1 << z) continue;
           let nd = this.root, ok = true;
@@ -394,10 +413,14 @@
     return out;
   }
 
-  let shared = null;
-  const api = { Welt, toLV, toWGS, decodeH, decodeB, decodeT, buildIndex, buildUV, buildMesh, buildHouses, buildTrees, treeShapes, affine, select, planesOf, inFrustum, size, STRIDE, NVERT, NB, NV, IMG, E0, N0, S0, ZMAX, VER,
-    /** Eine gemeinsame Welt für alle Ansichten (Daten nur einmal laden). */
-    shared(base) { return (shared ||= new Welt(base)); } };
+  const shared = new Map();
+  const api = { Welt, toLV, toWGS, decodeH, decodeB, decodeT, buildIndex, buildUV, buildMesh, buildHouses, buildTrees, treeShapes, affine, select, planesOf, inFrustum, size, STRIDE, NVERT, NB, NV, IMG, E0, N0, S0, ZMAX, VER, BLAETTER, blattVon,
+    /** Eine gemeinsame Welt je Blatt für alle Ansichten (Daten nur einmal laden). Ohne Ort oder ohne passendes Blatt: «be». */
+    shared(base, lat, lon) {
+      const blatt = (Number.isFinite(lat) && Number.isFinite(lon) && blattVon(lat, lon)) || 'be';
+      if (!shared.has(blatt)) shared.set(blatt, new Welt(base, { blatt }));
+      return shared.get(blatt);
+    } };
   if (typeof window !== 'undefined') window.AFCWelt = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -19,6 +19,7 @@
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
 		AF6089A4DB78492C98E94563 /* AFCBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF602F3FCD8A14EB65C66A95 /* AFCBridgeViewController.swift */; };
 		AF60FC024CAFBE3B1143F420 /* AFCGoPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF602BF1A4E6D25B4F81F27A /* AFCGoPlugin.swift */; };
+		AF60C1D2E3F4051627384951 /* VarioLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF60D2E3F405162738495A62 /* VarioLink.swift */; };
 		AF60130A1AC28C0082EFCEFD /* GoRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF6081A124314B7E23ED0D65 /* GoRecorder.swift */; };
 		AF605E11A71064D232A96F53 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AF609E65FAEC90EF63F3E9A4 /* PrivacyInfo.xcprivacy */; };
 		AF60B036D77AB4C28EA8EF13 /* AFCGoCore in Frameworks */ = {isa = PBXBuildFile; productRef = AF6013973BABCAE2D5A34E60 /* AFCGoCore */; };
@@ -38,6 +39,7 @@
 		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		AF602F3FCD8A14EB65C66A95 /* AFCBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AFCBridgeViewController.swift; sourceTree = "<group>"; };
 		AF602BF1A4E6D25B4F81F27A /* AFCGoPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AFCGoPlugin.swift; sourceTree = "<group>"; };
+		AF60D2E3F405162738495A62 /* VarioLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VarioLink.swift; sourceTree = "<group>"; };
 		AF6081A124314B7E23ED0D65 /* GoRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoRecorder.swift; sourceTree = "<group>"; };
 		AF609E65FAEC90EF63F3E9A4 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -82,6 +84,7 @@
 				AF602F3FCD8A14EB65C66A95 /* AFCBridgeViewController.swift */,
 				AF602BF1A4E6D25B4F81F27A /* AFCGoPlugin.swift */,
 				AF6081A124314B7E23ED0D65 /* GoRecorder.swift */,
+				AF60D2E3F405162738495A62 /* VarioLink.swift */,
 				AF609E65FAEC90EF63F3E9A4 /* PrivacyInfo.xcprivacy */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -182,6 +185,7 @@
 				AF6089A4DB78492C98E94563 /* AFCBridgeViewController.swift in Sources */,
 				AF60FC024CAFBE3B1143F420 /* AFCGoPlugin.swift in Sources */,
 				AF60130A1AC28C0082EFCEFD /* GoRecorder.swift in Sources */,
+				AF60C1D2E3F4051627384951 /* VarioLink.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

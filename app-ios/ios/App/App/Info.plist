@@ -24,6 +24,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>AFC Go verbindet dein Variometer über Bluetooth und nimmt GPS, Höhe und Steigen von dort.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>AFC Go zeichnet deinen Flug mit dem GPS auf, auch mit dunklem Bildschirm, und die Karte zeigt, wo du bist. Die Spur kommt nur in dein Flugbuch.</string>
 	<key>NSMotionUsageDescription</key>
@@ -36,6 +38,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>bluetooth-central</string>
 	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>

@@ -14,6 +14,7 @@ Gebaut wird die App auf einem Mac von GitHub. Auf deinem Mac brauchst du kein Xc
 |---|---|
 | `AFCGoCore/` | Rekorder-Kern ohne iPhone-Teile: IGC-Datei, Druckhöhe, Vario, Start- und Landeerkennung, Ablage. Mit Tests (`swift test`). |
 | `ios/App/App/GoRecorder.swift` | Aufnahme auf dem iPhone: Standort, Luftdruck, Bewegung (Auto oder zu Fuss), Benachrichtigungen, Akku. |
+| `ios/App/App/VarioLink.swift` | Variometer über Bluetooth LE: suchen, verbinden, von selbst wieder verbinden. Die Sätze liest `VarioParser` in `AFCGoCore`. |
 | `ios/App/App/AFCGoPlugin.swift` | Verbindung zur Web-App (`Capacitor.Plugins.AFCGo`), wird von `go.js` benutzt. |
 | `www/index.html` | Ersatzseite ohne Empfang: Aufnahme starten und stoppen, Höhe, Steigen, Tempo, Flugzeit. |
 | `capacitor.config.json` | Adresse der Web-App, App-Name, Bundle-ID `ch.advancedflightcheck.afc`. |
@@ -77,6 +78,9 @@ App fehlerfrei gebaut wird. Diese Dinge gehen nur draussen mit dem iPhone:
 - Höhe und Steigen aus dem Luftdruck stimmen mit dem Vario überein.
 - Start und Landung werden richtig erkannt (auch Toplanden und nochmals Starten).
 - Autofahrt, Bahn und Gondel ergeben keinen Flug.
+- Variometer: suchen, verbinden, ausschalten und wieder einschalten, auch mit dunklem Bildschirm.
+  Lesbar sind XCTRC (XC Tracer), LK8EX1 und LXWP0, dazu GPS als RMC und GGA. Liefert das
+  Variometer kein GPS oder fällt es aus, gelten nach vier Sekunden wieder die Daten des iPhones.
 - Benachrichtigung «Flug gespeichert» nach der Landung, Akku-Warnung unter 15 %.
 - Ohne Empfang erscheint die Ersatzseite, und die Aufnahme läuft dort weiter.
 

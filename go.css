@@ -59,6 +59,11 @@ html.gox-open, html.gox-open body { overflow: hidden; }
 .gox-side { position: absolute; z-index: 2; right: max(10px, env(safe-area-inset-right)); top: 52%; transform: translateY(-50%); display: grid; gap: 10px; }
 .gox-ctr { color: var(--g-acc); }
 .gox-ctr svg { width: 26px; height: 26px; }
+.gox-va { padding: 0 4px; align-content: center; gap: 5px; font: 650 13.5px/1 var(--f-body); }
+.gox-va[hidden] { display: none; }
+.gox-va i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--g-muted); transition: background .3s, border-color .3s; }
+.gox-va[data-c="ok"] i { background: #22a95b; border-color: #22a95b; }
+.gox-va[data-c="warn"] i { background: #f2a516; border-color: #f2a516; }
 .gox-bot { position: absolute; z-index: 2; left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); bottom: calc(env(safe-area-inset-bottom) + 10px); display: flex; align-items: center; gap: 10px; }
 .gox-x { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 50%; border: 1px solid var(--g-line); background: var(--g-bg); color: var(--g-ink); box-shadow: var(--g-shadow); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); cursor: pointer; }
 .gox-x svg { width: 22px; height: 22px; }
@@ -131,6 +136,12 @@ html.gox-open, html.gox-open body { overflow: hidden; }
 .gox-wide { width: 100%; margin-top: 10px; font: 650 18px var(--f-body); }
 .gox-pri { background: var(--g-acc); color: var(--g-acc-ink); border-color: transparent; }
 .gox-fine, .gox-empty { margin: 12px 2px 0; font-size: 13.5px; color: var(--g-muted); line-height: 1.4; }
+.gox-va-s h3 { margin: 0 2px 4px; font-size: 18px; font-weight: 650; }
+.gox-va-t { margin: 0 2px 12px; font-size: 15px; line-height: 1.4; }
+.gox-va-t[data-c="ok"] { color: var(--g-ok); }
+.gox-va-c { font-size: 14px; font-weight: 650; color: var(--g-acc); }
+.gox-va-o { margin-top: 10px; }
+.gox-va-o summary { min-height: 44px; display: flex; align-items: center; padding: 0 2px; font-size: 15px; color: var(--g-muted); cursor: pointer; }
 .gox-sum h2 { margin-bottom: 12px; }
 .gox-sum-k { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .gox-sum-k div { display: grid; padding: 10px 12px; border-radius: 16px; background: color-mix(in srgb, var(--g-acc) 8%, transparent); }
