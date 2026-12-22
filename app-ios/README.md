@@ -1,7 +1,7 @@
 # AFC iPhone-App (AFC Go)
 
 Die iPhone-App ist eine dünne Hülle um die normale AFC-Web-App
-(`https://afc-production.up.railway.app`). Dazu kommt das, was nur eine echte App kann:
+(`https://afc-production-444da80d.up.railway.app`). Dazu kommt das, was nur eine echte App kann:
 **AFC Go zeichnet den Flug auf, auch mit dunklem Bildschirm** (GPS im Hintergrund,
 Höhe und Steigen aus dem Luftdruck-Sensor). Nach der Landung landet der Flug als
 IGC-Datei direkt im Flugbuch.
@@ -90,7 +90,7 @@ Aufnahme. Der bis dahin aufgezeichnete Teil bleibt gespeichert und kommt beim n�
 
 ## Wenn AFC eine eigene Adresse bekommt
 
-Die App lädt die Web-App von `afc-production.up.railway.app`. Bei einer eigenen Domain
+Die App lädt die Web-App von `afc-production-444da80d.up.railway.app`. Bei einer eigenen Domain
 müssen drei Stellen angepasst und eine neue Version gebaut werden:
 
 - `capacitor.config.json` › `server.url`

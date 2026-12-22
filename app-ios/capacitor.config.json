@@ -4,7 +4,7 @@
   "webDir": "www",
   "backgroundColor": "#0e7490",
   "server": {
-    "url": "https://afc-production.up.railway.app",
+    "url": "https://afc-production-444da80d.up.railway.app",
     "errorPath": "index.html"
   },
   "ios": {

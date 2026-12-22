@@ -71,7 +71,7 @@
     <h2 id="noticeT">AFC Go ist kein Fluginstrument</h2>
     <p class="msg">Position, Lufträume, Kabel und Gleitzahl können ungenau oder veraltet sein. Verbindlich sind die amtlichen Karten. Du bist im Flug allein verantwortlich: Schau nach draussen, nicht aufs Handy. Deine Live-Position sehen nur die Gruppen, die du auswählst.</p>
     <button type="button" id="noticeOk">Verstanden</button>
-    <a class="btn sec" href="https://afc-production.up.railway.app/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen</a>
+    <a class="btn sec" href="https://afc-production-444da80d.up.railway.app/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen</a>
   </div>
 </div>
 
@@ -87,7 +87,7 @@
 <script>
 'use strict';
 (() => {
-  const HOST = 'https://afc-production.up.railway.app/';
+  const HOST = 'https://afc-production-444da80d.up.railway.app/';
   const P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AFCGo;
   const $ = s => document.querySelector(s);
   const S = { recording: false, phase: 'ground', takeoffAt: null, landedAt: null, last: null, batt: null };

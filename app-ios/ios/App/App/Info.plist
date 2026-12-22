@@ -50,7 +50,7 @@
 	<true/>
 	<key>WKAppBoundDomains</key>
 	<array>
-		<string>afc-production.up.railway.app</string>
+		<string>afc-production-444da80d.up.railway.app</string>
 		<string>localhost</string>
 	</array>
 </dict>
