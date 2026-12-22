@@ -66,6 +66,15 @@ ${aixmObst('TEST-WEG', 'CRANE', { inaktiv: true, ende: '2025-12-16' })}
 ${aixmObst('TEST-BAUM', 'VEGETATION', { pos: '7.95 46.65' })}
 </message>`;
 
+// Erfundene Start- und Landeplätze im Aufbau der SHV-Schnittstelle
+const shvPlatz = (SiteId, Type, c, p = {}) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { SiteId, Type, SiteName: 'Muster ' + SiteId, Paraglider: true, ...p } });
+export const MOCK_SHV_PLAETZE = { type: 'FeatureCollection', features: [
+  shvPlatz('s1', 'launch', [8.8, 46.2], { Elevation: 1400, LaunchDirections: ['S', 'SW'], Hazards: 'Starker Talwind', OpeningStatus: 'open', ClubLink: 'https://example.org/' }),
+  shvPlatz('s2', 'launch', [9.8, 46.8], { OpeningStatus: 'closed', OpeningInfo: 'Wildruhe', ClubLink: 'javascript:alert(1)' }),
+  shvPlatz('l1', 'landing', [8.81, 46.19], { Elevation: 220 }),
+  shvPlatz('d1', 'launch', [8.9, 46.3], { Paraglider: false }),
+  { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[8.8, 46.2], [8.801, 46.2], [8.801, 46.201], [8.8, 46.2]]] }, properties: { SiteId: 's1', Type: 'launcharea', FeatureIndex: 1 } }
+] };
 // Erfundene Lufträume im Aufbau der SHV-Schnittstelle (api/v2/geojson)
 const viereck = (la, lo, d = 0.05) => ({ type: 'Polygon', coordinates: [[[lo - d, la - d], [lo + d, la - d], [lo + d, la + d], [lo - d, la + d], [lo - d, la - d]]] });
 const hoehe = (Type, Altitude) => ({ Metric: { Alt: { Type, Altitude } } });
@@ -179,6 +188,7 @@ export function startMock(scenario = 'good', port = 0) {
     }
     if (state.luftAus && /^\/api\/v2\/|luftfahrthindernis/.test(u.pathname)) { res.writeHead(500); return res.end('aus'); }
     if (u.pathname === '/api/v2/geojson/airspaces') return json(state.shv);
+    if (u.pathname === '/api/v2/geojson/flyingsites') return json(MOCK_SHV_PLAETZE);
     if (u.pathname === '/api/v2/geojson/wildlife') return json(MOCK_SHV_WILD);
     if (u.pathname === '/api/v2/native/airspaces') return json({ ApiVersion: 'v2', LastUpdate: '2026-12-18T10:09:10', Airspaces: Array(state.shvAnzahl ?? state.shv.features.length).fill({}) });
     if (u.pathname.endsWith('/luftfahrthindernis_4326.aixm.zip')) {

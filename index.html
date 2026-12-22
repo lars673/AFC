@@ -73,6 +73,7 @@
       <div class="map-tools">
         <button class="map-btn" data-act="layers" aria-expanded="false" aria-controls="layerPanel" title="Ebenen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Ebenen</span></button>
         <button class="map-btn r-only" data-act="region3d" title="Karte in 3D kippen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18l6-10 4 6 3-4 5 8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M3 21h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>3D</span></button>
+        <button class="map-btn" data-act="regionen" title="Ganze Schweiz, Regionen und Suche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14l3-5 4-1 2-3 5 1 1 3 3 1-1 5-4 0-2 3-4-2-4 1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Schweiz</span></button>
         <button class="map-btn" data-act="locate" title="Mein Standort"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Standort</span></button>
         <button class="map-btn c-only" data-act="route" title="Route von A nach B"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="6" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 17c6 0 2-9 8-10" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg><span>Route</span></button>
         <button class="map-btn c-only" data-act="airtoggle" aria-pressed="false" title="Lufträume"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l8-3 8 3v7c0 4-4 7-8 8-4-1-8-4-8-8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Luftraum</span></button>
@@ -103,6 +104,7 @@
           <label><input type="checkbox" name="ov" value="kk7sky"> Skyways aus Flügen (kk7)</label>
           <label><input type="checkbox" name="ov" value="stations" checked> Messstationen jetzt: Wind | Böen (km/h)</label>
           <div class="st-legend" aria-label="Farben: unter 10 blau, 10 bis 20 grün, 20 bis 30 gelb, 30 bis 40 orange, ab 40 rot"><i style="background:#2a7fd4">0</i><i style="background:#2fa84f">10</i><i class="dk" style="background:#d9b300">20</i><i class="dk" style="background:#ef8a1f">30</i><i style="background:#d93a32">40+</i></div>
+          <label><input type="checkbox" name="ov" value="plaetze" checked> Startplätze ohne Score (SHV)</label>
           <label><input type="checkbox" name="ov" value="landings" checked> Landeplätze</label>
         </fieldset>
         <button type="button" class="btn sec lp-route" data-act="route"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="6" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="6" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 17c6 0 2-9 8-10" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"/></svg>Route von A nach B planen</button>
@@ -184,6 +186,7 @@
 <script src="/app-flugbuch.js" defer></script>
 <script src="/app-dialoge.js" defer></script>
 <script src="/app-karte.js" defer></script>
+<script src="/app-plaetze.js" defer></script>
 <script src="/app-aktionen.js" defer></script>
 <script src="/app-konto.js" defer></script>
 <script src="/app-3d.js" defer></script>

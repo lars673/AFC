@@ -269,7 +269,7 @@ function sourcesHtml() {
     ['Föhnindex (MeteoSchweiz)', s.foehn],
     ['Stationsliste', s.stations, s.stations?.note]
   ];
-  const luft = [['Kabel und Hindernisse (BAZL)', s.obstacles, true], ['Lufträume und Wildschutz (SHV)', s.airspace, false]];
+  const luft = [['Kabel und Hindernisse (BAZL)', s.obstacles, true], ['Lufträume und Wildschutz (SHV)', s.airspace, false], ...(s.plaetze ? [['Start- und Landeplätze (SHV)', s.plaetze, false]] : [])];
   const offen = [['DABS und NOTAM (Skyguide)', 'nicht angebunden: vor dem Flug auf skybriefing.com prüfen'], ['Zusätzliche Kabel von Rega und Helikopterverband (SHA)', 'nicht angebunden: kein Zugang zu diesen Daten']];
   return `<div class="srcs">${items.map(([n, x, d]) => `<div><span class="dot ${x?.ok ? (x.error ? 'warn' : 'ok') : 'bad'}"></span><span>${esc(n)}<small>${x?.at ? 'Stand ' + timeOf(x.at) + ' Uhr' : 'noch nie geladen'}${d ? ' · ' + esc(d) : ''}${x?.error ? ' · ' + esc(x.error) : ''}</small></span></div>`).join('')}${luft.map(luftRow).join('')}${offen.map(([n, t]) => `<div><span class="dot"></span><span>${n}<small>${t}</small></span></div>`).join('')}</div>${regionenHtml()}`;
 }
@@ -278,7 +278,7 @@ function regionenHtml() {
   const rs = (S.plan?.regionen || []).filter(r => r.stand);
   if (!rs.length) return '';
   const zeile = ({ name, stand: x }) => {
-    const teile = [x.wind ? `Wind und Thermik von ${esc(x.wind.src)}, Lauf ${timeOf(x.wind.at)} Uhr${x.fein ? ', fein auf 1 km' : ', nur grob auf 9 km'}` : 'Windkarte und Thermik fehlen', x.stationen ? `${x.stationen} ${x.stationen === 1 ? 'Messstation' : 'Messstationen'}` : 'keine Messstation', x.score ? `${x.startplaetze} Startplätze mit Score` : 'Score in Prüfung, noch keine Startplätze'];
+    const teile = [x.wind ? `Wind und Thermik von ${esc(x.wind.src)}, Lauf ${timeOf(x.wind.at)} Uhr${x.fein ? ', fein auf 1 km' : ', nur grob auf 9 km'}` : 'Windkarte und Thermik fehlen', x.stationen ? `${x.stationen} ${x.stationen === 1 ? 'Messstation' : 'Messstationen'}` : 'keine Messstation', x.score ? `${x.startplaetze} Startplätze mit Score${x.neu ? `, ${x.neu} in Prüfung` : ''}` : x.neu ? `${x.neu} Startplätze, Score in Prüfung` : 'Score in Prüfung, noch keine Startplätze'];
     return `<div><span class="dot ${!x.wind ? 'bad' : x.score && x.stationen ? 'ok' : 'warn'}"></span><span>${esc(name)}<small>${teile.join(' · ')}</small></span></div>`;
   };
   return `<h4 class="srcs-h">Abdeckung je Region</h4><div class="srcs">${rs.map(zeile).join('')}</div>`;

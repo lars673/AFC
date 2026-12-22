@@ -684,6 +684,8 @@ function renderMap() {
     L.marker([l.lat, l.lon], { icon: L.divIcon({ className: '', iconSize: [14, 14], iconAnchor: [7, 7], html: '<div class="mk-l"></div>' }), title: 'Landeplatz ' + l.name, keyboard: true }).on('click', () => (RT.active ? routeClick({ lat: l.lat, lng: l.lon }, l.alt) : mapSheet('landing', l.id))).addTo(M.group);
   }
   drawStations();
+  plDraw();
+  if (!M.heim) { M.heim = true; if (heim() !== 'be') regGo(heim()); }   // die Karte beginnt in der eigenen Region
 }
 /**
  * Startplätze auf der Karte. Liegen Punkte näher als 38 Pixel beieinander (z.B. fünf Starts am Amisbühl),
@@ -1731,7 +1733,9 @@ function sunArc(pos) {
 function mapSheet(kind, id) {
   const el = $('#mapSheet');
   let h = '';
-  if (kind === 'obst') {
+  if (kind === 'platz' || kind === 'platzland') {
+    h = plSheetHtml(kind, id);
+  } else if (kind === 'obst') {
     h = obstSheetHtml(id);
   } else if (kind === 'site') {
     const s = siteById(id), b = s.days[S.day]?.best;

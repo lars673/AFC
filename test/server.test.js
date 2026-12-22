@@ -266,6 +266,19 @@ test('Lufträume: Server liefert SHV-Lufträume und Wildschutz, abgelaufene und 
   } finally { await s.stop(); }
 });
 
+test('Startplätze der ganzen Schweiz: Liste, ein Platz mit Angaben, nie ein Score', async () => {
+  const s = await boot('good', 18977);
+  try {
+    let r; for (let i = 0; i < 60; i++) { r = await fetch(s.base + '/api/plaetze'); if (r.status === 200) break; await new Promise(res => setTimeout(res, 250)); }
+    const l = await r.json();
+    assert.deepEqual(l.starts.map(x => x.id).sort(), ['s1', 's2']); assert.equal(l.landungen.length, 1); assert.deepEqual(l.bySite, {});
+    const p = await (await fetch(s.base + '/api/platz?id=s1')).json();
+    assert.equal(p.score, null); assert.equal(p.region, 'ti'); assert.equal(p.platz.gefahr, 'Starker Talwind'); assert.equal(p.wetter, null);
+    assert.equal(p.landungen[0].id, 'l1'); assert.equal(p.flaechen[0].y, 'launcharea');
+    assert.equal((await fetch(s.base + '/api/platz?id=../x')).status, 404);
+  } finally { await s.stop(); }
+});
+
 test('Hindernisse: Server lädt BAZL-KMZ, liefert Ausschnitt und Umkreis', async () => {
   const s = await boot('good', 18779);
   try {

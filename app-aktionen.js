@@ -250,6 +250,12 @@ document.addEventListener('click', async e => {
     case 'obstmap': store.set('ov', { ...store.get('ov', {}), obst: true }); syncLayerPanel(); closeDlg($('#siteDlg')); setTab('map'); setTimeout(() => { const s = siteById(id); if (M.map && s) { M.map.setView([s.lat, s.lon], 14); updateObst(); } }, 200); break;
     case 'layers': { const p = $('#layerPanel'); p.hidden = !p.hidden; b.setAttribute('aria-expanded', String(!p.hidden)); break; }
     case 'locate': locate(); break;
+    case 'platz': openPlatz(id); break;
+    case 'platztag': { PL.date = b.dataset.d; const c = PL.det.get(PL.id); if (c) plRender(c.j); break; }
+    case 'platzkarte': plKarte(id).catch(e => toast(errTxt(e))); break;
+    case 'regionen': regSheet(); break;
+    case 'reggo': $('#mapSheet').hidden = true; regGo(id); break;
+    case 'regheim': store.set('heim', id); $('#mapSheet').hidden = true; regGo(id); toast(`${regName(id)} ist jetzt deine Region`); break;
     case 'wind': W.level = b.dataset.lvl; store.set('wind', W.level); updateWind(); if (W.level !== 'off') setTimeout(filmPreload, 1500); break;
     case 'windnow': W.now = !nowMode(); store.set('windNow', W.now); if (W.now && FILM.playing) filmStop(); if (W.now && W.level === 'off') { W.level = '10m'; store.set('wind', W.level); } if (!W.now) { W.meas = null; W.measAt = null; drawStationsNow(); } updateWind(); updateThermal(); break;
     case 'brief': briefOpen([id]); break;

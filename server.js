@@ -22,7 +22,7 @@ import { PlanModel, areasOf, isRanked, REF_POINT, FOEHN_POINTS, MOUNTAIN_ALT, LE
 import { fetchWindGrid, windSlice, thermalSlice, WIND_LEVELS } from './lib/windgrid.js';
 import { fetchMsWindGrid, uebernehmen, neuerLauf } from './lib/mswind.js';
 import { fetchFein, feinWind, feinWolken, feinSchnee, packen as feinPacken, auspacken as feinAuspacken } from './lib/feinfeld.js';
-import { REGIONEN, START_REGION, regionById, regionVon, regionenListe, gitterVon, zuschneiden } from './lib/regionen.js';
+import { REGIONEN, START_REGION, regionById, regionVon, regionenListe, gitterVon, zuschneiden, platzRegion } from './lib/regionen.js';
 import { cloudField, cloudPoints } from './lib/clouds.js';
 import { openMeteoUsage, initOpenMeteoUsage, addOpenMeteoUsage, openMeteoBlocked } from './lib/http.js';
 import { makePlan, everyMs, stretchFactor, needUntilReset, isDue, dayEnd } from './lib/budget.js';
@@ -43,6 +43,8 @@ import { chooseLearnMode, thermalLearn, stationLearn, simplifyLearned, pressureL
 import { fetchRegionalHistory, eventDays } from './lib/backfill.js';
 import { cleanPost, siteDay, POST_KINDS } from './lib/community.js';
 import { parseShv } from './lib/shvluft.js';
+import { parsePlaetze, zuordnen, platzListe, lageKey, windLage } from './lib/shvplaetze.js';
+import { gelaendeVon } from './lib/gelaende.js';
 import { luftZustand, giltZwischen, pruefeEintraege, ablehnung, unterschied, regionen } from './lib/luftstatus.js';
 import { zipHas, zipName, grundNr, parseObstacleAixm, parseObstacleKmz, indexObstacles, obstaclesInBox, obstaclesNear } from './lib/obstacles.js';
 import { httpGet } from './lib/http.js';
@@ -52,6 +54,7 @@ import { createSplats, serveSplat } from './lib/splats.js';
 import { fetchEnsemble, ensembleCheck, pairDiff, ENS_MIN } from './lib/ensemble.js';
 import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
 import { accuracyData, accuracyHtml } from './lib/genau.js';
+import { ecLatest, fetchEcmwf, EC_FRISCH, EC_SOURCE } from './lib/ecmwf.js';
 import { waehleRaw, mitEcmwf, vergleicheScores, laufVon, MS_FRISCH } from './lib/quelle.js';
 import { stationTruth, ognTruth, pilotTruth, judge, summarize as trefferSummary, FLY_FROM, FLY_TO } from './lib/treffer.js';
 import { askMyAfc, myafcError, findSite, toolOverview, toolSite, toolRegion, toolStations, toolProfile, toolSites, MYAFC_MODEL, MYAFC_DAILY } from './lib/myafc.js';
@@ -60,7 +63,7 @@ import { learnPersonal, personalLevel, PERS, KEY_TEXT, STYLE_TEXT } from './lib/
 import { needsWx, wxKey, wxFromSitePred, planWxCalls, fetchFlightWx } from './lib/flugwetter.js';
 import { cleanUsage, usageSummary, USAGE_KEEP_DAYS } from './lib/usage.js';
 import { fetchMsForecast, patchSeries } from './lib/msfc.js';
-import { buildMsRaw, compareSources as msCompareRows, SOURCE as MSD_SOURCE } from './lib/msmodel.js';
+import { buildMsRaw, compareSources as msCompareRows, SOURCE as MSD_SOURCE, MODELS, latestRef, fetchSurface, mergeSeries, fetchEnsMs } from './lib/msmodel.js';
 import { stationChecks, nowcastSummary } from './lib/nowcast.js';
 import { fetchGrid as ichGrid, fetchThermals as ichThermals, compareTops, windCompare, SOURCE as ICH_SOURCE, fetchAnalysis, fetchAnalysisClouds, latestAnalysis, KENDA_SOURCE } from './lib/iconch.js';
 import { fetchSonde, compareProfile, PAYERNE } from './lib/sonde.js';
@@ -696,13 +699,43 @@ function msdPoints() {
 }
 // Womit der Score rechnet: 'om' (Open-Meteo) oder 'ms' (MeteoSchweiz direkt). Umstellen erst, wenn scoreVergleich() «bereit» sagt.
 const QUELLE = process.env.AFC_QUELLE === 'ms' ? 'ms' : 'om';
-const scoreRaw = (now = Date.now()) => waehleRaw({ om: state.raw, ms: state.rawMs, modus: QUELLE, now });
+const scoreRaw = (now = Date.now()) => waehleRaw({ om: state.raw, ms: state.rawMs, ec: state.ecDirekt, modus: QUELLE, now });
 /** Stand der Quellen für die App. Rechnet der Score mit MeteoSchweiz direkt, zählen deren Boden- und Höhenwerte statt Open-Meteo. */
 function quellenStand() {
   const raw = scoreRaw(), m = ingest.msdirect;
   if (raw?.model !== 'meteoswiss_direct') return ingest;
   const x = { ok: true, at: m.at || new Date(raw.fetchedAt).toISOString(), error: m.ok || !m.at ? null : m.error, model: 'ICON-CH1 und ICON-CH2 direkt' };
-  return { ...ingest, forecast: { ...x, points: Object.keys(raw.sites).length }, pressure: { ...x, ok: Object.values(raw.areas).some(a => a.pl) } };
+  const ens = variantenFuer(raw);
+  return { ...ingest, forecast: { ...x, points: Object.keys(raw.sites).length }, pressure: { ...x, ok: Object.values(raw.areas).some(a => a.pl) },
+    ...(ecFrisch() ? { ecmwf: { ok: true, at: new Date(state.ecDirekt.at).toISOString(), error: null, model: EC_SOURCE } } : {}),
+    ...(ens && ens === state.ensMs ? { ensemble: { ok: true, at: new Date(ens.at).toISOString(), error: null, model: ens.model, members: ens.members, points: Object.keys(ens.byId).length } } : {}) };
+}
+/* Der zweite Blick (ECMWF) und die Wettervarianten (ICON-CH2-EPS), beide direkt von der Quelle. Sie gehören zu MeteoSchweiz
+   direkt: Im Vergleich rechnen sie schon mit, im Score der App erst nach der Umstellung (AFC_QUELLE=ms). */
+const ZWEIT_FILE = () => path.join(dataDir, 'zweitblick.json');
+const ecFrisch = (now = Date.now()) => !!state.ecDirekt && now - state.ecDirekt.ref <= EC_FRISCH;
+const ENS_ALT = 18 * 3600000;
+/** Varianten passend zur Prognose: zu MeteoSchweiz direkt die direkten, sonst (oder wenn sie fehlen) die von Open-Meteo. */
+function variantenFuer(raw, now = Date.now()) {
+  if (raw?.model === 'meteoswiss_direct' && state.ensMs && now - state.ensMs.ref < ENS_ALT) return state.ensMs;
+  return state.ens && now - state.ens.at < ENS_ALT ? state.ens : null;
+}
+async function collectZweitblick(now = Date.now()) {
+  const pts = AREAS.map(a => ({ id: a.id, lat: a.lat, lon: a.lon }));
+  let neu = false;
+  try {
+    const ref = await ecLatest(now);
+    if (ref != null && ref !== state.ecDirekt?.ref) { state.ecDirekt = { ...await fetchEcmwf(pts, { now, ref }), at: Date.now() }; neu = true; }
+    ingest.ecdirekt = { ok: ecFrisch(now), at: nowIso(), error: ref == null ? 'kein Lauf gefunden' : null, run: state.ecDirekt ? new Date(state.ecDirekt.ref).toISOString() : null };
+  } catch (e) { ingest.ecdirekt = { ok: ecFrisch(now), at: nowIso(), error: errMsg(e) }; }
+  try {
+    const ref = await latestRef('ch2', now);
+    if (ref != null && ref !== state.ensMs?.ref) { state.ensMs = { ...await fetchEnsMs([...pts, ...FOEHN_POINTS.map(p => ({ ...p, druck: true }))], { now, log: t => console.log(t) }), at: Date.now() }; neu = true; if (QUELLE === 'ms') storeEnsemble(state.ensMs); }
+    ingest.ensdirekt = { ok: !!state.ensMs, at: nowIso(), error: null, run: state.ensMs ? new Date(state.ensMs.ref).toISOString() : null, members: state.ensMs?.members };
+  } catch (e) { ingest.ensdirekt = { ok: !!state.ensMs && now - state.ensMs.ref < ENS_ALT, at: nowIso(), error: errMsg(e) }; }
+  if (!neu) return;
+  if (QUELLE === 'ms') invalidate();
+  await fs.writeFile(ZWEIT_FILE() + '.tmp', JSON.stringify({ ec: state.ecDirekt || null, ens: state.ensMs || null })).then(() => fs.rename(ZWEIT_FILE() + '.tmp', ZWEIT_FILE())).catch(() => {});
 }
 /** Scores beider Quellen gegen die Messung, letzte 60 Tage (Admin und /status.json). */
 function scoreVergleich() {
@@ -905,7 +938,7 @@ async function myafcRoute(req, res) {
 /* ---- Luftfahrtdaten: Lufträume (SHV/FSVL) und Hindernisse (BAZL) für die ganze Schweiz.
    Jeder Abruf wird geprüft (lib/luftstatus.js). Nur ein guter Stand ersetzt den alten, sonst bleibt der letzte gute Stand
    mit seinem echten Alter. Der gute Stand liegt als luft-<Quelle>.json.gz im Datenordner, das Protokoll in luft_log. */
-const LUFT = { airspace: null, obstacles: null };   // letzter guter Stand: { at, dataAt, version, count, regions, items, … }
+const LUFT = { airspace: null, obstacles: null, plaetze: null };   // letzter guter Stand: { at, dataAt, version, count, regions, items, … }
 const luftFile = src => path.join(dataDir, `luft-${src}.json.gz`);
 const LUFT_ANNEHMEN = new Set((process.env.AFC_LUFT_ANNEHMEN || '').split(',').map(x => x.trim()).filter(Boolean));   // nach Prüfung von Hand: kleineren Datensatz einmal annehmen
 const luftLog = (src, kind, count, data) => dbRun('INSERT INTO luft_log(at,src,kind,count,data) VALUES(?,?,?,?,?)', [nowIso(), src, kind, count, JSON.stringify(data)]);
@@ -971,6 +1004,94 @@ function airspacePayload() {
   const s = LUFT.airspace, day = zurichDay();
   if (state.airPacked?.day !== day) state.airPacked = { day, pk: packJson({ ok: true, at: s.at, dataAt: s.dataAt, version: s.version, source: 'SHV/FSVL airspace.shv-fsvl.ch', items: s.items.filter(a => giltZwischen(a.v, day, zurichDay(Date.now() + 10 * 86400000))) }) };
   return state.airPacked.pk;
+}
+
+/* ---- Start- und Landeplätze der ganzen Schweiz (SHV, lib/shvplaetze.js). Ausschalten mit AFC_PLAETZE=0, falls der
+   SHV der Nutzung nicht zustimmt. Diese Plätze haben noch keinen Score: Die App zeigt Prognose, Messungen und Angaben des
+   Vereins. Die 43 Plätze aus lib/sites.json bleiben, wie sie sind, und bekommen nur die Angaben des SHV dazu. */
+const PLAETZE_ON = process.env.AFC_PLAETZE !== '0';
+const GELAENDE_FILE = () => path.join(dataDir, 'plaetze-gelaende.json');
+const PLATZ = { byId: new Map(), bySite: {}, belegt: new Set(), gelaende: {}, wetter: null, cache: {}, pk: null };
+function plaetzeEinrichten() {
+  const items = LUFT.plaetze?.items || [], starts = items.filter(x => x.y === 'start');
+  PLATZ.byId = new Map(items.filter(x => x.y === 'start' || x.y === 'landung').map(x => [x.id, x]));
+  const z = zuordnen(RANKED, starts);
+  PLATZ.bySite = z.bySite; PLATZ.belegt = z.belegt; PLATZ.pk = null;
+}
+async function collectPlaetze() {
+  if (!PLAETZE_ON) return;
+  await luftLaden('plaetze');
+  if (!Object.keys(PLATZ.gelaende).length) for (const f of [path.join(ROOT, 'lib', 'plaetze-gelaende.json'), GELAENDE_FILE()]) try { Object.assign(PLATZ.gelaende, JSON.parse(await fs.readFile(f, 'utf8'))); } catch { /* noch keine eigenen Werte */ }
+  let err = null;
+  if (luftAlt('plaetze', 11)) {
+    try {
+      const a = parsePlaetze(await shvGet('/api/v2/geojson/flyingsites')), n = y => a.items.filter(x => x.y === y).length;
+      if (!n('start') || !n('landung')) throw new Error('Start- oder Landeplätze fehlen in der Antwort');
+      const s = await luftUebernehmen('plaetze', { dataAt: null, version: null, items: a.items, ausgelassen: a.ausgelassen }, process.env.AFC_AIRSPACE_URL ? 1 : 900);
+      console.log(`Plätze SHV: ${n('start')} Startplätze, ${n('landung')} Landeplätze, ${s.count} Einträge`);
+    } catch (e) {
+      err = errMsg(e);
+      if (!e.protokolliert) luftFehler('plaetze', 'fehler', err);
+      console.warn('Plätze SHV: ' + err);
+    }
+  }
+  luftIngest('plaetze', err);
+  plaetzeEinrichten();
+  await gelaendeNachrechnen();
+}
+/** Neue oder verschobene Plätze: Neigung und Horizont selber rechnen (offene Höhendaten), höchstens 10 je Durchgang. */
+async function gelaendeNachrechnen() {
+  const fehlt = [...PLATZ.byId.values()].filter(x => PLATZ.gelaende[x.id]?.k !== lageKey(x) && (x.y === 'start' || x.alt == null)).slice(0, 10);
+  if (!fehlt.length || process.env.AFC_AIRSPACE_URL) return;
+  try {
+    const { createDem } = await import('./tools/dem.js'), { elevation } = createDem(12, path.join(dataDir, 'terrain-cache'));
+    for (const x of fehlt) PLATZ.gelaende[x.id] = { k: lageKey(x), ...(x.y === 'start' ? await gelaendeVon(elevation, x) : { demAlt: Math.round(await elevation(x.lat, x.lon)) }) };
+    await fs.writeFile(GELAENDE_FILE(), JSON.stringify(PLATZ.gelaende));
+    PLATZ.pk = null;
+  } catch (e) { console.warn('Gelände neuer Startplätze:', errMsg(e)); }
+}
+/** Prognose je Startplatz direkt aus ICON-CH1/CH2 (Boden): neu, sobald MeteoSchweiz neu gerechnet hat. */
+async function collectPlatzWetter(now = Date.now()) {
+  const pts = [...PLATZ.byId.values()].filter(x => x.y === 'start' && !PLATZ.belegt.has(x.id)).map(x => ({ id: x.id, lat: x.lat, lon: x.lon, alt: x.alt ?? PLATZ.gelaende[x.id]?.demAlt ?? null }));
+  if (!ICH_ON || !PLAETZE_ON || !pts.length) return;
+  let fehler = null;
+  const day0 = Math.floor(now / 86400000) * 86400000;
+  for (const m of ['ch1', 'ch2']) {
+    try {
+      if (PLATZ.cache[m]?.ref === await latestRef(m, now) && PLATZ.cache[m].n === pts.length) continue;
+      const max = MODELS[m].maxStep;
+      PLATZ.cache[m] = { ...await fetchSurface(m, pts, { now, log: t => console.log('Plätze:', t), hours: ref => Array.from({ length: max + 1 }, (_, h) => h).filter(h => ref + h * 3600000 >= now - 6 * 3600000) }), n: pts.length };
+    } catch (e) { fehler = errMsg(e); }
+  }
+  const { ch1, ch2 } = PLATZ.cache;
+  if (ch1 || ch2) PLATZ.wetter = { at: now, ch1: ch1?.ref ?? null, ch2: ch2?.ref ?? null, day0, byId: Object.fromEntries(pts.map(p => [p.id, mergeSeries(ch1?.byId[p.id], ch2?.byId[p.id], { day0 })])) };
+  ingest.platzwetter = { ok: !!PLATZ.wetter, at: nowIso(), error: fehler, run: ch1 || ch2 ? new Date(Math.max(ch1?.ref || 0, ch2?.ref || 0)).toISOString() : null };
+}
+const plaetze = async () => { await collectPlaetze(); await collectPlatzWetter(); };
+function plaetzePayload() {
+  PLATZ.pk ??= packJson({ ok: true, at: LUFT.plaetze.at, quelle: 'SHV/FSVL', ...platzListe(LUFT.plaetze.items, PLATZ.belegt, PLATZ.gelaende), bySite: PLATZ.bySite });
+  return PLATZ.pk;
+}
+/** Ein Platz mit allem, was AFC dazu weiss. Kein Score: Den gibt es erst, wenn die Regeln der Region geprüft sind. */
+function platzPayload(x) {
+  const g = PLATZ.gelaende[x.id] || null, alt = x.alt ?? g?.demAlt ?? null, W = PLATZ.wetter, s = W?.byId[x.id], tage = new Map();
+  const std = s && Date.now() - Math.max(W.ch1 || 0, W.ch2 || 0) < 18 * 3600000 ? s.t : [];
+  std.forEach((ms, i) => {
+    const zp = zurichParts(ms), w = s.wind_speed_10m?.[i], dir = s.wind_direction_10m?.[i];
+    if (zp.hour < 8 || zp.hour > 20 || !isNum(w)) return;
+    if (!tage.has(zp.date)) tage.set(zp.date, []);
+    tage.get(zp.date).push({ h: zp.hour, t: new Date(ms).toISOString(), w: Math.round(w), g: isNum(s.wind_gusts_10m?.[i]) ? Math.round(s.wind_gusts_10m[i]) : null, dir, lage: w < 5 ? 'schwach' : windLage(dir, x.asp), temp: s.temperature_2m?.[i] ?? null, regen: s.precipitation?.[i] ?? null, wolken: s.cloud_cover?.[i] ?? null, sonne: s.shortwave_radiation?.[i] ?? null });
+  });
+  const nah = (m, km) => ({ ...m, km: Math.round(haversineKm(x.lat, x.lon, m.lat, m.lon) * 10) / 10 });
+  const { g: _g, b: _b, ...platz } = x;
+  return {
+    ok: true, quelle: 'SHV/FSVL', stand: LUFT.plaetze.at, region: platzRegion(x.lat, x.lon), score: null,
+    platz: { ...platz, alt, altQuelle: x.alt != null ? 'SHV' : g ? 'Höhenmodell' : null }, gelaende: g ? { slopeDeg: g.slopeDeg, relief500m: g.relief500m, horizonAngles: g.horizonAngles } : null,
+    wetter: tage.size ? { quelle: 'MeteoSchweiz ICON-CH1/CH2', ch1: W.ch1, ch2: W.ch2, tage: [...tage].map(([date, stunden]) => ({ date, stunden })) } : null,
+    stationen: stationsPayload(true).map(m => nah(m, 0)).filter(m => m.km <= 20).sort((a, b) => a.km - b.km).slice(0, 3),
+    landungen: [...PLATZ.byId.values()].filter(l => l.y === 'landung').map(l => nah({ id: l.id, n: l.n, lat: l.lat, lon: l.lon, alt: l.alt ?? PLATZ.gelaende[l.id]?.demAlt ?? null, zu: l.zu, offen: l.offen, info: l.info, gefahr: l.gefahr }, 0)).filter(l => l.km <= 8 && (alt == null || l.alt == null || l.alt < alt)).sort((a, b) => a.km - b.km).slice(0, 4),
+    flaechen: LUFT.plaetze.items.filter(f => f.sid && f.b && f.b[0] <= x.lat + 0.07 && f.b[2] >= x.lat - 0.07 && f.b[1] <= x.lon + 0.1 && f.b[3] >= x.lon - 0.1).map(({ id, y, d, flaeche, g: l }) => ({ id, y, d, flaeche, g: l }))
+  };
 }
 
 /* Das BAZL stellt die Hindernisse täglich ab 04 Uhr neu bereit: KMZ mit Geometrie und Merkmalen, AIXM mit Enddatum
@@ -1135,7 +1256,8 @@ function regionStand(id) {
     wind: da ? { at: new Date(wg.run?.ch2 || wg.fetchedAt).toISOString(), src: wg.run ? 'MeteoSchweiz' : 'Open-Meteo' } : null,
     fein: !!state.fein?.t.includes(ms) || (id === START_REGION && !!ingest.iconch?.ok),
     stationen: stationsPayload(true).filter(hier).length,
-    startplaetze: RANKED.filter(hier).length, score: RANKED.some(hier)
+    startplaetze: RANKED.filter(hier).length, score: RANKED.some(hier),
+    neu: [...PLATZ.byId.values()].filter(x => x.y === 'start' && !PLATZ.belegt.has(x.id) && platzRegion(x.lat, x.lon) === id).length
   };
 }
 /** Region einer Anfrage (?r=gr), ohne Angabe das Berner Oberland. null, wenn es sie nicht gibt. */
@@ -1368,7 +1490,7 @@ function modelFor(raw, now = Date.now()) {
   return new PlanModel({
     now, raw, obs: state.obs, stationMeta: state.stationList, regional: state.regional, trend: state.trend, learned: learnedForModel(), pressureLearn: learnGuard().mode === 'off' || learnGuard().off ? null : pressureLearned(), modelLearn: ['off', 'simple'].includes(learnGuard().mode) || learnGuard().off ? null : modelLearned(),
     thermLearn: thermalLearned(),
-    ens: state.ens && Date.now() - state.ens.at < 18 * 3600000 ? { ...state.ens, check: ensCheck() } : null,
+    ens: (e => (e ? { ...e, check: ensCheck() } : null))(variantenFuer(raw, now)),
     fog: fogNow(raw),
     feedbackByLevel: siteFeedbackByLevel(feedbackRecords()),
     sites: SITES, fetchedAt: raw.fetchedAt,
@@ -2575,7 +2697,7 @@ function clientErrorRoute(req, res, body) {
 /* ------------------------------------------------------------------ Statische Dateien */
 const STATIC = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']], ['/index.html', ['index.html', 'text/html; charset=utf-8']],
-  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/app-entscheid.js', ['app-entscheid.js', 'text/javascript; charset=utf-8']], ['/app-flugbuch.js', ['app-flugbuch.js', 'text/javascript; charset=utf-8']], ['/app-dialoge.js', ['app-dialoge.js', 'text/javascript; charset=utf-8']], ['/app-karte.js', ['app-karte.js', 'text/javascript; charset=utf-8']], ['/app-aktionen.js', ['app-aktionen.js', 'text/javascript; charset=utf-8']], ['/app-konto.js', ['app-konto.js', 'text/javascript; charset=utf-8']], ['/app-3d.js', ['app-3d.js', 'text/javascript; charset=utf-8']], ['/app-filme.js', ['app-filme.js', 'text/javascript; charset=utf-8']], ['/app-gruppe.js', ['app-gruppe.js', 'text/javascript; charset=utf-8']], ['/app-start.js', ['app-start.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/welt.js', ['welt.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/app-entscheid.js', ['app-entscheid.js', 'text/javascript; charset=utf-8']], ['/app-flugbuch.js', ['app-flugbuch.js', 'text/javascript; charset=utf-8']], ['/app-dialoge.js', ['app-dialoge.js', 'text/javascript; charset=utf-8']], ['/app-karte.js', ['app-karte.js', 'text/javascript; charset=utf-8']], ['/app-plaetze.js', ['app-plaetze.js', 'text/javascript; charset=utf-8']], ['/app-aktionen.js', ['app-aktionen.js', 'text/javascript; charset=utf-8']], ['/app-konto.js', ['app-konto.js', 'text/javascript; charset=utf-8']], ['/app-3d.js', ['app-3d.js', 'text/javascript; charset=utf-8']], ['/app-filme.js', ['app-filme.js', 'text/javascript; charset=utf-8']], ['/app-gruppe.js', ['app-gruppe.js', 'text/javascript; charset=utf-8']], ['/app-start.js', ['app-start.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/welt.js', ['welt.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8', true]], ['/sw_7.2.js', ['sw.js', 'text/javascript; charset=utf-8', true]],
   ['/manifest.json', ['manifest.json', 'application/manifest+json; charset=utf-8']],
   ['/seite.css', ['seite.css', 'text/css; charset=utf-8']],
@@ -2959,6 +3081,14 @@ const server = http.createServer(async (req, res) => {
         }
         return sendPacked(req, res, pk);
       }
+      if (req.method === 'GET' && p === '/api/plaetze') {
+        if (!PLAETZE_ON) return sendJson(req, res, 200, { ok: true, starts: [], landungen: [], bySite: {} });
+        return LUFT.plaetze ? sendPacked(req, res, plaetzePayload()) : sendJson(req, res, 202, { warming: true, error: ingest.plaetze?.error || null });
+      }
+      if (req.method === 'GET' && p === '/api/platz') {
+        const x = PLAETZE_ON && PLATZ.byId.get(u.searchParams.get('id') || '');
+        return x ? sendJson(req, res, 200, platzPayload(x)) : sendJson(req, res, 404, { error: 'kein Platz mit dieser Kennung' });
+      }
       if (req.method === 'GET' && p === '/api/airspace') {
         if (!LUFT.airspace) return sendJson(req, res, 202, { warming: true, error: ingest.airspace.error });
         return sendPacked(req, res, airspacePayload());
@@ -3258,6 +3388,7 @@ async function loadSnapshot() {
     const raw = JSON.parse(await fs.readFile(path.join(dataDir, 'raw-ms.json'), 'utf8'));
     if (Date.now() - laufVon(raw) < MS_FRISCH && raw.ref?.sea) state.rawMs = raw;
   } catch { /* kein Zwischenspeicher */ }
+  try { const z = JSON.parse(await fs.readFile(ZWEIT_FILE(), 'utf8')); if (z.ec?.byId) state.ecDirekt = z.ec; if (z.ens?.byId) state.ensMs = z.ens; } catch { /* kein Zwischenspeicher */ }
   try {
     const e = JSON.parse(await fs.readFile(ENS_FILE(), 'utf8'));
     if (Date.now() - e.at < 12 * 3600000 && e.members) {
@@ -3430,7 +3561,7 @@ function snapshotDayPred(now = Date.now()) {
 function schattenPred(date, kind, made, now) {
   if (!state.rawMs || now - laufVon(state.rawMs) > MS_FRISCH) return;
   try {
-    const plan = modelFor(mitEcmwf(state.rawMs, state.raw, now), now).planPayload(DEFAULT_LEVEL), di = plan.dates.indexOf(date);
+    const plan = modelFor(mitEcmwf(state.rawMs, state.raw, now, state.ecDirekt), now).planPayload(DEFAULT_LEVEL), di = plan.dates.indexOf(date);
     if (di < 0) return;
     const ins = db.prepare('INSERT OR IGNORE INTO ms_pred(scope,id,date,kind,made,score) VALUES(?,?,?,?,?,?)');
     for (const [scope, list] of [['area', plan.areas], ['site', plan.sites]]) for (const x of list || []) { const b = x.days?.[di]?.best; if (b && isNum(b.score)) ins.run(scope, x.id, date, kind, made, b.score); }
@@ -3729,6 +3860,7 @@ async function start() {
     await planTick();
     await tick('air', collectAirspace);
     await tick('obst', collectObstacles);
+    if (PLAETZE_ON) tick('plaetze', plaetze);   // ohne Warten: Die Prognose für alle Startplätze dauert rund eine Minute
     if (BAHNEN_LIVE) await tick('bahnen', collectBahnen);
     if (BACKFILL_ON) await backfillRegional().catch(e => console.warn('Nachlernen', errMsg(e)));
     if (BACKFILL_ON) await collectFlightWx().catch(e => console.warn('Flugwetter', errMsg(e)));
@@ -3739,9 +3871,10 @@ async function start() {
   if (OGN_URL() && process.env.AFC_OGN_COLLECT !== '0') timers.push(setInterval(() => tick('ognspot', () => collectOgnSpots()), 60000));
   if (ICH_ON) { setTimeout(() => tick('ich', () => collectIconCh()), 90000).unref(); timers.push(setInterval(() => tick('ich', () => collectIconCh()), 20 * 60000)); timers.push(setInterval(() => tick('sonde', collectSonde), 30 * 60000)); timers.push(setInterval(() => tick('kenda', () => collectKenda()), 15 * 60000)); setTimeout(() => tick('kenda', () => collectKenda()), 150000).unref(); setTimeout(() => tick('sonde', collectSonde), 120000).unref(); }
   if (MSW_ON) { const karten = async () => { await collectMsWind(); await collectFein(); }; setTimeout(() => tick('msw', karten), 20000).unref(); timers.push(setInterval(() => tick('msw', karten), 15 * 60000)); }
-  if (MSD_ON) { setTimeout(() => tick('msd', () => collectMsDirect()), 240000).unref(); timers.push(setInterval(() => tick('msd', () => collectMsDirect()), 20 * 60000)); }
+  if (MSD_ON) { const msd = async () => { await collectMsDirect(); await collectZweitblick(); }; setTimeout(() => tick('msd', msd), 240000).unref(); timers.push(setInterval(() => tick('msd', msd), 20 * 60000)); }
   timers.push(setInterval(maintenance, 24 * 3600000));
   timers.push(setInterval(() => tick('air', collectAirspace), 3600000));   // prüft stündlich, lädt höchstens alle 11 h neu
+  if (PLAETZE_ON) timers.push(setInterval(() => tick('plaetze', plaetze), 20 * 60000));   // Plätze höchstens alle 11 h neu, Prognose je neuem Lauf
   timers.push(setInterval(() => tick('obst', collectObstacles), 3600000));   // prüft stündlich, lädt höchstens alle 20 h neu
   if (BAHNEN_LIVE) timers.push(setInterval(() => tick('bahnen', collectBahnen), 20 * 60000));
   setTimeout(maintenance, 60000).unref();
