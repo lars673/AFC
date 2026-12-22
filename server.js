@@ -36,7 +36,8 @@ import { cleanFlight, cleanGear, cleanSettings, cleanBackup, flightsCsv, siteFee
 import { loadVapid, sendPush, cleanSubscription } from './lib/webpush.js';
 import { buildNotices, cleanPrefs, groupNotice } from './lib/notify.js';
 import { camUrlOk, camGeoOk, makeCache } from './lib/media.js';
-import { makeRadar, tileOk as radarTileOk, RADAR_SOURCE } from './lib/radar.js';
+import { makeRadar, tileOk as radarTileOk, RADAR_SOURCE, GRID as RADAR_GRID } from './lib/radar.js';
+import { makeGewitter, stormNear, stormText, stormLevelNow } from './lib/gewitter.js';
 import { parseLive, makeTracker } from './lib/live.js';
 import { measuredWind } from './lib/windnow.js';
 import { readGrid, elevAt } from './lib/pano.js';
@@ -1666,6 +1667,8 @@ const corsHeaders = req => {
 const camCache = makeCache(60);
 let radarSvc = null;
 const RADAR = () => (radarSvc ??= makeRadar());
+let gewitterSvc = null;
+const GEWITTER = () => (gewitterSvc ??= makeGewitter({ radar: RADAR(), get: httpGet, grid: RADAR_GRID }));
 async function fetchImage(url, maxBytes, { cam = false } = {}) {
   const r = await fetch(url, { signal: AbortSignal.timeout(12000), redirect: 'follow', headers: { 'User-Agent': 'AFC (persoenliche Flugwetter-App)' } });
   if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -1702,6 +1705,14 @@ async function mediaRoute(req, res, p, u) {
       // Regenradar MeteoSchweiz: Bildzeiten (Sekunden, alle 10 Minuten, 2 Stunden zurück)
       const ri = await RADAR().info();
       return sendJson(req, res, 200, { ok: !!ri.frames.length, frames: ri.frames.map(f => f.time), source: RADAR_SOURCE, maxZoom: 10 });
+    }
+    if (p === '/api/gewitter') {
+      // Gewitter jetzt: Zellen (Radar MeteoSchweiz) und Blitze (EUMETSAT Lightning Imager), mit Zugrichtung.
+      // Mit lat/lon zusätzlich das nächste Gewitter zu diesem Ort (Abstand, Richtung, kommt es näher) und ein Satz dazu.
+      const g = await GEWITTER().current();
+      const lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon'));
+      const near = lat > 44 && lat < 49.5 && lon > 4 && lon < 12.5 ? stormNear(g.storms, lat, lon) : null;
+      return sendJson(req, res, 200, { ok: true, ...g, near, text: stormText(near), level: stormLevelNow(near) });
     }
     if (p === '/api/radar/near') {
       // Regen in der Nähe: direkt aus dem 1-km-Raster (jetzt und vor 20 Minuten)
@@ -2746,7 +2757,7 @@ const STATIC = new Map([
   ['/igc.js', ['lib/igc.js', 'text/javascript; charset=utf-8']],
   // AFC Go: Flugkarte (lädt erst beim Öffnen), Flug-Logik, Gelände, Demo-Flug, Hochladen vom iPhone
   ['/go.js', ['go.js', 'text/javascript; charset=utf-8']], ['/go.css', ['go.css', 'text/css; charset=utf-8']],
-  ['/go-lib.js', ['lib/go.js', 'text/javascript; charset=utf-8']], ['/pano.js', ['lib/pano.js', 'text/javascript; charset=utf-8']],
+  ['/go-lib.js', ['lib/go.js', 'text/javascript; charset=utf-8']], ['/gewitter-lib.js', ['lib/gewitter.js', 'text/javascript; charset=utf-8']], ['/pano.js', ['lib/pano.js', 'text/javascript; charset=utf-8']],
   ['/go-demo.js', ['lib/go-demo.js', 'text/javascript; charset=utf-8']], ['/go-upload.js', ['lib/go-upload.js', 'text/javascript; charset=utf-8']],
   ['/lernen.js', ['lib/lernen.js', 'text/javascript; charset=utf-8']], ['/lernen-ui.js', ['lernen-ui.js', 'text/javascript; charset=utf-8']], ['/lernen-3d.js', ['lernen-3d.js', 'text/javascript; charset=utf-8']], ['/lernen-3d-szenen.js', ['lernen-3d-szenen.js', 'text/javascript; charset=utf-8']],
   // Realistische Lern-Szenen (Three.js, MIT) mit Gelände und Wind
@@ -2926,7 +2937,7 @@ const server = http.createServer(async (req, res) => {
     // Öffentlicher Zugang (Tailscale Funnel) ohne Konten wäre ein offenes Flugbuch für alle: dann gesperrt.
     if (p.startsWith('/api/') && req.headers['tailscale-funnel-request'] && !authOn() && p !== '/api/auth/state') return sendJson(req, res, 403, { error: 'Öffentlicher Zugang erst, wenn auf dem Mac ein Konto eingerichtet ist.' });
     // Regenradar und Webcam-Bilder: eigene Grenze, weil eine Karte viele Kacheln auf einmal lädt
-    if (req.method === 'GET' && (p === '/api/radar' || p.startsWith('/api/radar/') || p === '/api/camimg' || p === '/api/sat' || p.startsWith('/api/sat/'))) {
+    if (req.method === 'GET' && (p === '/api/radar' || p.startsWith('/api/radar/') || p === '/api/gewitter' || p === '/api/camimg' || p === '/api/sat' || p.startsWith('/api/sat/'))) {
       if (limited(req, 'media', 600)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       if (authOn() && !userOf(req)) return sendJson(req, res, 401, { error: 'Bitte anmelden', login: true });
       return mediaRoute(req, res, p, u);

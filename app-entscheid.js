@@ -355,6 +355,28 @@ function confHtml(c) {
   if (!c) return '';
   return `<p class="conf c-${c.level}" title="${esc(c.why.join(', '))}"><span class="conf-bar" aria-hidden="true"><i style="width:${c.score}%"></i></span><span><b>Prognose ${CONF_WORD[c.level]}</b>${c.level !== 'gut' && c.why[0] ? ' · ' + esc(c.why[0]) : ''}</span></p>`;
 }
+/* ---- Gewitter jetzt (Radar MeteoSchweiz + Blitze vom Meteosat-Satelliten): ein Satz oben auf der Startseite, nur heute und nur,
+   wenn ein Gewitter dem gezeigten Startplatz oder einem Lieblingsplatz nahe ist. Alle 2 Minuten neu, ohne die Seite neu aufzubauen. */
+const STORM = { at: 0, key: '', html: '', busy: false };
+function stormHomeHtml(h) {
+  if (!isToday()) return '';
+  const ids = [h.site, ...S.fav].filter(Boolean), key = ids.join(',');
+  if (key !== STORM.key || Date.now() - STORM.at > 120000) stormHomeLoad(ids, key);
+  return `<div id="stormHome">${STORM.key === key ? STORM.html : ''}</div>`;
+}
+async function stormHomeLoad(ids, key) {
+  if (STORM.busy) return; STORM.busy = true;
+  try {
+    const sites = [...new Set(ids)].map(siteById).filter(Boolean).slice(0, 4);
+    const res = await Promise.all(sites.map(x => fetch(`/api/gewitter?lat=${x.lat.toFixed(4)}&lon=${x.lon.toFixed(4)}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null)));
+    // das gefährlichste zuerst
+    const rank = { danger: 0, warn: 1 };
+    const hit = res.map((g, i) => g?.level ? { g, s: sites[i] } : null).filter(Boolean).sort((a, b) => rank[a.g.level] - rank[b.g.level] || a.g.near.km - b.g.near.km)[0];
+    STORM.html = hit ? `<div class="storm-home ${hit.g.level}" role="alert"><b>${esc(hit.g.text.replace(/zieht auf dich zu/, 'zieht auf den Startplatz zu').replace(/direkt bei dir/, 'direkt am Startplatz'))}</b><span>${esc(nm(hit.s))} · Radar und Blitze, ${timeOf(new Date(hit.g.time || hit.g.liTime).toISOString())} Uhr</span></div>` : '';
+    STORM.key = key; STORM.at = Date.now();
+    const el = $('#stormHome'); if (el && el.innerHTML !== STORM.html) el.innerHTML = STORM.html;
+  } finally { STORM.busy = false; }
+}
 function renderDecide() {
   const el = $('#v-decide');
   if (!S.plan) { el.innerHTML = stateBox(); return; }
@@ -382,6 +404,7 @@ function renderDecide() {
   $('#sheetPeek').textContent = `Gebiete ${isToday() ? 'heute' : dayName(S.day) === 'Morgen' ? 'morgen' : 'am ' + dayName(S.day)}: ${okN} ${okN === 1 ? 'kommt' : 'kommen'} in Frage`;
   el.innerHTML = `
     ${watchLineHtml()}
+    ${stormHomeHtml(h)}
     ${surveyCard()}
     ${RUHIG() ? '' : headlineHtml(h, p.days[S.day]?.conf, p.days[S.day]?.sky)}
     ${myAskHtml()}
