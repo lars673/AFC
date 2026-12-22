@@ -35,7 +35,32 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq gdal-bin unzip
           pip install -q numpy==2.5.3 pillow==13.0.0 pyogrio==0.13.0 rasterio==1.5.2 scipy==1.18.1 shapely==2.2.0
           df -h . /mnt | cat
-      - run: sh tools/welt/region.sh "$HOME/daten" "$HOME/out" "$HOME/pakete"
+      # GitHub bricht nach 6 Stunden ab. Vorher aufhören und den Stand sichern, der nächste Lauf macht dort weiter.
+      - name: Früheren Stand holen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$HOME/teile" "$HOME/out"
+          if gh release view "welt-stand-$AFC_WELT_BLATT" >/dev/null 2>&1; then
+            gh release download "welt-stand-$AFC_WELT_BLATT" -D "$HOME/teile"
+            cat "$HOME"/teile/stand.* | tar -xf - -C "$HOME/out"
+          fi
+          rm -rf "$HOME/teile"
+      - id: bau
+        run: |
+          r=0; timeout 310m sh tools/welt/region.sh "$HOME/daten" "$HOME/out" "$HOME/pakete" || r=$?
+          if [ "$r" = 124 ]; then echo "fertig=nein" >> "$GITHUB_OUTPUT"; elif [ "$r" = 0 ]; then echo "fertig=ja" >> "$GITHUB_OUTPUT"; else exit "$r"; fi
+      - name: Stand sichern (Zeit abgelaufen)
+        if: steps.bau.outputs.fertig == 'nein'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf "$HOME/daten" "$HOME/pakete"; mkdir "$HOME/teile"
+          find "$HOME/out" -name '*.tmp' -delete
+          tar -cf - -C "$HOME/out" . | split -b 1900M - "$HOME/teile/stand."
+          gh release delete "welt-stand-$AFC_WELT_BLATT" --yes 2>/dev/null || true
+          gh release create "welt-stand-$AFC_WELT_BLATT" "$HOME"/teile/stand.* --draft --title "3D-Welt $AFC_WELT_BLATT (Zwischenstand)" --notes "Nicht fertig: Lauf nochmals starten."
+          echo "::error::Zeit abgelaufen, Stand gesichert. Lauf nochmals starten."; exit 1
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
