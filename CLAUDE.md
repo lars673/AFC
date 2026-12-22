@@ -37,3 +37,9 @@ No npm dependencies, no build step (Node >= 22.13).
 **Releases**
 - Going live needs Lars's OK. Exception: items from the agreed update plan, if all tests are green.
 - Live means pushing to both `main` and `feature/autostart-terrain-score` (fast-forward only). Never delete the feature branch. Pushing to `main` deploys to Railway.
+
+## Current status
+- At the start of a session, read STAND.md (imported below).
+- After larger changes, update STAND.md: at most 10 lines, replace old content.
+
+@STAND.md
