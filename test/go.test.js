@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { appQuelle } from './app-quelle.js';
 import { readGrid, elevAt } from '../lib/pano.js';
 import { estimateWind } from '../lib/igc.js';
 import { demoFlight } from '../lib/go-demo.js';
@@ -98,7 +99,7 @@ test('terrainBlocked: Niesen-Rücken im Weg, über dem Thunersee frei, ausserhal
   assert.equal(terrainBlocked(grid, { lat: 46.645, lon: 7.60, alt: 1800 }, { lat: 46.645, lon: 7.70, alt: 750 }), true);
   assert.equal(terrainBlocked(grid, { lat: 46.645, lon: 7.60, alt: 2600 }, { lat: 46.645, lon: 7.70, alt: 750 }, 50, 8), true);
   assert.equal(terrainBlocked(grid, { lat: 46.72, lon: 7.665, alt: 900 }, { lat: 46.69, lon: 7.72, alt: 700 }), false);
-  assert.equal(terrainBlocked(grid, { lat: 47.5, lon: 9.0, alt: 1500 }, { lat: 47.55, lon: 9.05, alt: 500 }), null);
+  assert.equal(terrainBlocked(grid, { lat: 48.5, lon: 9.0, alt: 1500 }, { lat: 48.55, lon: 9.05, alt: 500 }), null);
 });
 
 test('landingsGlide: nach Distanz sortiert, max. 25 km, Gelände macht rot, ohne Raster unbekannt', () => {
@@ -202,7 +203,7 @@ test('Zahlenformat für die Flugkarte', () => {
 
 test('Reiter «AFC Go» ersetzt «Flugtag», alter Reiter und alte Links führen zu AFC Go, Hinweis wörtlich', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const app = appQuelle();
   // bis AFC Go für alle frei ist, steht im HTML «Flugtag»; goTab() macht daraus «AFC Go» für Admins, die iPhone-App und mit AFC_GO=1 für alle
   assert.match(html, /data-tab="go"[^>]*>.*<span>Flugtag<\/span>/);
   assert.match(app, /true: '<svg[^']*<span>AFC Go<\/span>'/);

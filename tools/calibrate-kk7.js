@@ -8,6 +8,7 @@
 //
 // Läuft auf dem Mac (thermal.kk7.ch ist aus der Cloud nicht erreichbar). Ergebnis: data/kk7-abgleich.txt
 // kk7-Daten: CC BY-NC-SA 4.0, nur für nicht-kommerzielle Nutzung.
+import { zuschneiden, regionById } from '../lib/regionen.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +23,7 @@ const Z = 11, TILE = 256;
 const D2R = Math.PI / 180;
 
 /* ---------------------------------------------------------------- Geländeraster */
-const buf = await fs.readFile(path.join(ROOT, 'lib', 'terrain-grid.bin'));
+const buf = zuschneiden(await fs.readFile(path.join(ROOT, 'lib', 'terrain-grid.bin')), regionById('be'), [2, 1, 1, 1]);   // geeicht wird weiter am Berner Oberland
 const hl = buf.readUInt32LE(0), G = JSON.parse(buf.subarray(4, 4 + hl)), o = 4 + hl + ((4 + hl) % 2), N = G.ny * G.nx;
 const elev = new Float32Array(N), slope = new Float32Array(N), aspect = new Float32Array(N), form = new Float32Array(N);
 for (let k = 0; k < N; k++) {

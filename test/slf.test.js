@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { slfRow, dropFrozen, slfHours, slfHistory, SLF_STATIONS, SLF_MAX_AGE } from '../lib/slf.js';
+import { slfRow, dropFrozen, slfHours, slfHistory, slfListe, SLF_STATIONS, SLF_MAX_AGE } from '../lib/slf.js';
 import { measuredWind } from '../lib/windnow.js';
 
 const at = i => new Date(Date.UTC(2026, 5, 1, 6, 30 * i)).toISOString();
@@ -55,4 +55,13 @@ test('«Wind jetzt» nimmt SLF-Werte bis 75 Minuten, andere Stationen nur bis 40
   assert.equal(run({ ...s, maxAge: SLF_MAX_AGE }), 1);
   assert.equal(run(s), 0);
   assert.equal(run({ ...s, maxAge: SLF_MAX_AGE, age: 80 }), 0);
+});
+
+test('Stationsliste: nur Windstationen in der Schweiz, unbrauchbare Antwort ersetzt nichts', () => {
+  const st = (code, type = 'WIND', x = {}) => ({ code, label: 'Gipfel ' + code, lat: 46.6, lon: 9.8, elevation: 2500.4, type, ...x });
+  const l = slfListe([...['AAA1', 'BBB1', 'CCC1', 'DDD1'].map(c => st(c)), st('EEE3', 'FLOWCAPT'), st('SNO2', 'SNOW_FLAT'), st('WEG1', 'WIND', { lat: 48.9 }), st('NIX1', 'WIND', { elevation: null }), st('<b>', 'WIND')]);
+  assert.deepEqual(Object.keys(l), ['AAA1', 'BBB1', 'CCC1', 'DDD1', 'EEE3']);
+  assert.deepEqual(l.EEE3, { code: 'EEE3', name: 'Gipfel EEE3', lat: 46.6, lon: 9.8, alt: 2500, src: 'SLF' });
+  assert.equal(slfListe([st('AAA1')]), null);
+  assert.equal(slfListe({ error: 'x' }), null);
 });

@@ -14,13 +14,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDem } from './dem.js';
+import { SCHWEIZ, gitterVon } from '../lib/regionen.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'lib', 'terrain-grid.bin');
-// gleiches Gebiet wie das Windraster (lib/windgrid.js)
-const G = { la0: 46.22, lo0: 6.98, dla: 0.00225, dlo: 0.0033 };
-G.ny = Math.round(0.72 / G.dla) + 1;
-G.nx = Math.round(1.54 / G.dlo) + 1;
+// ganze Schweiz; der Server gibt der App daraus das Fenster einer Region (lib/regionen.js)
+const G = gitterVon(SCHWEIZ);
 const FORM_R = 2;   // Zellen: Geländeform = Höhe minus Mittel im Umkreis von ca. 500 m
 
 const { elevation } = createDem(11);

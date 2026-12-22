@@ -125,7 +125,10 @@
     const job = (async () => {
       const jobs = [];
       const u = (t, x, y) => t && t.replace('{z}', z).replace('{x}', x0 + x).replace('{y}', y0 + y);
-      for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) jobs.push(demTile(u(tpl, x, y), u(o.fallback, x, y)));
+      // Eigene Kacheln gibt es nur im Gebiet o.eigen [z, x0, y0, x1, y1]: ausserhalb gleich die Ersatzkacheln, ohne vergeblichen Abruf
+      const da = (x, y) => { if (!o.eigen) return true; const [ez, ax, ay, bx, by] = o.eigen, k = 2 ** (ez - z), X = x0 + x, Y = y0 + y; return (X + 1) * k > ax && X * k <= bx && (Y + 1) * k > ay && Y * k <= by; };
+      let eigen = true;
+      for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const e = da(x, y); eigen &&= e; jobs.push(demTile(e ? u(tpl, x, y) : u(o.fallback, x, y), e ? u(o.fallback, x, y) : null)); }
       const ims = await Promise.all(jobs);
       const W = nx * 256, H = ny * 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -134,7 +137,7 @@
       for (let i = 0, q = 0; i < data.length; i++, q += 4) data[i] = px[q] * 256 + px[q + 1] + px[q + 2] / 256 - 32768;
       cv.width = cv.height = 1;
       const dem = {
-        z, res: 40075016 * cosL / n / 256, W, H, data,
+        z, eigen, res: 40075016 * cosL / n / 256, W, H, data,
         has(la, lo) { const fx = ((lo + 180) / 360 * n - x0) * 256, fy = (mercY(la, n) - y0) * 256; return fx >= 1 && fy >= 1 && fx <= W - 1 && fy <= H - 1; },
         at(la, lo) {
           const fx = clamp(((lo + 180) / 360 * n - x0) * 256 - 0.5, 0, W - 1.001), fy = clamp((mercY(la, n) - y0) * 256 - 0.5, 0, H - 1.001), x = fx | 0, y = fy | 0, tx = fx - x, ty = fy - y, k = y * W + x;

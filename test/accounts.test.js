@@ -81,6 +81,13 @@ test('Konten: erstes Konto übernimmt die Daten, Einladung, Anmeldung, getrennte
     assert.equal(be.status, 200); assert.equal(be.json.user.role, 'pilot');
     // Nutzungsbedingungen: ohne Häkchen kein Konto, die angenommene Fassung wird gespeichert
     const invO = (await call('POST', '/api/admin/invite', { note: 'Ohne' }, A)).json.code;
+    // Startplätze des SHV: bis zu dessen Zustimmung nur für den Admin
+    let pl; for (let i = 0; i < 60; i++) { pl = await call('GET', '/api/plaetze', null, A); if (pl.status === 200) break; await new Promise(r => setTimeout(r, 250)); }
+    assert.equal(pl.json.starts.length, 2);
+    assert.equal((await call('GET', '/api/platz?id=s1', null, A)).status, 200);
+    assert.deepEqual((await call('GET', '/api/plaetze', null, be.cookie)).json, { ok: true, starts: [], landungen: [], bySite: {} });
+    assert.equal((await call('GET', '/api/platz?id=s1', null, be.cookie)).status, 404);
+    assert.equal((await call('GET', '/api/plaetze')).status, 401);
     const ohne = await call('POST', '/api/auth/register', { invite: invO, name: 'Ohne', email: 'ohne@test.ch', password: 'Grindelwald-1' });
     assert.equal(ohne.status, 400, 'ohne Häkchen kein Konto'); assert.equal(ohne.json.terms, true);
     assert.equal((await call('POST', '/api/auth/register', { invite: invO, name: 'Ohne', email: 'ohne@test.ch', password: 'Grindelwald-1', terms: false })).status, 400);

@@ -59,7 +59,11 @@ test('Server liefert Plan, Detail, Health – guter Tag', async () => {
     const els = p.stations.find(x => x.code === 'ELS1');
     assert.ok(els && els.src === 'SLF' && els.wind === 18 && els.gust === 36 && els.dir === 225, JSON.stringify(els));
     assert.ok(!p.stations.some(x => x.code === 'GUT1' || x.code === 'MAN1'));
-    assert.match(p.sources.slf.error, /Männlichen/);
+    assert.match(p.sources.slf.note, /^10 von 12 /);
+    // Windstation ausserhalb des Berner Oberlands: nur auf der Karte; Schneestationen in Mulden gar nicht
+    const vsc = p.stations.find(x => x.code === 'VSC1');
+    assert.ok(vsc && vsc.map === true && vsc.src === 'SLF' && vsc.wind === 18, JSON.stringify(vsc));
+    assert.ok(!p.stations.some(x => x.code === 'DAV2'));
     assert.ok((await (await fetch(s.base + '/api/station?code=ELS1')).json()).hist.length >= 4);
     // nie im Score: kein Startplatz nimmt eine SLF-Station für den Morgen-Abgleich
     assert.ok(!p.sites.some(x => /^[A-Z]{3}[0-9]$/.test(x.nowcast?.station || '')));
@@ -123,6 +127,21 @@ test('Server liefert Plan, Detail, Health – guter Tag', async () => {
     assert.equal(gr.status, 200);
     const buf = Buffer.from(await gr.arrayBuffer()), hl = buf.readUInt32LE(0), meta = JSON.parse(buf.subarray(4, 4 + hl));
     assert.equal(buf.length, 4 + hl + ((4 + hl) % 2) + meta.nx * meta.ny * 5);
+    // Regionen: jedes Fenster einzeln, ohne Angabe das Berner Oberland; ohne Daten eine Lücke, nie die Werte einer anderen Region
+    assert.equal(p.regionen.length, 8);
+    for (const x of p.regionen) {
+      const b = Buffer.from(await (await fetch(`${s.base}/terrain-grid.bin?r=${x.id}`)).arrayBuffer()), m = JSON.parse(b.subarray(4, 4 + b.readUInt32LE(0)));
+      assert.deepEqual([m.region, m.nx, m.ny, m.la0], [x.id, x.nx, x.ny, x.la0]);
+      if (x.id === 'be') assert.ok(b.equals(buf));
+    }
+    assert.equal((await fetch(s.base + '/terrain-grid.bin?r=paris')).status, 400);
+    assert.equal((await fetch(s.base + '/landcover-grid.bin?r=ti')).status, 200);
+    assert.equal((await fetch(s.base + '/api/wind?level=10m&r=paris')).status, 400);
+    assert.notEqual((await fetch(s.base + '/api/wind?level=10m&r=gr')).status, 200);
+    assert.notEqual((await fetch(s.base + '/api/thermal?r=ti')).status, 200);
+    assert.equal((await fetch(s.base + '/api/live?r=vs')).status, 200);
+    const q = (await (await fetch(s.base + '/status.json')).json()).scoreVergleich;
+    assert.deepEqual([q.quelle, q.verdict], ['om', 'sammelt']);
   } finally { await s.stop(); }
 });
 
@@ -234,7 +253,7 @@ test('Open-Meteo-Gewichtung: Orte x Variablen/10 x Tage/14, anteilig wie bei Ope
   assert.equal(openMeteoWeight('https://data.geo.admin.ch/x.csv'), 0);
 });
 
-test('Lufträume: Server liefert SHV-Lufträume und Wildschutz, Klasse E ausserhalb des Gebiets fehlt', async () => {
+test('Lufträume: Server liefert SHV-Lufträume und Wildschutz, abgelaufene und rein informative fehlen', async () => {
   const s = await boot('good', 18790);
   try {
     let r;
@@ -243,7 +262,21 @@ test('Lufträume: Server liefert SHV-Lufträume und Wildschutz, Klasse E ausserh
     const j = await r.json();
     assert.deepEqual(j.items.map(a => a.k).sort(), ['block', 'block', 'warn', 'wild']);
     assert.ok(j.items.every(a => a.p.length >= 3 && a.b.length === 4 && a.lo && a.hi));
-    assert.match(s.log(), /Lufträume: 4/);
+    for (let i = 0; i < 40 && !/Lufträume: 5/.test(s.log()); i++) await new Promise(res => setTimeout(res, 50));   // die Zeile kommt kurz nach den Daten
+    assert.match(s.log(), /Lufträume: 5/);
+  } finally { await s.stop(); }
+});
+
+test('Startplätze der ganzen Schweiz: Liste, ein Platz mit Angaben, nie ein Score', async () => {
+  const s = await boot('good', 18977);
+  try {
+    let r; for (let i = 0; i < 60; i++) { r = await fetch(s.base + '/api/plaetze'); if (r.status === 200) break; await new Promise(res => setTimeout(res, 250)); }
+    const l = await r.json();
+    assert.deepEqual(l.starts.map(x => x.id).sort(), ['s1', 's2']); assert.equal(l.landungen.length, 1); assert.deepEqual(l.bySite, {});
+    const p = await (await fetch(s.base + '/api/platz?id=s1')).json();
+    assert.equal(p.bewertung, null); assert.equal(p.region, 'ti'); assert.equal(p.platz.gefahr, 'Starker Talwind'); assert.equal(p.wetter, null);
+    assert.equal(p.landungen[0].id, 'l1'); assert.equal(p.flaechen[0].y, 'launcharea');
+    assert.equal((await fetch(s.base + '/api/platz?id=../x')).status, 404);
   } finally { await s.stop(); }
 });
 
@@ -258,7 +291,7 @@ test('Hindernisse: Server lädt BAZL-KMZ, liefert Ausschnitt und Umkreis', async
     const sb = j.items.find(x => x.k === 'rope');
     assert.equal(sb.h, 42); assert.equal(sb.top, 1891); assert.equal(sb.m, 'Kugeln'); assert.equal(sb.g[0].length, 3); assert.ok(sb.len > 1800 && sb.len < 2000);
     assert.equal(j.items.find(x => x.k === 'pt').h, 80);
-    assert.match(s.log(), /Hindernisse: 3/);
+    assert.match(s.log(), /Hindernisse: 4/);
     const n = await (await fetch(s.base + '/api/obstacles?near=46.7,7.8&r=1500')).json();
     assert.deepEqual(n.items.map(x => x.id), ['TEST-1', 'TEST-3']);
     assert.equal(n.items[0].d, 0);
@@ -439,7 +472,7 @@ test('Benachrichtigungen: anmelden, Test, Ausrüstung fällig nur einmal, abgela
     assert.equal(th.niesen.add, 0);   // ein Flug genügt nicht
     // Trefferquote: Prognose einmal pro Tag festhalten, Kurzbewertung ohne Score bekommt den festgehaltenen Score, Urteil zählt.
     // Vormittags der Morgen-Stand für heute, sonst (heute hat dann keine kommenden Stunden mehr) der Vorabend-Stand für morgen.
-    const morning = Number(zpOf(Date.now()).hour) < 12;
+    const morning = Number(zpOf(Date.now()).hour) < 13;   // ab 13 Uhr ist die Prognose beim Vorabend-Stand (19 Uhr) höchstens 6 Stunden alt
     const snapAt = morning ? noon - 3 * 3600000 : noon + 8 * 3600000, judgeAt = morning ? noon + 7 * 3600000 : noon + 31 * 3600000;
     assert.equal(zpOf(snapAt).hour, morning ? '08' : '19');
     const dz = zpOf(morning ? noon : noon + 86400000), predDate = `${dz.year}-${dz.month}-${dz.day}`;

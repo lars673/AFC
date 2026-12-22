@@ -1,5 +1,6 @@
 // Simulierte Datenquellen (Open-Meteo, MeteoSchweiz) für Tests ohne Internet.
 import http from 'node:http';
+import { SLF_STATIONS } from '../lib/slf.js';
 import zlib from 'node:zlib';
 
 const PL = [950, 925, 900, 850, 800, 700, 600];
@@ -38,15 +39,6 @@ DP 47:20:00 N 008:20:00 E
 DP 47:30:00 N 008:20:00 E
 DP 47:30:00 N 008:40:00 E
 `;
-export const MOCK_WILD = `AC W
-AN TEST Wildruhezone Hohgant
-AL GND
-AH 300m AGL
-DP 46:46:00 N 007:52:00 E
-DP 46:47:00 N 007:52:00 E
-DP 46:47:00 N 007:54:00 E
-DP 46:46:00 N 007:54:00 E
-`;
 
 // Erfundene Hindernisse im KML-Stil des BAZL (nur für Tests): Seilbahn, Stromleitung, Antenne, Kabel per Beschreibungstabelle
 export const MOCK_OBST_KML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -59,6 +51,42 @@ export const MOCK_OBST_KML = `<?xml version="1.0" encoding="UTF-8"?>
 <Point><coordinates>7.802,46.701,0</coordinates></Point></Placemark>
 <Placemark><name>WEIT-WEG</name><Point><coordinates>2.35,48.85,0</coordinates></Point></Placemark>
 </Folder></Document></kml>`;
+// Erfundene AIXM-Datei im Aufbau des BAZL: Enddaten, ein inaktives Hindernis (ohne Teile) und ein Baum, der in der KMZ fehlt
+const aixmObst = (id, type, { ende, inaktiv, pos } = {}) => `<aixm:VerticalStructure gml:id="g${id}"><aixm:timeSlice><gml:beginPosition>2025-05-01T00:00:00.000Z</gml:beginPosition>
+<aixm:name>${id}</aixm:name>
+<aixm:type>${type}</aixm:type><aixm:lighted>NO</aixm:lighted>
+${inaktiv ? '<aixm:part xsi:nil="true"/>' : `<aixm:part><aixm:VerticalStructurePart gml:id="p${id}"><aixm:verticalExtent uom="M">17.4</aixm:verticalExtent><gml:pos>${pos || '7.8 46.7'}</gml:pos><aixm:elevation uom="M">620.6</aixm:elevation></aixm:VerticalStructurePart></aixm:part>`}
+${ende ? `<aixm:purpose>OTHER:SG_ESTENDDATE</aixm:purpose><aixm:translatedNote><aixm:LinguisticNote gml:id="n${id}"><aixm:note lang="en">${ende}T00:00:00Z</aixm:note></aixm:LinguisticNote></aixm:translatedNote>` : ''}
+</aixm:timeSlice></aixm:VerticalStructure>`;
+export const MOCK_AIXM = `<message><gco:DateTime>2026-12-22T00:17:56</gco:DateTime>
+${aixmObst('TEST-1', 'CABLE_CAR')}
+${aixmObst('TEST-2', 'TRANSMISSION_LINE', { ende: '2099-06-30' })}
+${aixmObst('TEST-3', 'ANTENNA', { ende: '2020-01-31' })}
+${aixmObst('TEST-WEG', 'CRANE', { inaktiv: true, ende: '2025-12-16' })}
+${aixmObst('TEST-BAUM', 'VEGETATION', { pos: '7.95 46.65' })}
+</message>`;
+
+// Erfundene Start- und Landeplätze im Aufbau der SHV-Schnittstelle
+const shvPlatz = (SiteId, Type, c, p = {}) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { SiteId, Type, SiteName: 'Muster ' + SiteId, Paraglider: true, ...p } });
+export const MOCK_SHV_PLAETZE = { type: 'FeatureCollection', features: [
+  shvPlatz('s1', 'launch', [8.8, 46.2], { Elevation: 1400, LaunchDirections: ['S', 'SW'], Hazards: 'Starker Talwind', OpeningStatus: 'open', ClubLink: 'https://example.org/' }),
+  shvPlatz('s2', 'launch', [9.8, 46.8], { OpeningStatus: 'closed', OpeningInfo: 'Wildruhe', ClubLink: 'javascript:alert(1)' }),
+  shvPlatz('l1', 'landing', [8.81, 46.19], { Elevation: 220 }),
+  shvPlatz('d1', 'launch', [8.9, 46.3], { Paraglider: false }),
+  { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[8.8, 46.2], [8.801, 46.2], [8.801, 46.201], [8.8, 46.2]]] }, properties: { SiteId: 's1', Type: 'launcharea', FeatureIndex: 1 } }
+] };
+// Erfundene Lufträume im Aufbau der SHV-Schnittstelle (api/v2/geojson)
+const viereck = (la, lo, d = 0.05) => ({ type: 'Polygon', coordinates: [[[lo - d, la - d], [lo + d, la - d], [lo + d, la + d], [lo - d, la + d], [lo - d, la - d]]] });
+const hoehe = (Type, Altitude) => ({ Metric: { Alt: { Type, Altitude } } });
+const raum = (ID, ASType, la, lo, lower, upper, x = {}) => ({ type: 'Feature', geometry: viereck(la, lo), properties: { ID, Name: 'TEST ' + ID, ASType, HX: false, DABS: false, InactiveByAgreement: false, Informational: false, Lower: lower, Upper: upper, ...x } });
+export const MOCK_SHV = { type: 'FeatureCollection', features: [
+  raum('ctr', 'CTR', 46.74, 8.11, hoehe('m AGL', 0), hoehe('m QNH', 2300), { ASClass: 'D', HX: true }),
+  raum('tma', 'TMA', 46.7, 7.6, hoehe('m QNH', 1700), { Metric: { Alt: { Type: 'm STD', Altitude: 3950 } }, Imperial: { Alt: { Type: 'FL', Altitude: 130 } } }, { ASClass: 'D' }),
+  raum('gefahr', 'Q', 46.7, 8.02, hoehe('m AGL', 0), hoehe('m QNH', 3000), { DABS: true }),
+  raum('alt', 'R', 46.6, 7.9, hoehe('m AGL', 0), hoehe('m QNH', 3000), { Validity: [{ ValidFrom: null, ValidTo: '2021-03-24' }] }),
+  raum('info', 'W', 46.5, 7.9, hoehe('m AGL', 0), hoehe('m QNH', 3000), { Informational: true })
+] };
+export const MOCK_SHV_WILD = { type: 'FeatureCollection', features: [raum('wild', 'Wildschutzvereinbarung', 46.76, 7.88, hoehe('m AGL', 0), hoehe('m AGL', 300))] };
 /** Minimales ZIP mit einer Datei (Deflate), ohne Zusatzpakete. */
 export function makeZip(name, content) {
   const data = Buffer.from(content), comp = zlib.deflateRawSync(data), nm = Buffer.from(name);
@@ -90,7 +118,7 @@ export function rzcName(ms) {
 }
 
 export function startMock(scenario = 'good', port = 0) {
-  const state = { scenario, hits: [] };
+  const state = { scenario, hits: [], shv: MOCK_SHV, shvAnzahl: null, obstKml: MOCK_OBST_KML, luftAus: false, aixmAus: false };
   const day0 = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
   const N = 120;
   const times = Array.from({ length: N }, (_, i) => new Date(day0 + i * 3600000).toISOString().slice(0, 16));
@@ -158,17 +186,19 @@ export function startMock(scenario = 'good', port = 0) {
         { isSpecialPeriod: false, range: { startDate: day(t + 4 * 864e5), endDate: day(t + 60 * 864e5) }, availability: { type: 'SCHEDULED_RAILWAY', schedules: open } }
       ] });
     }
-    if (u.pathname === '/downloads/switzerland-airspace-metric.txt') {
-      res.writeHead(200, { 'Content-Type': 'text/plain; charset=latin1' });
-      return res.end(Buffer.from(MOCK_AIR, 'latin1'));
+    if (state.luftAus && /^\/api\/v2\/|luftfahrthindernis/.test(u.pathname)) { res.writeHead(500); return res.end('aus'); }
+    if (u.pathname === '/api/v2/geojson/airspaces') return json(state.shv);
+    if (u.pathname === '/api/v2/geojson/flyingsites') return json(MOCK_SHV_PLAETZE);
+    if (u.pathname === '/api/v2/geojson/wildlife') return json(MOCK_SHV_WILD);
+    if (u.pathname === '/api/v2/native/airspaces') return json({ ApiVersion: 'v2', LastUpdate: '2026-12-18T10:09:10', Airspaces: Array(state.shvAnzahl ?? state.shv.features.length).fill({}) });
+    if (u.pathname.endsWith('/luftfahrthindernis_4326.aixm.zip')) {
+      if (state.aixmAus) { res.writeHead(503); return res.end('aus'); }
+      res.writeHead(200, { 'Content-Type': 'application/zip' });
+      return res.end(makeZip('daten.xml', MOCK_AIXM));
     }
     if (u.pathname === '/ch.bazl.luftfahrthindernis/luftfahrthindernis/luftfahrthindernis_4326.kmz') {
       res.writeHead(200, { 'Content-Type': 'application/vnd.google-earth.kmz' });
-      return res.end(makeZip('doc.kml', MOCK_OBST_KML));
-    }
-    if (u.pathname === '/downloads/switzerland-wildlife-meters.txt') {
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
-      return res.end(MOCK_WILD);
+      return res.end(makeZip('doc.kml', state.obstKml));
     }
     if (u.pathname === '/v1/forecast' || u.pathname === '/v1/dwd-icon') {
       const lats = u.searchParams.get('latitude').split(',').map(Number);
@@ -186,11 +216,13 @@ export function startMock(scenario = 'good', port = 0) {
       return json(out.length === 1 ? out[0] : out);
     }
     // SLF-Bergstationen (IMIS): alle 30 Minuten, m/s; GUT1 vereist (immer 0), MAN1 fällt aus
-    const im = u.pathname.match(/\/public\/api\/imis\/station\/([A-Z0-9]+)\/measurements$/);
-    if (im) {
-      if (im[1] === 'MAN1') { res.writeHead(500); return res.end(); }
-      const t0 = Math.floor((Date.now() - 10 * 60000) / 1800000) * 1800000, v = im[1] === 'GUT1' ? 0 : 5;
-      return json(Array.from({ length: 12 }, (_, i) => ({ station_code: im[1], measure_date: new Date(t0 - (11 - i) * 1800000).toISOString().slice(0, 19) + 'Z', TA_30MIN_MEAN: -2.5, VW_30MIN_MEAN: v, VW_30MIN_MAX: v * 2, DW_30MIN_MEAN: 225 })));
+    if (u.pathname.endsWith('/public/api/imis/stations')) {
+      const st = (code, label, lat, lon, elevation, type = 'WIND') => ({ code, label, lat, lon, elevation, country_code: 'CH', canton_code: 'BE', type });
+      return json([...Object.values(SLF_STATIONS).map(s => st(s.code, s.name, s.lat, s.lon, s.alt)), st('VSC1', 'Piz San Jon Dadaint', 46.7533, 10.3391, 3092), st('DAV2', 'Bärentälli', 46.6989, 9.8194, 2558, 'SNOW_FLAT')]);
+    }
+    if (u.pathname.endsWith('/public/api/imis/measurements')) {
+      const t0 = Math.floor((Date.now() - 10 * 60000) / 1800000) * 1800000;
+      return json([...Object.keys(SLF_STATIONS).filter(c => c !== 'MAN1'), 'VSC1', 'DAV2'].flatMap(c => { const v = c === 'GUT1' ? 0 : 5; return Array.from({ length: 12 }, (_, i) => ({ station_code: c, measure_date: new Date(t0 - (11 - i) * 1800000).toISOString().slice(0, 19) + 'Z', TA_30MIN_MEAN: -2.5, VW_30MIN_MEAN: v, VW_30MIN_MAX: v * 2, DW_30MIN_MEAN: 225 })); }));
     }
     if (u.pathname.endsWith('VQHA80.csv')) {
       const wind = state.scenario === 'foehn' ? 38 : 12, dir = state.scenario === 'foehn' ? 185 : 200;
