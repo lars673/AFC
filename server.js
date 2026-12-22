@@ -2887,6 +2887,7 @@ const server = http.createServer(async (req, res) => {
       return widgetRoute(req, res, u);
     }
     // 13.1 Statusseite: öffentlich, ohne Anmeldung und ohne JavaScript (lib/status.js)
+    if (p === '/api/welt/ablage' && req.method === 'POST') { const r = await ablage({ body: await readRaw(req, 64 * 1024), sig: req.headers['x-afc-sig'], bucket: WELT_BUCKET }); return sendJson(req, res, r.status, r.json); }   // nur mit Unterschrift (lib/weltablage.js)
     if ((p === '/status' || p === '/status.json') && req.method === 'GET') {
       if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       const st = currentStatus();
@@ -3389,7 +3390,6 @@ const server = http.createServer(async (req, res) => {
       return serveStatic(req, res, [path.join(dataDir, 'kk7-grid.bin'), 'application/octet-stream']);
     }
     // Echte 3D-Welt: Luftbild SWISSIMAGE und Höhen swissALTI3D (© swisstopo) in Kacheln mit Detailstufen (tools/welt/)
-    if (p === '/api/welt/ablage' && req.method === 'POST') { const r = await ablage({ body: await readRaw(req, 64 * 1024), sig: req.headers['x-afc-sig'], bucket: WELT_BUCKET }); return sendJson(req, res, r.status, r.json); }
     if (p.startsWith('/welt/') && (req.method === 'GET' || req.method === 'HEAD') && await serveWelt(WELTEN, req, res, p, SEC)) return;
     if (p.startsWith('/splats/') && (req.method === 'GET' || req.method === 'HEAD') && await serveSplat(SPLATS, req, res, p, SEC)) return;
     // Feines Gelände aus swissALTI3D (© swisstopo), von tools/swisstopo-dem.py erzeugt: Höhenkacheln im Terrarium-Format
