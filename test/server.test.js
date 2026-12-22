@@ -123,6 +123,21 @@ test('Server liefert Plan, Detail, Health – guter Tag', async () => {
     assert.equal(gr.status, 200);
     const buf = Buffer.from(await gr.arrayBuffer()), hl = buf.readUInt32LE(0), meta = JSON.parse(buf.subarray(4, 4 + hl));
     assert.equal(buf.length, 4 + hl + ((4 + hl) % 2) + meta.nx * meta.ny * 5);
+    // Regionen: jedes Fenster einzeln, ohne Angabe das Berner Oberland; ohne Daten eine Lücke, nie die Werte einer anderen Region
+    assert.equal(p.regionen.length, 8);
+    for (const x of p.regionen) {
+      const b = Buffer.from(await (await fetch(`${s.base}/terrain-grid.bin?r=${x.id}`)).arrayBuffer()), m = JSON.parse(b.subarray(4, 4 + b.readUInt32LE(0)));
+      assert.deepEqual([m.region, m.nx, m.ny, m.la0], [x.id, x.nx, x.ny, x.la0]);
+      if (x.id === 'be') assert.ok(b.equals(buf));
+    }
+    assert.equal((await fetch(s.base + '/terrain-grid.bin?r=paris')).status, 400);
+    assert.equal((await fetch(s.base + '/landcover-grid.bin?r=ti')).status, 200);
+    assert.equal((await fetch(s.base + '/api/wind?level=10m&r=paris')).status, 400);
+    assert.notEqual((await fetch(s.base + '/api/wind?level=10m&r=gr')).status, 200);
+    assert.notEqual((await fetch(s.base + '/api/thermal?r=ti')).status, 200);
+    assert.equal((await fetch(s.base + '/api/live?r=vs')).status, 200);
+    const q = (await (await fetch(s.base + '/status.json')).json()).scoreVergleich;
+    assert.deepEqual([q.quelle, q.verdict], ['om', 'sammelt']);
   } finally { await s.stop(); }
 });
 

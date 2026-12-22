@@ -52,6 +52,7 @@ import { createSplats, serveSplat } from './lib/splats.js';
 import { fetchEnsemble, ensembleCheck, pairDiff, ENS_MIN } from './lib/ensemble.js';
 import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
 import { accuracyData, accuracyHtml } from './lib/genau.js';
+import { waehleRaw, mitEcmwf, vergleicheScores } from './lib/quelle.js';
 import { stationTruth, ognTruth, pilotTruth, judge, summarize as trefferSummary, FLY_FROM, FLY_TO } from './lib/treffer.js';
 import { askMyAfc, myafcError, findSite, toolOverview, toolSite, toolRegion, toolStations, toolProfile, toolSites, MYAFC_MODEL, MYAFC_DAILY } from './lib/myafc.js';
 import { testProgress, testBreakdown } from './lib/testphase.js';
@@ -194,6 +195,7 @@ CREATE TABLE IF NOT EXISTS nc_cmp (code TEXT NOT NULL, target TEXT NOT NULL, lea
 CREATE TABLE IF NOT EXISTS ms_cmp (code TEXT NOT NULL, target TEXT NOT NULL, lc INTEGER NOT NULL, src TEXT NOT NULL, lead REAL, wind REAL, gust REAL, dir REAL, temp REAL, PRIMARY KEY(code, target, lc, src));
 CREATE TABLE IF NOT EXISTS ogn_spot (date TEXT, hour INTEGER, cell TEXT, lat REAL, lon REAL, climb REAL, top REAL, n INTEGER, PRIMARY KEY(date, hour, cell));
 CREATE TABLE IF NOT EXISTS flight_wx (uid TEXT NOT NULL, fid TEXT NOT NULL, k TEXT NOT NULL, data TEXT, at TEXT, PRIMARY KEY(uid, fid));
+CREATE TABLE IF NOT EXISTS ms_pred (scope TEXT NOT NULL, id TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL, made TEXT NOT NULL, score REAL, PRIMARY KEY(scope, id, date, kind));
 CREATE TABLE IF NOT EXISTS day_pred (scope TEXT NOT NULL, id TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL, made TEXT NOT NULL, score REAL, site TEXT, peak INTEGER, PRIMARY KEY(scope, id, date, kind));
 CREATE TABLE IF NOT EXISTS ogn_day (date TEXT NOT NULL, site_id TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, maxn INTEGER NOT NULL DEFAULT 0, climb REAL, last TEXT, PRIMARY KEY(date, site_id));
 CREATE TABLE IF NOT EXISTS treffer (area TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL, score REAL, afc TEXT, outcome TEXT, data TEXT, at TEXT, PRIMARY KEY(area, date, kind));`);
@@ -681,10 +683,29 @@ function msdPoints() {
     grad: FOEHN_POINTS
   };
 }
+// Womit der Score rechnet: 'om' (Open-Meteo) oder 'ms' (MeteoSchweiz direkt). Umstellen erst, wenn scoreVergleich() «bereit» sagt.
+const QUELLE = process.env.AFC_QUELLE === 'ms' ? 'ms' : 'om';
+const scoreRaw = (now = Date.now()) => waehleRaw({ om: state.raw, ms: state.rawMs, modus: QUELLE, now });
+/** Scores beider Quellen gegen die Messung, letzte 60 Tage (Admin und /status.json). */
+function scoreVergleich() {
+  if (state.quVgl && Date.now() - state.quVglAt < 10 * 60000) return state.quVgl;
+  const since = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+  const rows = dbAll(`SELECT m.id area, m.date, m.kind, m.score ms, d.score om, t.data FROM ms_pred m
+    JOIN day_pred d ON d.scope='area' AND d.id=m.id AND d.date=m.date AND d.kind=m.kind
+    JOIN treffer t ON t.area=m.id AND t.date=m.date AND t.kind=m.kind WHERE m.scope='area' AND m.date>=?`, [since]).map(r => {
+    const x = JSON.parse(r.data || '{}');
+    return { ...r, data: undefined, areaName: AREAS.find(a => a.id === r.area)?.name, station: x.truth ? { truth: x.truth, why: x.why } : null, ogn: x.ogn };
+  });
+  state.quVgl = { quelle: QUELLE, ...vergleicheScores(rows) };
+  state.quVglAt = Date.now();
+  return state.quVgl;
+}
 async function collectMsDirect(now = Date.now()) {
   try {
     const { raw, cache } = await buildMsRaw(msdPoints(), { now, cache: msdCache, log: m => console.log('MeteoSchweiz direkt:', m) });
     msdCache = cache; state.rawMs = raw;
+    if (QUELLE === 'ms') invalidate();
+    fs.writeFile(path.join(dataDir, 'raw-ms.json.tmp'), JSON.stringify(raw)).then(() => fs.rename(path.join(dataDir, 'raw-ms.json.tmp'), path.join(dataDir, 'raw-ms.json'))).catch(() => {});
     ingest.msdirect = { ok: true, at: nowIso(), error: null, ch1: raw.ms.ch1 ? new Date(raw.ms.ch1).toISOString() : null, ch2: raw.ms.ch2 ? new Date(raw.ms.ch2).toISOString() : null, secs: raw.ms.secs };
   } catch (e) {
     ingest.msdirect = { ...ingest.msdirect, ok: !!state.rawMs, at: nowIso(), error: errMsg(e) };
@@ -1107,7 +1128,8 @@ function windResponse(ms, level, r) {
 function cloudAt(grid, ms, r) {
   if (r.id !== START_REGION) return cloudGrid(grid, ms);
   let c = null;
-  try { c = state.raw ? cloudField(cloudPoints(state.raw, ms, SITES, AREAS, REF_POINT), grid) : null; } catch { c = null; }
+  const raw = scoreRaw();
+  try { c = raw ? cloudField(cloudPoints(raw, ms, SITES, AREAS, REF_POINT), grid) : null; } catch { c = null; }
   const F = fogNow();
   if (F?.obs?.top && fogStateAt(F.tl, ms) === 'measured') c = { ...(c || { base: null, up: null }), fog: { top: F.obs.top, measured: true } };
   return c;
@@ -1124,19 +1146,20 @@ function cloudGrid(grid, ms) {
   return cloudField(pts, grid);
 }
 /** Gemessener Nebel und wie lange er laut Prognose hält (heute, 10 Minuten zwischengespeichert). */
-function fogNow() {
+function fogNow(raw = scoreRaw()) {
   const o = state.fogObs;
   if (!o) return null;
-  if (state.fogTl?.key === o.at + (state.raw?.fetchedAt || 0)) return state.fogTl.v;
+  const key = `${o.at}|${raw?.model}|${raw?.fetchedAt || 0}`;
+  if (state.fogTl?.key === key) return state.fogTl.v;
   const fc = {};
-  if (o.top && state.raw) {
+  if (o.top && raw) {
     const t0 = Math.floor(Date.parse(o.at) / 3600000) * 3600000, today = zurichParts(Date.now()).date;
     for (let ms = t0 - 3600000; zurichParts(ms).date === today && zurichParts(ms).hour <= 21; ms += 3600000) {
-      try { fc[ms] = cloudField(cloudPoints(state.raw, ms, SITES, AREAS, REF_POINT), null)?.fog?.top ?? null; } catch { fc[ms] = null; }
+      try { fc[ms] = cloudField(cloudPoints(raw, ms, SITES, AREAS, REF_POINT), null)?.fog?.top ?? null; } catch { fc[ms] = null; }
     }
   }
   const v = { obs: o, tl: o.top ? fogTimeline(o, fc) : null };
-  state.fogTl = { key: o.at + (state.raw?.fetchedAt || 0), v };
+  state.fogTl = { key, v };
   return v;
 }
 function thermalResponse(ms, r) {
@@ -1311,20 +1334,25 @@ function learnedForModel() {
 /* ------------------------------------------------------------------ Modell & Antwort-Cache */
 function invalidate() { state.version++; state.payloads.clear(); }
 
+/** Tagesplan aus einer Prognose rechnen. Beide Quellen gehen durch genau dieselben Regeln. */
+function modelFor(raw, now = Date.now()) {
+  return new PlanModel({
+    now, raw, obs: state.obs, stationMeta: state.stationList, regional: state.regional, trend: state.trend, learned: learnedForModel(), pressureLearn: learnGuard().mode === 'off' || learnGuard().off ? null : pressureLearned(), modelLearn: ['off', 'simple'].includes(learnGuard().mode) || learnGuard().off ? null : modelLearned(),
+    thermLearn: thermalLearned(),
+    ens: state.ens && Date.now() - state.ens.at < 18 * 3600000 ? { ...state.ens, check: ensCheck() } : null,
+    fog: fogNow(raw),
+    feedbackByLevel: siteFeedbackByLevel(feedbackRecords()),
+    sites: SITES, fetchedAt: raw.fetchedAt,
+    ncBlend: NC_BLEND, siteLearned: SITE_LEARN_ON ? siteLearnStatus().learned : null,
+    wn: process.env.AFC_WN === '0' ? null : (lat, lon, dir) => WN.at(ROOT, lat, lon, dir)   // Geländemodell: nur Lee-Hinweis am Startplatz, ändert den Score nicht
+  });
+}
 function currentModel() {
   const now = Date.now();
-  if (!state.raw) return null;
+  const raw = scoreRaw(now);
+  if (!raw) return null;
   if (!state.model || state.model.ver !== state.version || now - state.modelAt > 5 * 60000) {
-    state.model = new PlanModel({
-      now, raw: state.raw, obs: state.obs, stationMeta: state.stationList, regional: state.regional, trend: state.trend, learned: learnedForModel(), pressureLearn: learnGuard().mode === 'off' || learnGuard().off ? null : pressureLearned(), modelLearn: ['off', 'simple'].includes(learnGuard().mode) || learnGuard().off ? null : modelLearned(),
-      thermLearn: thermalLearned(),
-      ens: state.ens && Date.now() - state.ens.at < 18 * 3600000 ? { ...state.ens, check: ensCheck() } : null,
-      fog: fogNow(),
-      feedbackByLevel: siteFeedbackByLevel(feedbackRecords()),
-      sites: SITES, fetchedAt: state.raw.fetchedAt,
-      ncBlend: NC_BLEND, siteLearned: SITE_LEARN_ON ? siteLearnStatus().learned : null,
-      wn: process.env.AFC_WN === '0' ? null : (lat, lon, dir) => WN.at(ROOT, lat, lon, dir)   // Geländemodell: nur Lee-Hinweis am Startplatz, ändert den Score nicht
-    });
+    state.model = modelFor(raw, now);
     state.model.ver = state.version;
     state.modelAt = now;
     state.payloads.clear();
@@ -1379,7 +1407,7 @@ function currentStatus(now = Date.now()) {
   const t = dbGet('SELECT MAX(time) t FROM observations')?.t;
   let notice = null; try { notice = JSON.parse(kvGet('statusmeldung') || 'null'); } catch {}
   return statusSummary({ problems: healthProblems(now), version: SERVER_VERSION, staging: STAGING, now, notice,
-    fcAgeMin: state.raw ? Math.round((now - state.raw.fetchedAt) / 60000) : null, obsAgeMin: t ? Math.round((now - Date.parse(t)) / 60000) : null });
+    fcAgeMin: scoreRaw(now) ? Math.round((now - scoreRaw(now).fetchedAt) / 60000) : null, obsAgeMin: t ? Math.round((now - Date.parse(t)) / 60000) : null });
 }
 function planResponse(levelId) {
   const key = 'plan:' + (typeof levelId === 'object' ? levelId.id : levelId);
@@ -2668,7 +2696,7 @@ const server = http.createServer(async (req, res) => {
       if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       const st = currentStatus();
       // für den Uptime-Wächter auf GitHub: Zustand und Stand des Vergleichs MeteoSchweiz direkt gegen Open-Meteo (nur Summen)
-      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()) });
+      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...SEC });
       return res.end(Buffer.from(statusHtml(st)));
     }
@@ -2907,7 +2935,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && p === '/api/health') {
         const row = dbGet('SELECT MAX(time) t FROM observations');
         const obsAge = row?.t ? Math.round((Date.now() - Date.parse(row.t)) / 60000) : null;
-        const fcAge = state.raw ? Math.round((Date.now() - state.raw.fetchedAt) / 60000) : null;
+        const fcAge = scoreRaw() ? Math.round((Date.now() - scoreRaw().fetchedAt) / 60000) : null;
         return sendJson(req, res, 200, {
           ok: true, version: SERVER_VERSION, time: nowIso(), node: process.version, uptimeSeconds: Math.round(process.uptime()),
           observationAgeMinutes: obsAge, forecastAgeMinutes: fcAge, dataFresh: obsAge !== null && obsAge <= 90 && fcAge !== null && fcAge <= 180,
@@ -2920,7 +2948,7 @@ const server = http.createServer(async (req, res) => {
         // Verbrauch und Update-Stand für die Anzeige unter Profil
         // Piloten ohne Admin-Rechte sehen Version und Gelerntes, aber keine Update- und Betriebsdetails des Macs
         if (!isAdmin(req)) return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: false, hosted: HOSTED, learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck() });
-        return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: true, openMeteo: { ...openMeteoUsage(), plan: omPlanStatus() }, update: { ...updater.status(), hosted: HOSTED, canApply: AUTOSTART && canOperate(req) }, backtest: backtestStatus(), learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck(), iconch: iconchStatus(), msDirect: msDirectStatus(), nowcast: nowcastStatus(), siteLearn: (({ learned, ...x }) => x)(siteLearnStatus()), myafc: myafcUsage(), awake: awakeStatus(), problems: healthProblems().map(p => ({ id: p.id, title: p.title, body: p.body })) });
+        return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: true, openMeteo: { ...openMeteoUsage(), plan: omPlanStatus() }, update: { ...updater.status(), hosted: HOSTED, canApply: AUTOSTART && canOperate(req) }, backtest: backtestStatus(), learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck(), iconch: iconchStatus(), msDirect: { ...msDirectStatus(), score: scoreVergleich() }, nowcast: nowcastStatus(), siteLearn: (({ learned, ...x }) => x)(siteLearnStatus()), myafc: myafcUsage(), awake: awakeStatus(), problems: healthProblems().map(p => ({ id: p.id, title: p.title, body: p.body })) });
       }
       if (req.method === 'POST' && p === '/api/backtest') {
         if (!canOperate(req) || req.headers['x-afc-client'] === undefined) return sendJson(req, res, 403, { error: 'nur auf diesem Rechner' });
@@ -3194,6 +3222,10 @@ async function loadSnapshot() {
     }
   } catch { /* kein Zwischenspeicher */ }
   try {
+    const raw = JSON.parse(await fs.readFile(path.join(dataDir, 'raw-ms.json'), 'utf8'));
+    if (Date.now() - raw.fetchedAt < 6 * 3600000 && raw.ref?.sea) state.rawMs = raw;
+  } catch { /* kein Zwischenspeicher */ }
+  try {
     const e = JSON.parse(await fs.readFile(ENS_FILE(), 'utf8'));
     if (Date.now() - e.at < 12 * 3600000 && e.members) {
       state.ens = e; state.ensFresh = Date.now() - e.at < everyMs(OM_PLAN.jobs.ens, Date.now());
@@ -3350,7 +3382,7 @@ function snapshotDayPred(now = Date.now()) {
   const model = currentModel();
   if (!model?.ok) return 0;
   // nur mit frischer Prognose: was älter als 6 Stunden ist, hätte die App ohnehin als alt markiert
-  if (state.raw?.fetchedAt && Date.now() - Date.parse(state.raw.fetchedAt) > 6 * 3600000) return 0;
+  if (now - (scoreRaw(now)?.fetchedAt || 0) > 6 * 3600000) return 0;
   const plan = model.planPayload(DEFAULT_LEVEL), di = plan.dates?.indexOf(date);
   if (!(di >= 0)) return 0;
   const made = new Date(now).toISOString();
@@ -3358,7 +3390,18 @@ function snapshotDayPred(now = Date.now()) {
   let n = 0;
   for (const a of plan.areas || []) { const b = a.days?.[di]; if (b?.best && isNum(b.best.score)) { ins.run('area', a.id, date, kind, made, b.best.score, b.siteId, b.best.peak ?? null); n++; } }
   for (const x of plan.sites || []) { const b = x.days?.[di]?.best; if (b && isNum(b.score)) ins.run('site', x.id, date, kind, made, b.score, x.id, b.peak ?? null); }
+  if (QUELLE === 'om' && !state.raw.backup) schattenPred(date, kind, made, now);
   return n;
+}
+/** Derselbe Tag mit MeteoSchweiz direkt gerechnet: nur festhalten und später vergleichen, der Score der App bleibt gleich. */
+function schattenPred(date, kind, made, now) {
+  if (!state.rawMs || now - state.rawMs.fetchedAt > 6 * 3600000) return;
+  try {
+    const plan = modelFor(mitEcmwf(state.rawMs, state.raw, now), now).planPayload(DEFAULT_LEVEL), di = plan.dates.indexOf(date);
+    if (di < 0) return;
+    const ins = db.prepare('INSERT OR IGNORE INTO ms_pred(scope,id,date,kind,made,score) VALUES(?,?,?,?,?,?)');
+    for (const [scope, list] of [['area', plan.areas], ['site', plan.sites]]) for (const x of list || []) { const b = x.days?.[di]?.best; if (b && isNum(b.score)) ins.run(scope, x.id, date, kind, made, b.score); }
+  } catch (e) { console.error('Vergleich MeteoSchweiz direkt:', errMsg(e)); }
 }
 /** Stunden eines Tages (Zürcher Zeit) im Startfenster als UTC-Zeitpunkte. */
 function flyHours(date) {
@@ -3486,7 +3529,7 @@ async function localBackupRotate() {
 function healthProblems(now = Date.now()) {
   const out = [];
   if (process.uptime() < Number(process.env.AFC_HEALTH_GRACE_MIN ?? 30) * 60) return out;   // nach dem Start erst Daten holen lassen
-  const fcAge = state.raw ? (now - state.raw.fetchedAt) / 3600000 : Infinity;
+  const fcAge = scoreRaw(now) ? (now - scoreRaw(now).fetchedAt) / 3600000 : Infinity;
   if (fcAge > 4) out.push({ id: 'forecast', title: 'AFC: Prognose veraltet', body: `Die Wetterprognose ist ${Number.isFinite(fcAge) ? Math.round(fcAge) + ' Stunden alt' : 'nicht geladen'}${ingest.forecast?.error ? ` (${String(ingest.forecast.error).slice(0, 80)})` : ''}. ${state.raw?.backup ? 'Bodenwind, Böen und Regen sind von MeteoSchweiz aktuell, Höhenwind und Thermik nicht.' : 'Die Bewertungen sind nicht aktuell, bitte nicht darauf verlassen.'}` });
   const t = dbGet('SELECT MAX(time) t FROM observations')?.t;
   const obsAge = t ? (now - Date.parse(t)) / 3600000 : Infinity;
@@ -3619,6 +3662,7 @@ async function maintenance() {
     dbRun('DELETE FROM luft_log WHERE at<?', [new Date(Date.now() - 400 * 86400000).toISOString()]);
     dbRun('DELETE FROM usage_ev WHERE day<?', [new Date(Date.now() - USAGE_KEEP_DAYS * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM ogn_day WHERE date<?', [new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10)]);
+    dbRun('DELETE FROM ms_pred WHERE date<?', [new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM day_pred WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM site_fc WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM ich_fc WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);
