@@ -20,6 +20,8 @@ import { loadStationList, fetchObservations, fetchFoehnIndex, PRESSURE_STATIONS,
 import { regionalFromObs } from './lib/regional.js';
 import { PlanModel, areasOf, isRanked, REF_POINT, FOEHN_POINTS, MOUNTAIN_ALT, LEARN_DAYS, LEARN_MIN_N, LEARN_WEIGHT } from './lib/plan.js';
 import { fetchWindGrid, windSlice, thermalSlice, WIND_LEVELS } from './lib/windgrid.js';
+import { createZonen } from './lib/zonenscore.js';
+import { FREIGEGEBEN } from './lib/wetterzonen.js';
 import { fetchMsWindGrid, uebernehmen, neuerLauf } from './lib/mswind.js';
 import { fetchFein, feinWind, feinWolken, feinSchnee, packen as feinPacken, auspacken as feinAuspacken } from './lib/feinfeld.js';
 import { REGIONEN, START_REGION, regionById, regionVon, regionenListe, gitterVon, zuschneiden, platzRegion } from './lib/regionen.js';
@@ -55,7 +57,7 @@ import { fetchEnsemble, ensembleCheck, pairDiff, ENS_MIN } from './lib/ensemble.
 import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
 import { accuracyData, accuracyHtml } from './lib/genau.js';
 import { ecLatest, fetchEcmwf, EC_FRISCH, EC_SOURCE } from './lib/ecmwf.js';
-import { waehleRaw, mitEcmwf, vergleicheScores, laufVon, MS_FRISCH } from './lib/quelle.js';
+import { waehleRaw, mitEcmwf, gleicheStunden, vergleicheScores, laufVon, MS_FRISCH } from './lib/quelle.js';
 import { stationTruth, ognTruth, pilotTruth, judge, summarize as trefferSummary, FLY_FROM, FLY_TO } from './lib/treffer.js';
 import { askMyAfc, myafcError, findSite, toolOverview, toolSite, toolRegion, toolStations, toolProfile, toolSites, MYAFC_MODEL, MYAFC_DAILY } from './lib/myafc.js';
 import { testProgress, testBreakdown } from './lib/testphase.js';
@@ -349,6 +351,7 @@ async function collectObservations() {
   } catch (e) { ingest.foehn = { ok: false, at: nowIso(), error: errMsg(e) }; }
   state.obs = latestObs();
   state.regional = Object.keys(state.obs).length ? regionalFromObs(state.obs, state.foehnIndex, state.qff) : null;
+  if (ZONEN_ON) try { ZON.neu(); ZON.messen(); } catch (e) { console.warn('Zonen', errMsg(e)); }
   try { state.fogObs = fogFromObs(state.obs, state.stationList); } catch (e) { state.fogObs = null; console.warn('Nebel', errMsg(e)); }
   state.trend = foehnTrend();
   if (state.regional) {
@@ -725,7 +728,7 @@ async function collectZweitblick(now = Date.now()) {
   let neu = false;
   try {
     const ref = await ecLatest(now);
-    if (ref != null && ref !== state.ecDirekt?.ref) { state.ecDirekt = { ...await fetchEcmwf(pts, { now, ref }), at: Date.now() }; neu = true; }
+    if (ref != null && ref !== state.ecDirekt?.ref) { state.ecDirekt = { ...await fetchEcmwf(ZONEN_ON ? [...pts, ...ZON.ecPunkte()] : pts, { now, ref }), at: Date.now() }; neu = true; }
     ingest.ecdirekt = { ok: ecFrisch(now), at: nowIso(), error: ref == null ? 'kein Lauf gefunden' : null, run: state.ecDirekt ? new Date(state.ecDirekt.ref).toISOString() : null };
   } catch (e) { ingest.ecdirekt = { ok: ecFrisch(now), at: nowIso(), error: errMsg(e) }; }
   try {
@@ -1014,11 +1017,33 @@ const darfPlaetze = req => PLAETZE_ON && (PLAETZE_ALLE || isAdmin(req));
 const GELAENDE_FILE = () => path.join(dataDir, 'plaetze-gelaende.json');
 const PLATZ_WETTER_FILE = () => path.join(dataDir, 'platz-wetter.json');
 const PLATZ = { byId: new Map(), bySite: {}, belegt: new Set(), gelaende: {}, wetter: null, cache: {}, pk: null };
+/* Score je Wetterzone (lib/zonenscore.js). Gerechnet, mit der Messung verglichen und gelernt wird für alle Zonen; in der
+   App steht der Score nur für freigegebene Zonen. AFC_ZONEN=gr,tessin gibt weitere frei (alle = alle), AFC_ZONEN=aus schaltet alles ab. */
+const ZONEN_ON = PLAETZE_ON && process.env.AFC_ZONEN !== 'aus';
+const ZONEN_HOEHE_FILE = () => path.join(dataDir, 'zonen-hoehe.json');
+const ZON = createZonen({
+  db, stationen: () => ({ ...state.mapStations, ...state.stationList }), obs: () => state.obs, foehnIndex: () => state.foehnIndex, qff: () => state.qff,
+  lernen: () => { const g = learnGuard(); return g.off || g.mode === 'off' ? 'off' : 'simple'; }, feedback: () => siteFeedbackByLevel(feedbackRecords()),
+  frei: new Set([...FREIGEGEBEN, ...(process.env.AFC_ZONEN || '').split(',').map(x => x.trim()).filter(x => x && x !== 'aus')])
+});
+ZON.setEc((id, t) => (ecFrisch() && state.ecDirekt.byId?.[id] ? gleicheStunden(state.ecDirekt.byId[id], t) : null));
+/** Urteile der Piloten und Live-Flüge eines Tages für die Startplätze eines Gebiets. */
+const zonenWahrheit = () => {
+  const flights = allFlights();
+  return {
+    pilots: (date, ids) => { const c = {}; for (const f of flights) if (f.date === date && ids.has(f.siteId) && f.afcVerdict) c[f.afcVerdict] = (c[f.afcVerdict] || 0) + 1; return pilotTruth(c); },
+    ogn: () => null
+  };
+};
+async function zonenLaden() {
+  if (ZONEN_ON && !ZON.hoehe()) try { const h = JSON.parse(await fs.readFile(ZONEN_HOEHE_FILE(), 'utf8')); if (Array.isArray(h.byT)) ZON.setHoehe({ ref: h.ref, byT: h.byT }); } catch { /* kein Zwischenspeicher */ }
+}
 function plaetzeEinrichten() {
   const items = LUFT.plaetze?.items || [], starts = items.filter(x => x.y === 'start');
   PLATZ.byId = new Map(items.filter(x => x.y === 'start' || x.y === 'landung').map(x => [x.id, x]));
   const z = zuordnen(RANKED, starts);
   PLATZ.bySite = z.bySite; PLATZ.belegt = z.belegt; PLATZ.pk = null;
+  if (ZONEN_ON) ZON.einrichten(items, PLATZ.gelaende, z.belegt);
 }
 async function collectPlaetze() {
   if (!PLAETZE_ON) return;
@@ -1041,6 +1066,8 @@ async function collectPlaetze() {
   luftIngest('plaetze', err);
   plaetzeEinrichten();
   await gelaendeNachrechnen();
+  await zonenLaden();
+  if (PLATZ.wetter) ZON.setWetter(PLATZ.wetter);
 }
 /** Neue oder verschobene Plätze: Neigung und Horizont selber rechnen (offene Höhendaten), höchstens 10 je Durchgang. */
 async function gelaendeNachrechnen() {
@@ -1056,6 +1083,7 @@ async function gelaendeNachrechnen() {
 /** Prognose je Startplatz direkt aus ICON-CH1/CH2 (Boden): neu, sobald MeteoSchweiz neu gerechnet hat. */
 async function collectPlatzWetter(now = Date.now()) {
   const pts = [...PLATZ.byId.values()].filter(x => x.y === 'start' && !PLATZ.belegt.has(x.id)).map(x => ({ id: x.id, lat: x.lat, lon: x.lon, alt: x.alt ?? PLATZ.gelaende[x.id]?.demAlt ?? null }));
+  if (ZONEN_ON && pts.length) pts.push(...ZON.punkte());
   if (!ICH_ON || !PLAETZE_ON || !pts.length) return;
   let fehler = null, neu = false;
   const day0 = Math.floor(now / 86400000) * 86400000;
@@ -1068,6 +1096,7 @@ async function collectPlatzWetter(now = Date.now()) {
   }
   const { ch1, ch2 } = PLATZ.cache;
   if (ch1 || ch2) PLATZ.wetter = { at: now, ch1: ch1?.ref ?? null, ch2: ch2?.ref ?? null, day0, byId: Object.fromEntries(pts.map(p => [p.id, mergeSeries(ch1?.byId[p.id], ch2?.byId[p.id], { day0 })])) };
+  if (neu) { ZON.setWetter(PLATZ.wetter); ZON.vorhersagen(now); }
   if (neu) await fs.writeFile(PLATZ_WETTER_FILE() + '.tmp', JSON.stringify(PLATZ.wetter)).then(() => fs.rename(PLATZ_WETTER_FILE() + '.tmp', PLATZ_WETTER_FILE())).catch(() => {});   // nach einem Neustart sofort wieder da
   ingest.platzwetter = { ok: !!PLATZ.wetter, at: nowIso(), error: fehler, run: ch1 || ch2 ? new Date(Math.max(ch1?.ref || 0, ch2?.ref || 0)).toISOString() : null };
 }
@@ -1076,7 +1105,7 @@ function plaetzePayload() {
   PLATZ.pk ??= packJson({ ok: true, at: LUFT.plaetze.at, quelle: 'SHV/FSVL', ...platzListe(LUFT.plaetze.items, PLATZ.belegt, PLATZ.gelaende), bySite: PLATZ.bySite });
   return PLATZ.pk;
 }
-/** Ein Platz mit allem, was AFC dazu weiss. Kein Score: Den gibt es erst, wenn die Regeln der Region geprüft sind. */
+/** Ein Platz mit allem, was AFC dazu weiss. Den Score (bewertung) gibt es erst, wenn die Regeln der Zone geprüft sind. */
 function platzPayload(x) {
   const g = PLATZ.gelaende[x.id] || null, alt = x.alt ?? g?.demAlt ?? null, W = PLATZ.wetter, s = W?.byId[x.id], tage = new Map();
   const std = s && Date.now() - Math.max(W.ch1 || 0, W.ch2 || 0) < 18 * 3600000 ? s.t : [];
@@ -1089,7 +1118,7 @@ function platzPayload(x) {
   const nah = (m, km) => ({ ...m, km: Math.round(haversineKm(x.lat, x.lon, m.lat, m.lon) * 10) / 10 });
   const { g: _g, b: _b, ...platz } = x;
   return {
-    ok: true, quelle: 'SHV/FSVL', stand: LUFT.plaetze.at, region: platzRegion(x.lat, x.lon), score: null,
+    ok: true, quelle: 'SHV/FSVL', stand: LUFT.plaetze.at, region: platzRegion(x.lat, x.lon),
     platz: { ...platz, alt, altQuelle: x.alt != null ? 'SHV' : g ? 'Höhenmodell' : null }, gelaende: g ? { slopeDeg: g.slopeDeg, relief500m: g.relief500m, horizonAngles: g.horizonAngles } : null,
     wetter: tage.size ? { quelle: 'MeteoSchweiz ICON-CH1/CH2', ch1: W.ch1, ch2: W.ch2, tage: [...tage].map(([date, stunden]) => ({ date, stunden })) } : null,
     stationen: stationsPayload(true).map(m => nah(m, 0)).filter(m => m.km <= 20).sort((a, b) => a.km - b.km).slice(0, 3),
@@ -1196,9 +1225,10 @@ let mswCache = null;
 async function collectMsWind(now = Date.now()) {
   if (!MSW_ON) return;
   try {
-    if (state.windgrid?.run && !(await neuerLauf(state.windgrid, now))) return;
-    const { wg, cache } = await fetchMsWindGrid({ now, cache: mswCache, log: m => console.log('Windkarte:', m) });
+    if (state.windgrid?.run && !(ZONEN_ON && ZON.hoeheFehlt()) && !(await neuerLauf(state.windgrid, now))) return;
+    const { wg, cache } = await fetchMsWindGrid({ now, cache: mswCache, profil: ZONEN_ON ? ZON.profile() : [], log: m => console.log('Windkarte:', m) });
     mswCache = cache;
+    if (ZONEN_ON && ZON.setHoehe(cache.hoehe)) fs.writeFile(ZONEN_HOEHE_FILE() + '.tmp', JSON.stringify(ZON.hoehe())).then(() => fs.rename(ZONEN_HOEHE_FILE() + '.tmp', ZONEN_HOEHE_FILE())).catch(() => {});
     setWindGrid(uebernehmen(wg, state.windgrid?.run ? state.windgrid : null), { source: wg.source, run: wg.run });
   } catch (e) {
     ingest.windgrid = { ...ingest.windgrid, ok: !!state.windgrid, error: errMsg(e) };
@@ -2639,6 +2669,7 @@ async function accountRoute(req, res, p, u) {
       const since = dbGet('SELECT MIN(day) d FROM usage_ev')?.d || null;
       return sendJson(req, res, 200, { ok: true, days, from, today, since, ...usageSummary(rows, { users, activeDays, today, from, withAdmin: u.searchParams.get('admin') === '1' }) });
     }
+    if (p === '/api/admin/zonen' && req.method === 'GET') return sendJson(req, res, 200, { ok: true, zonen: ZONEN_ON ? ZON.status() : [] });
     if (p === '/api/admin/statusmeldung' && req.method === 'PUT') {
       const r = cleanNotice(await body());
       if (r.error) return sendJson(req, res, 400, { error: r.error });
@@ -2853,7 +2884,7 @@ const server = http.createServer(async (req, res) => {
       if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       const st = currentStatus();
       // für den Uptime-Wächter auf GitHub: Zustand und Stand des Vergleichs MeteoSchweiz direkt gegen Open-Meteo (nur Summen)
-      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
+      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...SEC });
       return res.end(Buffer.from(statusHtml(st)));
     }
@@ -3088,9 +3119,14 @@ const server = http.createServer(async (req, res) => {
         if (!darfPlaetze(req)) return sendJson(req, res, 200, { ok: true, starts: [], landungen: [], bySite: {} });
         return LUFT.plaetze ? sendPacked(req, res, plaetzePayload()) : sendJson(req, res, 202, { warming: true, error: ingest.plaetze?.error || null });
       }
+      if (req.method === 'GET' && p === '/api/plaetze/score') {
+        const level = validLevel(u);
+        if (!level) return sendJson(req, res, 400, { error: 'level ungültig' });
+        return sendJson(req, res, 200, { ok: true, ...(darfPlaetze(req) && ZONEN_ON ? ZON.scores(levelFor(uidOf(req), level)) : { zonen: [], dates: [], s: {} }) });
+      }
       if (req.method === 'GET' && p === '/api/platz') {
         const x = darfPlaetze(req) && PLATZ.byId.get(u.searchParams.get('id') || '');
-        return x ? sendJson(req, res, 200, platzPayload(x)) : sendJson(req, res, 404, { error: 'kein Platz mit dieser Kennung' });
+        return x ? sendJson(req, res, 200, { ...platzPayload(x), bewertung: ZONEN_ON && x.y === 'start' ? ZON.bewertung(x.id, levelFor(uidOf(req), validLevel(u) || 'normal')) : null }) : sendJson(req, res, 404, { error: 'kein Platz mit dieser Kennung' });
       }
       if (req.method === 'GET' && p === '/api/airspace') {
         if (!LUFT.airspace) return sendJson(req, res, 202, { warming: true, error: ingest.airspace.error });
@@ -3825,6 +3861,7 @@ async function maintenance() {
     dbRun('DELETE FROM ms_cmp WHERE target<?', [new Date(Date.now() - 60 * 86400000).toISOString()]);
     dbRun('DELETE FROM model_fc WHERE target<?', [cut]);
     const cut120 = new Date(Date.now() - 120 * 86400000).toISOString();
+    ZON.aufraeumen();
     dbRun('DELETE FROM reg_fc WHERE target<?', [cut120]); dbRun('DELETE FROM reg_obs WHERE time<?', [cut120]);
     dbRun('DELETE FROM luft_log WHERE at<?', [new Date(Date.now() - 400 * 86400000).toISOString()]);
     dbRun('DELETE FROM usage_ev WHERE day<?', [new Date(Date.now() - USAGE_KEEP_DAYS * 86400000).toISOString().slice(0, 10)]);
@@ -3886,6 +3923,10 @@ async function start() {
   timers.push(setInterval(() => { try { snapshotSiteForecasts(); } catch (e) { console.warn('Prognose festhalten', errMsg(e)); } }, 10 * 60000));
   timers.push(setInterval(() => { try { snapshotDayPred(); } catch (e) { console.warn('Tagesprognose festhalten', errMsg(e)); } }, 10 * 60000));
   timers.push(setInterval(() => { try { checkTreffer(); } catch (e) { console.warn('Trefferquote', errMsg(e)); } }, 3600000));
+  if (ZONEN_ON) {
+    timers.push(setInterval(() => { try { ZON.vorhersagen(); ZON.tagFesthalten(); } catch (e) { console.warn('Zonen festhalten', errMsg(e)); } }, 10 * 60000));
+    timers.push(setInterval(() => { try { ZON.pruefen(Date.now(), zonenWahrheit()); } catch (e) { console.warn('Zonen vergleichen', errMsg(e)); } }, 3600000));
+  }
   setTimeout(() => { try { snapshotDayPred(); checkTreffer(); } catch (e) { console.warn('Trefferquote', errMsg(e)); } }, 5 * 60000).unref();
   if (STAY_AWAKE) { awakeTick(); timers.push(setInterval(() => awakeTick(), 10 * 60000)); }
   updater.start();

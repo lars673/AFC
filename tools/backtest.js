@@ -99,6 +99,10 @@ async function history(points, vars, models) {
   // Deshalb kleine Pakete mit Pause nach Gewicht und bei «HTTP 429» (zu viele Abrufe) warten und wiederholen.
   const SIZE = 5;
   const weight = SIZE * Math.max(1, vars.length / 10) * Math.max(1, (Date.parse(end) - Date.parse(start)) / DAY / 14);
+  // Zonen: nach jedem Paket sichern, damit ein Abbruch (langsames Archiv, Mac schläft) nichts kostet
+  const teilFile = ZONE ? path.join(OUT, `backtest-teil-${ZTAG}${start}-${end}-${vars.length}.json`) : null;
+  if (teilFile) try { Object.assign(byId, JSON.parse(await fs.readFile(teilFile, 'utf8'))); } catch { /* erster Lauf */ }
+  points = points.filter(p => !byId[p.id]);
   for (let i = 0; i < points.length; i += SIZE) {
     const chunk = points.slice(i, i + SIZE);
     let lastErr;
@@ -106,19 +110,21 @@ async function history(points, vars, models) {
       for (let attempt = 0; attempt < (TEMPO < 400 ? 70 : 6); attempt++) {
         try {
           const url = `${HIST}/v1/forecast?latitude=${chunk.map(p => p.lat.toFixed(4)).join(',')}&longitude=${chunk.map(p => p.lon.toFixed(4)).join(',')}&hourly=${vars.join(',')}&models=${model}&start_date=${start}&end_date=${end}&timezone=UTC&wind_speed_unit=kmh`;
-          const raw = await (await httpGet(url, { accept: 'application/json', timeoutMs: 60000, retries: 0 })).json();
+          const raw = await (await httpGet(url, { accept: 'application/json', timeoutMs: ZONE ? 180000 : 60000, retries: 0 })).json();
           const arr = Array.isArray(raw) ? raw : [raw];
           chunk.forEach((p, k) => { const n = normalize(arr[k]); if (n) byId[p.id] = n; });
           lastErr = null;
         } catch (e) {
           lastErr = e;
           if (/HTTP 429|Kontingent/.test(e.message)) { process.stdout.write(' (Open-Meteo bremst, warte 1 Minute) '); await new Promise(r => setTimeout(r, 65000)); continue; }
+          if (ZONE && attempt < 8 && /timeout|fetch failed|HTTP 5/i.test(e.message)) { process.stdout.write(' (Archiv antwortet nicht, nochmals) '); await new Promise(r => setTimeout(r, 20000)); continue; }
         }
         break;
       }
       if (!lastErr) break;
     }
     if (lastErr) throw new Error(`Prognose-Archiv (${vars.length} Variablen): ${lastErr.message}`);
+    if (teilFile) { await fs.mkdir(OUT, { recursive: true }); await fs.writeFile(teilFile, JSON.stringify(byId)); }
     process.stdout.write('.');
     await new Promise(r => setTimeout(r, Math.min(TEMPO < 400 ? 300000 : 60000, weight / TEMPO * 60000)));
   }

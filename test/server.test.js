@@ -274,7 +274,7 @@ test('Startplätze der ganzen Schweiz: Liste, ein Platz mit Angaben, nie ein Sco
     const l = await r.json();
     assert.deepEqual(l.starts.map(x => x.id).sort(), ['s1', 's2']); assert.equal(l.landungen.length, 1); assert.deepEqual(l.bySite, {});
     const p = await (await fetch(s.base + '/api/platz?id=s1')).json();
-    assert.equal(p.score, null); assert.equal(p.region, 'ti'); assert.equal(p.platz.gefahr, 'Starker Talwind'); assert.equal(p.wetter, null);
+    assert.equal(p.bewertung, null); assert.equal(p.region, 'ti'); assert.equal(p.platz.gefahr, 'Starker Talwind'); assert.equal(p.wetter, null);
     assert.equal(p.landungen[0].id, 'l1'); assert.equal(p.flaechen[0].y, 'launcharea');
     assert.equal((await fetch(s.base + '/api/platz?id=../x')).status, 404);
   } finally { await s.stop(); }
@@ -472,7 +472,7 @@ test('Benachrichtigungen: anmelden, Test, Ausrüstung fällig nur einmal, abgela
     assert.equal(th.niesen.add, 0);   // ein Flug genügt nicht
     // Trefferquote: Prognose einmal pro Tag festhalten, Kurzbewertung ohne Score bekommt den festgehaltenen Score, Urteil zählt.
     // Vormittags der Morgen-Stand für heute, sonst (heute hat dann keine kommenden Stunden mehr) der Vorabend-Stand für morgen.
-    const morning = Number(zpOf(Date.now()).hour) < 12;
+    const morning = Number(zpOf(Date.now()).hour) < 13;   // ab 13 Uhr ist die Prognose beim Vorabend-Stand (19 Uhr) höchstens 6 Stunden alt
     const snapAt = morning ? noon - 3 * 3600000 : noon + 8 * 3600000, judgeAt = morning ? noon + 7 * 3600000 : noon + 31 * 3600000;
     assert.equal(zpOf(snapAt).hour, morning ? '08' : '19');
     const dz = zpOf(morning ? noon : noon + 86400000), predDate = `${dz.year}-${dz.month}-${dz.day}`;
