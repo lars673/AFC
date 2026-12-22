@@ -16,7 +16,7 @@ final class VarioParserTests: XCTestCase {
         return nil
     }
 
-    /// Beispielsatz aus der Dokumentation (LK8000, devXCTracer.cpp), samt Original-Prüfsumme, Jahr angepasst
+    /// Beispielsatz aus der Dokumentation (LK8000, devXCTracer.cpp), Jahr angepasst. Seine gedruckte Prüfsumme (67) stimmt nicht, darum rechnet der Test sie selbst.
     func testXCTracer() {
         var p = VarioParser()
         let e = p.feed(nmea("XCTRC,2026,1,5,16,34,33,36,46.947508,7.453117,540.32,12.35,270.4,2.78,,,,964.93,98"))
@@ -32,8 +32,11 @@ final class VarioParserTests: XCTestCase {
         XCTAssertTrue(e.contains(.battery(0.98)))
     }
 
+    /// Bekannte NMEA-Beispielsätze mit ihrer Original-Prüfsumme
     func testDocumentedChecksum() {
-        XCTAssertNotNil(VarioParser.fields("$XCTRC,2015,1,5,16,34,33,36,46.947508,7.453117,540.32,12.35,270.4,2.78,,,,964.93,98*67"))
+        XCTAssertNotNil(VarioParser.fields("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"))
+        XCTAssertNotNil(VarioParser.fields("$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A"))
+        XCTAssertNil(VarioParser.fields("$GPRMC,123519,A,4807.039,N,01131.000,E,022.4,084.4,230394,003.1,W*6A"))
     }
 
     /// Ohne GPS-Empfang (0/0) gibt es Höhe und Steigen, aber keinen Punkt im Golf von Guinea.
