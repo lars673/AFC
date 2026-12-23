@@ -19,6 +19,8 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
     var onPhase: ((GoPhase, Double?, Double?) -> Void)?
     var onFlight: ((StoredFlight) -> Void)?
     var onBattery: ((Double) -> Void)?
+    /// Notfall: Zustand für die Flugkarte (Frage «Alles ok?», gemeldet, vorbei)
+    var onEmergency: (([String: Any]) -> Void)?
 
     private(set) var recording = false
     private(set) var store: FlightStore?
@@ -48,6 +50,28 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
     private var batteryWarned = false
     private var flewThisSession = false
 
+    // Notfall und Live-Link: laufen hier, damit sie auch mit dunklem Bildschirm und ohne offene Flugkarte wirken.
+    struct LiveContact: Codable { var name: String; var phone: String }
+    struct LiveConfig: Codable {
+        var pos: String; var sos: String; var ok: String; var header: String; var url: String; var name: String
+        var contacts: [LiveContact]
+        var at: Double
+    }
+    private(set) var liveCfg: LiveConfig? = nil
+    private var landings: [EmergencyPos] = []
+    private let live = LiveQueue()
+    private var watch = EmergencyWatch()
+    private let accel = CMMotionManager()
+    /// Beschleunigung: gleitender Mittelwert über 120 ms (kurze Klicks beim Anstossen zählen nicht), Spitzen der letzten Sekunden
+    private var gWin: [Double] = []
+    private var gPeaks: [(t: TimeInterval, g: Double)] = []
+    private var emDelivered = false
+    private var emText: String? = nil
+    private var emNotified = 0
+    private var emLastTry = 0.0
+    private var stopPending = false
+    static let askCategory = "AFC_SOS_ASK"
+
     private static let maxSession = 8 * 3600
     private static let beforeMs = 15.0 * 60 * 1000
 
@@ -70,6 +94,8 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
     /// Beim App-Start: Ablage öffnen, unterbrochene Flüge abschliessen (Landung = letzter Fix), alte hochgeladene löschen.
     func prepare() {
         guard store == nil else { return }
+        loadConfig()
+        registerCategories()
         do {
             let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                    appropriateFor: nil, create: true)
@@ -181,6 +207,13 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
         varioBaro.reset()
         batteryWarned = false
         flewThisSession = false
+        watch = EmergencyWatch(landings: landings)
+        live.reset()
+        emDelivered = false
+        emText = nil
+        stopPending = false
+        gWin = []
+        gPeaks = []
         recording = true
         lm.allowsBackgroundLocationUpdates = true
         lm.showsBackgroundLocationIndicator = true
@@ -198,6 +231,8 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
                                 onFoot: a.walking || a.running || a.cycling, confident: a.confidence != .low)
             }
         }
+        startAccel()
+        live.phaseChanged()
         onPhase?(.ground, nil, nil)
     }
 
@@ -237,7 +272,10 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
         lm.allowsBackgroundLocationUpdates = false
         altimeter.stopRelativeAltitudeUpdates()
         motion.stopActivityUpdates()
+        accel.stopAccelerometerUpdates()
         before = []
+        live.phaseChanged()
+        pushLive(final: true)
         onPhase?(.ground, nil, nil)
     }
 
@@ -324,8 +362,12 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
             if let i = before.firstIndex(where: { $0.t >= f.t - GoRecorder.beforeMs }), i > 0 { before.removeFirst(i) }
         }
         for e in events { handle(e) }
+        if !events.isEmpty { live.phaseChanged() }
+        emergencyStep(f, uptime: uptime)
+        if liveCfg != nil { live.add(f); pushLive() }
         if UIApplication.shared.applicationState == .active { onFix?(f) }
         checkBattery()
+        if stopPending && !emergencyHolds { stopPending = false; stop() }
     }
 
     private func handle(_ e: FlightDetector.Event) {
@@ -356,11 +398,218 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
             before = []
             onPhase?(.ground, nil, nil)
         case .stop:
+            if emergencyHolds { stopPending = true; return }   // erst aufhören, wenn die Notfall-Erkennung fertig ist
             let flew = flewThisSession
             stop()
             notify(title: "Aufnahme beendet",
                    body: flew ? "15 Minuten nach der Landung." : "3 Stunden ohne Start.")
         }
+    }
+
+    // MARK: Notfall
+
+    /// Live-Link und Landeplätze von der Flugkarte (go.js nativeConfig). Bleibt gespeichert, falls iOS die App neu startet.
+    func configure(live c: LiveConfig?, landings l: [EmergencyPos]) {
+        liveCfg = c
+        if let c = c, let d = try? JSONEncoder().encode(c) { defaults.set(d, forKey: "goLiveCfg") } else { defaults.removeObject(forKey: "goLiveCfg") }
+        if !l.isEmpty {
+            landings = l
+            watch.setLandings(l)
+            defaults.set(l.map { [$0.lat, $0.lon] }, forKey: "goLandings")
+        }
+        if c != nil { live.phaseChanged() }
+    }
+
+    /// Gespeicherte Einstellungen beim Start der App (ein Live-Link gilt höchstens 20 Stunden).
+    private func loadConfig() {
+        if let d = defaults.data(forKey: "goLiveCfg"), let c = try? JSONDecoder().decode(LiveConfig.self, from: d),
+           Date().timeIntervalSince1970 * 1000 - c.at < 20 * 3600 * 1000 {
+            liveCfg = c
+        }
+        if let raw = defaults.array(forKey: "goLandings") as? [[Double]] {
+            landings = raw.filter { $0.count == 2 }.map { EmergencyPos(lat: $0[0], lon: $0[1]) }
+        }
+    }
+
+    /// Die Erkennung hält die Aufnahme am Laufen: offene Frage, Aussenlandung unter Beobachtung oder gemeldeter Notfall
+    /// (dann sieht die Live-Seite weiter, wo der Pilot ist, höchstens 3 Stunden).
+    private var emergencyHolds: Bool {
+        if watch.busy { return true }
+        if let s = watch.sent { return Date().timeIntervalSince1970 * 1000 - s.at < 3 * 3600 * 1000 }
+        return false
+    }
+
+    private func startAccel() {
+        guard accel.isAccelerometerAvailable, !accel.isAccelerometerActive else { return }
+        accel.accelerometerUpdateInterval = 1.0 / 25
+        accel.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
+            guard let self = self, let a = data?.acceleration else { return }
+            let g = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
+            self.gWin.append(g)
+            if self.gWin.count > 3 { self.gWin.removeFirst(self.gWin.count - 3) }
+            let mean = self.gWin.reduce(0, +) / Double(self.gWin.count)
+            guard mean > 2.5 else { return }
+            let t = ProcessInfo.processInfo.systemUptime
+            self.gPeaks.append((t: t, g: mean))
+            if let i = self.gPeaks.firstIndex(where: { $0.t >= t - 10 }), i > 0 { self.gPeaks.removeFirst(i) }
+        }
+    }
+
+    private func emergencyStep(_ f: GoFix, uptime: TimeInterval) {
+        let g = gPeaks.filter { abs($0.t - uptime) <= 1.5 }.map { $0.g }.max()
+        let s = EmergencySample(t: f.t, lat: f.lat, lon: f.lon, alt: f.alt, vz: f.vz, gs: f.gs, g: g,
+                                flying: detector.phase == .flying)
+        let ev = watch.update(s)
+        if !ev.isEmpty { emergency(ev) }
+        // gemeldet, aber noch nicht angekommen (kein Empfang): alle 30 s nochmals
+        if let sent = watch.sent, !emDelivered, Date().timeIntervalSince1970 - emLastTry > 30 {
+            postSOS(reason: sent.reason, at: sent.at, pos: sent.pos)
+        }
+    }
+
+    private func emergency(_ events: [EmergencyEvent]) {
+        for e in events {
+            switch e {
+            case let .ask(reason, _, deadline):
+                askNotify(reason: reason, deadline: deadline)
+            case let .send(reason, at, pos):
+                emDelivered = false
+                emText = SwissGrid.sosText(name: liveCfg?.name ?? pilot, reason: reason, pos: pos, t: at, link: liveCfg?.url)
+                clearAskNotes()
+                postSOS(reason: reason, at: at, pos: pos)
+                sentNotify(pos: pos)
+            case .clear:
+                clearAskNotes()
+                if emDelivered { postOK() }
+                emDelivered = false
+                emText = nil
+            }
+        }
+        onEmergency?(emergencyStatus())
+    }
+
+    /// Antwort von der Flugkarte oder aus der Mitteilung: true = «Mir geht es gut», false = «Hilfe holen».
+    func emergencyAnswer(ok: Bool) {
+        let p = session.last.map { EmergencyPos(lat: $0.lat, lon: $0.lon, alt: $0.alt) }
+        emergency(watch.answer(ok: ok, t: Date().timeIntervalSince1970 * 1000, pos: p))
+    }
+
+    /// Notfallknopf in der Flugkarte.
+    func sosNow() {
+        let p = session.last.map { EmergencyPos(lat: $0.lat, lon: $0.lon, alt: $0.alt) }
+        emergency([watch.sos(t: Date().timeIntervalSince1970 * 1000, pos: p)])
+    }
+
+    func emergencyStatus() -> [String: Any] {
+        func pos(_ p: EmergencyPos?) -> Any {
+            guard let p = p else { return NSNull() }
+            return ["lat": p.lat, "lon": p.lon, "alt": p.alt.map { $0 as Any } ?? NSNull()] as [String: Any]
+        }
+        if let a = watch.ask {
+            return ["state": "ask", "reason": a.reason.rawValue, "at": a.at, "deadline": a.deadline,
+                    "total": a.deadline - a.at, "pos": pos(a.pos)]
+        }
+        if let s = watch.sent {
+            return ["state": "sent", "reason": s.reason.rawValue, "at": s.at, "pos": pos(s.pos), "delivered": emDelivered,
+                    "notified": emNotified, "text": emText.map { $0 as Any } ?? NSNull(), "live": liveCfg != nil]
+        }
+        return ["state": "watch"]
+    }
+
+    private func names() -> String {
+        let n = (liveCfg?.contacts ?? []).map { $0.name.isEmpty ? $0.phone : $0.name }
+        return n.joined(separator: " und ")
+    }
+
+    /// «Alles ok?» als Mitteilung mit zwei Knöpfen, jetzt und nochmals nach 30 und 60 s (wer am Boden liegt, merkt die erste oft nicht).
+    private func askNotify(reason: EmergencyReason, deadline: Double) {
+        let left = max(1, Int(((deadline - Date().timeIntervalSince1970 * 1000) / 60_000).rounded()))
+        let who = names()
+        let c = UNMutableNotificationContent()
+        c.title = "Alles ok?"
+        c.body = "\(reason.text). Antwortest du nicht, meldet AFC Go in \(left) \(left == 1 ? "Minute" : "Minuten") einen Notfall\(who.isEmpty ? "" : " an " + who)."
+        c.sound = .default
+        c.categoryIdentifier = GoRecorder.askCategory
+        c.interruptionLevel = .timeSensitive
+        c.threadIdentifier = "afc-sos"
+        let center = UNUserNotificationCenter.current()
+        for (i, delay) in [0.0, 30, 60].enumerated() {
+            let trigger = delay > 0 ? UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false) : nil
+            center.add(UNNotificationRequest(identifier: "afc-sos-ask-\(i)", content: c, trigger: trigger))
+        }
+    }
+
+    private func clearAskNotes() {
+        let ids = (0..<3).map { "afc-sos-ask-\($0)" }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        center.removeDeliveredNotifications(withIdentifiers: ids)
+    }
+
+    private func sentNotify(pos: EmergencyPos?) {
+        let c = UNMutableNotificationContent()
+        let coords = pos.flatMap { SwissGrid.lv95(lat: $0.lat, lon: $0.lon) }.map { "Koordinaten für die Rega: " + SwissGrid.format($0) + ". " } ?? ""
+        c.title = "Notfall gemeldet"
+        c.body = liveCfg != nil
+            ? "Deine Position ist auf deiner Live-Seite\(names().isEmpty ? "" : ", " + names() + " wird benachrichtigt"). \(coords)Rega 1414."
+            : "Ohne Live-Link kann AFC Go niemanden benachrichtigen. Ruf die Rega an: 1414. \(coords)"
+        c.sound = .default
+        c.interruptionLevel = .timeSensitive
+        c.threadIdentifier = "afc-sos"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "afc-sos-sent", content: c, trigger: nil))
+    }
+
+    private func postSOS(reason: EmergencyReason, at: Double, pos: EmergencyPos?) {
+        emLastTry = Date().timeIntervalSince1970
+        guard let c = liveCfg, let url = URL(string: c.sos) else { return }
+        var body: [String: Any] = ["reason": reason.rawValue, "t": at]
+        if let p = pos { body["lat"] = p.lat; body["lon"] = p.lon; if let a = p.alt { body["alt"] = a } }
+        post(url, header: c.header, body: body) { [weak self] status, json in
+            guard let self = self, status == 200 else { return }
+            self.emDelivered = true
+            if let n = json?["notified"] as? Int { self.emNotified = n }
+            if let t = json?["text"] as? String { self.emText = t }
+            self.onEmergency?(self.emergencyStatus())
+        }
+    }
+
+    private func postOK() {
+        guard let c = liveCfg, let url = URL(string: c.ok) else { return }
+        post(url, header: c.header, body: [:]) { _, _ in }
+    }
+
+    // MARK: Live-Link
+
+    /// Punkte an den Server: alle 15 s in der Luft, alle 60 s am Boden, sofort bei Start und Landung; ohne Empfang später.
+    private func pushLive(final: Bool = false) {
+        guard let c = liveCfg, let url = URL(string: c.pos) else { return }
+        let now = Date().timeIntervalSince1970 * 1000
+        guard live.due(now: now, flying: detector.phase == .flying) else { return }
+        let b = live.batch()
+        var body: [String: Any] = ["fx": b.fixes, "phase": (final ? GoPhase.ground : phase).rawValue,
+                                   "takeoffAt": AFCGoValue.num(takeoffAt), "landedAt": AFCGoValue.num(landedAt)]
+        if let bt = battery { body["batt"] = bt }
+        post(url, header: c.header, body: body) { [weak self] status, _ in
+            guard let self = self else { return }
+            let t = Date().timeIntervalSince1970 * 1000
+            if status == 200 { self.live.sent(upTo: b.upTo, now: t) }
+            else if status == 403 || status == 404 { self.live.sent(upTo: b.upTo, now: t); self.liveCfg = nil; self.defaults.removeObject(forKey: "goLiveCfg") }   // Link abgelaufen
+            else { self.live.failed(now: t) }
+        }
+    }
+
+    /// POST mit dem Schlüssel des Live-Links. done läuft auf dem Hauptthread: (HTTP-Status oder 0 ohne Netz, Antwort).
+    private func post(_ url: URL, header: String, body: [String: Any], done: @escaping (Int, [String: Any]?) -> Void) {
+        var r = URLRequest(url: url, timeoutInterval: 20)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue(header, forHTTPHeaderField: "X-AFC-Live")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: r) { data, resp, _ in
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            DispatchQueue.main.async { done(status, json) }
+        }.resume()
     }
 
     // MARK: Akku und Mitteilungen
@@ -387,6 +636,14 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
     }
 
+    /// Knöpfe in der Mitteilung «Alles ok?» (die Antwort kommt über AppDelegate auch bei gesperrtem iPhone an).
+    private func registerCategories() {
+        let ok = UNNotificationAction(identifier: "OK", title: "Mir geht es gut", options: [])
+        let help = UNNotificationAction(identifier: "HELP", title: "Hilfe holen", options: [.destructive])
+        let cat = UNNotificationCategory(identifier: GoRecorder.askCategory, actions: [ok, help], intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([cat])
+    }
+
     // MARK: Hilfen
 
     static func duration(_ ms: Double) -> String {
@@ -407,6 +664,14 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
         let bytes = Mirror(reflecting: u.machine).children.compactMap { $0.value as? Int8 }
             .prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
         return String(decoding: bytes, as: UTF8.self)
+    }
+}
+
+/// Zahl für JSON (nie NaN oder nil)
+enum AFCGoValue {
+    static func num(_ v: Double?) -> Any {
+        if let v = v, v.isFinite { return v }
+        return NSNull()
     }
 }
 
