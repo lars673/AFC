@@ -78,7 +78,28 @@ test('OJP: Haltestellen-Nummer statt Koordinate und Selbsttest ohne Pilotendaten
   const bodies = [];
   const oev = createOev({ key: 'k', fetchImpl: async (u, o) => { bodies.push(o.body); return { ok: true, status: 200, text: async () => '<OJP><ErrorCondition><TripProblemType>TRIP_NOTRIPFOUND</TripProblemType></ErrorCondition></OJP>' }; } });
   const r = await oev.selfTest();
-  assert.equal(bodies.length, 3);
+  assert.ok(bodies.length >= 3);
   assert.equal(r.bernThunNummer.error, 'TRIP_NOTRIPFOUND');
   assert.deepEqual(oev.selbsttest(), r);
+});
+
+test('OJP: ohne Verbindung auf die nächste Haltestelle legen und Fussweg einrechnen', async () => {
+  const { createOev } = await import('../lib/oev.js');
+  const trip = '<OJP><TripResult><Trip><Duration>PT20M</Duration><StartTime>2026-12-24T09:00:00Z</StartTime><EndTime>2026-12-24T09:20:00Z</EndTime><Leg><TimedLeg><LegBoard><StopPointName><Text>Beatenberg</Text></StopPointName><ServiceDeparture><TimetabledTime>2026-12-24T09:00:00Z</TimetabledTime></ServiceDeparture></LegBoard><LegAlight><StopPointName><Text>Interlaken</Text></StopPointName><ServiceArrival><TimetabledTime>2026-12-24T09:20:00Z</TimetabledTime></ServiceArrival></LegAlight><Service><Mode><PtMode>bus</PtMode></Mode><PublishedServiceName><Text>101</Text></PublishedServiceName></Service></TimedLeg></Leg></Trip></TripResult></OJP>';
+  const none = '<OJP><ErrorCondition><TripProblemType>TRIP_NOTRIPFOUND</TripProblemType></ErrorCondition></OJP>';
+  const stop = '<OJP><PlaceResult><Place><StopPlace><StopPlaceRef>8571234</StopPlaceRef><StopPlaceName><Text>Beatenberg</Text></StopPlaceName></StopPlace><GeoPosition><Longitude>7.8250</Longitude><Latitude>46.7000</Latitude></GeoPosition></Place></PlaceResult></OJP>';
+  const far = '<OJP><PlaceResult><Place><StopPlace><StopPlaceRef>99</StopPlaceRef><StopPlaceName><Text>Weit</Text></StopPlaceName></StopPlace><GeoPosition><Longitude>9.0</Longitude><Latitude>47.5</Latitude></GeoPosition></Place></PlaceResult></OJP>';
+  const seen = [];
+  const oev = createOev({ key: 'k', fetchImpl: async (u, o) => {
+    const b = o.body; seen.push(b.includes('LocationInformation') ? 'lir' : b.includes('StopPlaceRef') ? 'trip-halt' : 'trip-geo');
+    const txt = b.includes('LocationInformation') ? (b.includes('46.700900') ? stop : far) : b.includes('StopPlaceRef') ? trip : none;
+    return { ok: true, status: 200, text: async () => txt };
+  } });
+  const r = await oev.trips({ lat: 46.7009, lon: 7.8196, name: 'Amisbühl' }, { lat: 46.6907, lon: 7.8692, name: 'Interlaken' }, '2026-12-24T09:00:00Z', false);
+  assert.equal(r.trips.length, 1);
+  assert.ok(r.trips[0].viaStops);
+  assert.equal(r.trips[0].legs[0].kind, 'walk');
+  assert.ok(r.trips[0].legs[0].min > 0 && r.trips[0].legs[0].min < 20);
+  assert.ok(Date.parse(r.trips[0].dep) < Date.parse('2026-12-24T09:00:00Z'));
+  assert.deepEqual(seen, ['trip-geo', 'lir', 'lir', 'trip-halt']);
 });
