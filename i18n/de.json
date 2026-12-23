@@ -2118,6 +2118,9 @@
   "Das Briefing konnte nicht geladen werden:": [
    "app-filme.js"
   ],
+  "Das Fenster läuft schon: mit der nächsten Verbindung bleibt nur noch wenig Flugzeit.": [
+   "app-flugtag.js"
+  ],
   "Das Flugbuch ist noch leer": [
    "app-aktionen.js"
   ],
@@ -2945,6 +2948,9 @@
   ],
   "Erster Start": [
    "app-gruppe.js"
+  ],
+  "Es reicht nicht mehr gut ins Flugfenster: weniger als 30 Minuten Flugzeit.": [
+   "app-flugtag.js"
   ],
   "Es verschwindet bei allen Schülern, samt den Quiz-Antworten.": [
    "app-aktionen.js"
@@ -4054,6 +4060,9 @@
   ],
   "Heute ohne Fenster": [
    "app-filme.js"
+  ],
+  "Heute reicht es nirgends mehr rechtzeitig ins Flugfenster.": [
+   "app-flugtag.js"
   ],
   "Hier anmelden": [
    "app-konto.js"
@@ -5681,6 +5690,9 @@
    "app-flugtag.js",
    "app-plaetze.js",
    "app.js"
+  ],
+  "Morgen planen": [
+   "app-flugtag.js"
   ],
   "Morgen-Abgleich (Test)": [
    "app-flugbuch.js"

@@ -415,7 +415,7 @@ document.addEventListener('click', async e => {
     }
     case 'routeoff': routeOff(); break;
     case 'rtmode': case 'rtkind': case 'rtdraw': case 'rtcalc': case 'rtadd': case 'rtdel': case 'rtring': case 'rtgo': case 'rtsave': case 'rtshare': case 'rtexport': case 'rtdl': case 'rtcopy': case 'rtmine': case 'rtload': case 'rtrm': case 'rtsuggest': case 'rtpick': rtAction(a, b); break;
-    case 'flugtag': case 'fthome': case 'ftpick': case 'fthere': case 'ftmode': case 'ftics': case 'ftshare': case 'ftroute': ftAction(a, b); break;
+    case 'flugtag': case 'fthome': case 'ftpick': case 'fthere': case 'ftmode': case 'ftics': case 'ftshare': case 'ftroute': case 'ftmorgen': ftAction(a, b); break;
     case 'thermal': { const m = b.dataset.mode; T.modes.has(m) ? T.modes.delete(m) : T.modes.add(m); if (m === 'thermal') { if (T.modes.has('thermal')) T.modes.add('sun'); else T.modes.delete('sun'); }   // Sonne und Schatten gehören zur Thermik und folgen der Tageszeit (Lars 2026-11-26)
       store.set('thermal', [...T.modes]); updateThermal(); break; }
     case 'logdel': { const log = store.get('log', []); log.splice(Number(b.dataset.i), 1); store.set('log', log); renderProfile(); break; }

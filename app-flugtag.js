@@ -36,9 +36,10 @@ function ftLanding(site) {
 /** Drehbuch für einen Startplatz rechnen. */
 async function ftPlanFor(site, home, date) {
   const best = site.days[S.day]?.best, from = Math.max(best.from, 9), to = best.to;
+  const nowH = isToday() ? zhNow().hour + new Date().getMinutes() / 60 : null;
   const land = ftLanding(site), bahn = typeof bahnDay === 'function' ? bahnDay(site.id) : null;
   const lastUp = bahn?.last ? +bahn.last.slice(0, 2) + +bahn.last.slice(3, 5) / 60 : null;
-  const p = { site, best, land, bahn, startH: from + 0.5, flyFrom: from + 0.5, flyTo: Math.min(to, 17), travel: null, home: null, last: null, est: false };
+  const p = { site, best, land, bahn, startH: from + 0.5, flyFrom: from + 0.5, flyTo: to, travel: null, home: null, last: null, est: false };
   const site0 = { lat: site.lat, lon: site.lon, name: site.name }, land0 = land && { lat: land.lat, lon: land.lon, name: land.name };
   if (FT.mode === 'oev') {
     // hin: so ankommen, dass man zum Fensterbeginn (plus 30 min zum Auslegen) startbereit ist
@@ -53,16 +54,25 @@ async function ftPlanFor(site, home, date) {
       if (l) p.last = { dep: ftHour(l.dep), arr: ftHour(l.arr) };
     }
     if (!t) p.est = true;
+    // heute: die vorgeschlagene Verbindung ist schon weg -> nächste ab jetzt
+    if (t && nowH != null && p.travel.dep < nowH) {
+      const nx = (await ftOev(home, site0, date, nowH + 0.08, false))?.[0];
+      if (nx) p.travel = { dep: ftHour(nx.dep), arr: ftHour(nx.arr), min: nx.min, legs: nx.legs, transfers: nx.transfers };
+      else p.travel = null;
+    }
   }
   if (!p.travel) {
     const m = autoMinC(home, site0) + (FT.mode === 'oev' ? 25 : 30);   // plus Bahn hinauf
-    p.travel = { dep: p.startH - m / 60, arr: p.startH, min: m, est: true };
+    const dep = Math.max(p.startH - m / 60, nowH != null ? nowH + 0.08 : -1);
+    p.travel = { dep, arr: dep + m / 60, min: m, est: true };
     p.est = true;
   }
+  p.flyFrom = Math.max(p.flyFrom, p.travel.arr + (p.travel.arr > p.startH + 0.01 ? 0.25 : 0));
+  if (p.flyFrom > p.flyTo - 0.5) p.tooLate = true;   // weniger als 30 min Flugzeit
   if (!p.home && land0) { const m = autoMinC(land0, home) + (FT.mode === 'oev' ? 20 : 15); p.home = { dep: p.flyTo + 0.5, arr: p.flyTo + 0.5 + m / 60, min: m, est: true }; }
   if (lastUp != null && p.travel.arr > lastUp - 0.1) p.bahnLate = true;
   if (bahn?.k === 'zu') p.bahnZu = true;
-  p.value = best.score - Math.max(0, (p.travel.min - 60)) / 8 - (p.bahnZu ? 40 : 0) - (p.bahnLate ? 30 : 0) - Math.max(0, p.flyFrom - from - 0.5) * 6;
+  p.value = best.score - Math.max(0, (p.travel.min - 60)) / 8 - (p.bahnZu ? 40 : 0) - (p.bahnLate ? 30 : 0) - (p.tooLate ? 60 : 0) - Math.max(0, p.flyFrom - from - 0.5) * 6;
   return p;
 }
 function autoMinC(a, b) { return Math.round(ftKm(a, b) * 1.35 / 55 * 60 + 5); }
@@ -73,10 +83,11 @@ async function flugtagOpen() {
   const req = ++FT.req, date = S.plan?.dates?.[S.day];
   dlg('#msgDlg', `<div class="dlg-in ft">${dlgHead(`Flugtag ${esc(dayName(S.day))}`)}${ftHeadRow(home)}<div class="ft-load" aria-live="polite"><span class="spin" aria-hidden="true"></span> AFC sucht den besten Plan: Wetter, Bahnen, Anreise und Heimweg …</div></div>`);
   // je Gebiet der beste Startplatz, der heute in Frage kommt
-  const byArea = new Map();
+  const byArea = new Map(), nowH = isToday() ? zhNow().hour + new Date().getMinutes() / 60 : null;
   for (const s of S.plan?.sites || []) {
     const b = s.days[S.day]?.best;
     if (!b || s.blocked || b.score < 55 || !num(s.lat)) continue;
+    if (nowH != null && nowH + 0.08 + (autoMinC(home, s) + 25) / 60 + 0.25 > b.to - 0.5) continue;   // heute: weniger als 30 min Flugzeit übrig
     const cur = byArea.get(s.area);
     if (!cur || b.score > cur.days[S.day].best.score) byArea.set(s.area, s);
   }
@@ -97,7 +108,9 @@ async function flugtagOpen() {
     return;
   }
   if (!pre.length) {
-    $('#msgDlg .ft-load').outerHTML = `<p>${esc(dayName(S.day))} kommt kein Startplatz in Frage (Score unter 55 oder gesperrt). Schau in den Wochenblick oder plane einen anderen Tag.</p>`;
+    $('#msgDlg .ft-load').outerHTML = nowH != null
+      ? `<p>Heute reicht es nirgends mehr rechtzeitig ins Flugfenster.</p><div class="sheet-act"><button type="button" class="btn" data-act="ftmorgen">Morgen planen</button></div>`
+      : `<p>${esc(dayName(S.day))} kommt kein Startplatz in Frage (Score unter 55 oder gesperrt). Schau in den Wochenblick oder plane einen anderen Tag.</p>`;
     return;
   }
   const plans = [];
@@ -135,7 +148,7 @@ function ftPlanHtml(p, i, home, date, kind = i === 0 ? 'best' : 'alt') {
     p.land && { t: p.flyTo, ic: 'land', h: `Landung ${esc(p.land.name)}`, s: `${p.land.alt ?? '–'} m${p.land.main ? ' · Hauptlandeplatz' : ''}` },
     p.home && { t: p.home.dep, ic: 'home', h: `Heimweg${est(p.home)}`, s: `${p.home.legs ? ftLegsTxt(p.home.legs) + ' · ' : ''}zuhause um ${hhmm(p.home.arr)}${p.last ? ` · letzte Verbindung ${hhmm(p.last.dep)}` : ''}` }
   ].filter(Boolean);
-  const warn = [p.bahnZu && 'Die Bahn fährt an diesem Tag nicht: nur zu Fuss oder mit Shuttle.', p.bahnLate && `Du kommst nach der letzten Bergfahrt (${esc(p.bahn.last)}) an.`, p.flyFrom > b.from + 1.5 && 'Du kommst erst spät im Fenster an. Früher fahren lohnt sich.'].filter(Boolean);
+  const warn = [p.bahnZu && 'Die Bahn fährt an diesem Tag nicht: nur zu Fuss oder mit Shuttle.', p.bahnLate && `Du kommst nach der letzten Bergfahrt (${esc(p.bahn.last)}) an.`, p.tooLate ? 'Es reicht nicht mehr gut ins Flugfenster: weniger als 30 Minuten Flugzeit.' : p.flyFrom > b.from + 1.5 && (isToday() && p.travel.dep <= (zhNow().hour + new Date().getMinutes() / 60) + 0.2 ? 'Das Fenster läuft schon: mit der nächsten Verbindung bleibt nur noch wenig Flugzeit.' : 'Du kommst erst spät im Fenster an. Früher fahren lohnt sich.')].filter(Boolean);
   const oevQ = FT.mode === 'oev' && p.est ? `<a class="btn sec sm" href="${esc(sbbLink(home, { name: s.name, lat: s.lat, lon: s.lon }, date, p.startH, true))}" target="_blank" rel="noopener">SBB-Fahrplan</a>` : '';
   return `<article class="ft-plan${kind !== 'alt' ? ' is-best' : ''}"><header><h3>${kind === 'best' ? 'Bester Plan: ' : kind === 'mine' ? 'Dein Plan: ' : ''}${esc(nmFull(s))}</h3>${pill(b.score)}</header>
     ${warn.length ? `<ul class="ft-warn">${warn.map(w => `<li>${w}</li>`).join('')}</ul>` : ''}
@@ -217,6 +230,7 @@ function rtHeimHtml(h, res) {
 function ftAction(a, b) {
   switch (a) {
     case 'flugtag': return flugtagOpen();
+    case 'ftmorgen': goDay(1); return flugtagOpen();
     case 'fthome': return ftHomeDlg(!!$('#msgDlg .ft') || !RT.task);
     case 'ftpick': { const h = FT.search?.[+b.dataset.i]; if (h) ftSetHome(h); return; }
     case 'fthere':
