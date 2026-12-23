@@ -106,6 +106,7 @@ async function introFlight() {
   if (/[?&](tab|site|quick|brief|grp)=/.test(location.search)) { applyDeepLink(location.href); history.replaceState(null, '', '/'); }
   // Klassen-Link (oder nach Anmeldung/Konto noch offen): beitreten
   { const k = new URLSearchParams(location.search).get('klasse') || store.get('klasse'); if (k && ME.user) { store.del('klasse'); history.replaceState(null, '', '/'); rawFetch('/api/auth/state?klasse=' + encodeURIComponent(k)).then(r => r.json()).then(st => schoolJoinAsk(k, st.klasse)).catch(() => {}); } }
+  rtFromUrl();   // Link mit Route (?route=...)
   welcomeToast();
   // Alter Betrieb ohne Konten: einmal auf die Testphase hinweisen
   if (ME.state && !ME.state.auth && !store.get('setupAsked') && store.get('intro')) setTimeout(async () => {

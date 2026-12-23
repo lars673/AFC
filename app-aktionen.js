@@ -423,8 +423,8 @@ document.addEventListener('click', async e => {
       setTimeout(loadStatus, 180000);
       break;
     }
-    case 'routeoff': RT.active = false; RT.a = RT.b = RT.res = null; RT.req++; clearRoute(); mapMsg(''); $('#mapSheet').hidden = true; break;
-    case 'rtmode': RT.mode = b.dataset.v; computeRoute(); break;
+    case 'routeoff': routeOff(); break;
+    case 'rtmode': case 'rtkind': case 'rtdraw': case 'rtcalc': case 'rtadd': case 'rtdel': case 'rtring': case 'rtgo': case 'rtsave': case 'rtshare': case 'rtexport': case 'rtdl': case 'rtcopy': case 'rtmine': case 'rtload': case 'rtrm': case 'rtsuggest': case 'rtpick': rtAction(a, b); break;
     case 'thermal': { const m = b.dataset.mode; T.modes.has(m) ? T.modes.delete(m) : T.modes.add(m); if (m === 'thermal') { if (T.modes.has('thermal')) T.modes.add('sun'); else T.modes.delete('sun'); }   // Sonne und Schatten gehören zur Thermik und folgen der Tageszeit (Lars 2026-11-26)
       store.set('thermal', [...T.modes]); updateThermal(); break; }
     case 'logdel': { const log = store.get('log', []); log.splice(Number(b.dataset.i), 1); store.set('log', log); renderProfile(); break; }

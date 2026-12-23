@@ -3,6 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normTask, optimizedDistance, faiCheck, shapeTask, sketchToTask, toXctsk, toXctskQr, fromXctskQr, toGpx, toCup, encodeTask, decodeTask, taskProgress, dist, move } from '../lib/task.js';
 import { planRoute, planTask } from '../lib/route.js';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startMock } from './mock-upstream.js';
 
 const NIEDERHORN = { lat: 46.7106, lon: 7.7712, name: 'Niederhorn', alt: 1950 };
 
@@ -154,4 +159,44 @@ test('Routen 2.0: scheitert ein Abschnitt, sagt die Antwort welcher', () => {
   assert.equal(r.failedLeg, 2);
   assert.match(r.reason, /Abschnitt 2 \(Mitte → Hinter der Wand\)/);
   assert.equal(r.legs[0].ok, true);
+});
+
+async function serve(port, env = {}) {
+  const mock = await startMock('good');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afc-rt-'));
+  const base = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['server.js'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, PORT: String(port), AFC_DATA_DIR: dir, AFC_OPENMETEO_URL: mock.url, AFC_SMN_URL: mock.url, AFC_STATION_META_URL: mock.url + '/meta_stations.csv', AFC_UPDATE_CHECK: '0', AFC_AIRSPACE_URL: mock.url, AFC_OBSTACLE_URL: mock.url + '/ch.bazl.luftfahrthindernis/luftfahrthindernis/luftfahrthindernis_4326.kmz', AFC_BACKUP_DIR: '', XPC_SERVICE_NAME: '', AFC_AUTOSTART: '', AFC_GO: '', ...env }, stdio: 'ignore' });
+  const json = async (method, p, body, cookie) => {
+    const r = await fetch(base + p, { method, headers: { 'X-AFC-Client': 'testgeraet-12345', 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const set = r.headers.get('set-cookie');
+    return { status: r.status, json: await r.json().catch(() => null), cookie: set ? set.split(';')[0] : null };
+  };
+  for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/plan')).status === 200) break; } catch {} await new Promise(r => setTimeout(r, 250)); }
+  return { json, stop: async () => { const gone = new Promise(r => child.once('exit', r)); child.kill(); await gone; await mock.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } };
+}
+
+test('Routen speichern im Konto: nur eigene, geprüft, gelöscht mit dem Konto', async () => {
+  const s = await serve(18947);
+  try {
+    assert.equal((await fetch('http://127.0.0.1:18947/task.js')).status, 200, 'Modul wird ausgeliefert');
+    assert.equal((await s.json('GET', '/api/me/routen')).status, 401);
+    const A = (await s.json('POST', '/api/auth/setup', { name: 'Lars', email: 'lars@test.ch', password: 'Niesen-Soaring' })).cookie;
+    const t = { kind: 'dreieck', name: 'Hausrunde', pts: [NIEDERHORN, { lat: 46.75, lon: 7.9 }, { lat: 46.68, lon: 7.95 }] };
+    const put = await s.json('PUT', '/api/me/routen/rt-abc123', t, A);
+    assert.equal(put.status, 200);
+    assert.equal(put.json.pts.length, 4, 'geschlossen');
+    assert.equal((await s.json('PUT', '/api/me/routen/rt-abc123', { ...t, name: 'Hausrunde 2' }, A)).status, 200);
+    assert.equal((await s.json('PUT', '/api/me/routen/x', t, A)).status, 404, 'zu kurze Kennung');
+    assert.equal((await s.json('PUT', '/api/me/routen/rt-kaputt', { pts: [] }, A)).status, 400);
+    const list = await s.json('GET', '/api/me/routen', null, A);
+    assert.deepEqual(list.json.items.map(x => x.name), ['Hausrunde 2']);
+    const inv = await s.json('POST', '/api/admin/invite', { note: 'Beat' }, A);
+    const B = (await s.json('POST', '/api/auth/register', { invite: inv.json.code, name: 'Beat', email: 'beat@test.ch', password: 'Grindelwald-1', terms: 'on' })).cookie;
+    assert.deepEqual((await s.json('GET', '/api/me/routen', null, B)).json.items, [], 'fremde Routen sieht niemand');
+    assert.equal((await s.json('DELETE', '/api/me/routen/rt-abc123', null, B)).status, 200);
+    assert.equal((await s.json('GET', '/api/me/routen', null, A)).json.items.length, 1, 'Beat kann Lars nichts löschen');
+    assert.equal((await s.json('GET', '/api/me/export', null, A)).json.routen.length, 1, 'gehört zu «Meine Daten»');
+    assert.equal((await s.json('DELETE', '/api/me/routen/rt-abc123', null, A)).status, 200);
+    assert.equal((await s.json('GET', '/api/me/routen', null, A)).json.items.length, 0);
+  } finally { await s.stop(); }
 });
