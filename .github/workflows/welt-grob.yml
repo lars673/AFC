@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: pip install -q numpy==2.5.3 pillow==13.0.0 rasterio==1.5.2 scipy==1.18.1 shapely==2.2.0
+      - run: pip install -q numpy==2.5.3 pillow==13.0.0 pyogrio==0.13.0 rasterio==1.5.2 scipy==1.18.1 shapely==2.2.0
       - uses: actions/download-artifact@v4
         with:
           name: grund-${{ matrix.blatt }}
