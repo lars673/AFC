@@ -156,8 +156,8 @@ function goPrepHtml() {
   const off = GO.off ?? null, info = GO.offInfo, near = goNear()?.s, c = goLiveCfg(), st = goStation(), cs = goContacts();
   const offRow = GO.offBusy
     ? `<div class="go-prep-r"><b>Gebiet wird gespeichert</b><span class="go-bar"><i style="width:${Math.round(GO.offBusy.done / Math.max(1, GO.offBusy.total) * 100)}%"></i></span><small>${GO.offBusy.done} von ${GO.offBusy.total} Teilen</small><button type="button" class="linkbtn" data-act="gooffstop">Abbrechen</button></div>`
-    : info ? `<div class="go-prep-r"><b>✓ Ohne Empfang bereit</b><small>${esc(info.name || 'Gebiet')} · ${info.mb} MB · gespeichert ${new Date(info.at).toLocaleString('de-CH', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}${info.failed ? ` · ${info.failed} Teile fehlen` : ''}</small><button type="button" class="linkbtn" data-act="gooff">Neu laden${near && near.name !== info.name ? ' für ' + esc(nm(near)) : ''}</button></div>`
-      : `<div class="go-prep-r"><b>Ohne Empfang fliegen</b><small>Karte, Lufträume, Kabel und Gelände rund um ${near ? esc(nm(near)) : 'deinen Standort'} aufs Handy laden${off ? ` (etwa ${off.mb} MB, am besten im WLAN)` : ''}.</small><button type="button" class="btn sec" data-act="gooff"${near || S.pos ? '' : ' disabled'}>Gebiet speichern</button></div>`;
+    : info ? `<div class="go-prep-r"><b>✓ Ohne Empfang bereit</b><small>${esc(info.name || 'Gebiet')} · ${info.mb} MB · gespeichert ${new Date(info.at).toLocaleString('de-CH', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}${info.route ? ' · mit Route' : ''}${info.failed ? ` · ${info.failed} Teile fehlen` : ''}</small><button type="button" class="linkbtn" data-act="gooff">Neu laden${near && near.name !== info.name ? ' für ' + esc(nm(near)) : ''}</button></div>`
+      : `<div class="go-prep-r"><b>Ohne Empfang fliegen</b><small>Karte, Lufträume, Kabel und Gelände rund um ${near ? esc(nm(near)) : 'deinen Standort'} aufs Handy laden${goRoutePts().length ? ', dazu entlang deiner Route' : ''}${off ? ` (etwa ${off.mb} MB, am besten im WLAN)` : ''}.</small><button type="button" class="btn sec" data-act="gooff"${near || S.pos ? '' : ' disabled'}>Gebiet speichern</button></div>`;
   const liveRow = !ME.user ? '' : `<label class="go-prep-r go-tg"><input type="checkbox" data-act="golive"${c?.share ? ' checked' : ''}><span><b>Live-Link für zuhause</b><small>Partner oder Rückholer sehen ohne App, wo du bist und wo du landest.</small></span></label>
     ${c?.share ? `<div class="go-prep-r go-lnk"><code>${esc(c.url)}</code><button type="button" class="btn sec" data-act="golivesend">Link teilen</button></div>` : ''}`;
   const stRow = !ME.user ? '' : `<label class="go-prep-r go-tg"><input type="checkbox" data-act="gostation"${st ? ' checked' : ''}><span><b>Wetterstation sein</b><small>${st == null ? 'Neu: ' : ''}Deine Kreise zeigen anderen AFC-Piloten ohne Namen, wo es steigt und wie der Wind oben weht.</small></span></label>`;
@@ -167,21 +167,36 @@ function goPrepHtml() {
 async function goOffInit() {
   try {
     const m = await import('/go-offline.js'), near = goNear()?.s, p = near || (S.pos ? { lat: S.pos[0], lon: S.pos[1] } : null);
-    GO.offInfo = m.savedInfo(); GO.off = p ? m.estimate(p) : null;
+    GO.offInfo = m.savedInfo(); GO.off = p ? m.estimate(p, goRoutePts()) : null;
     const box = $('#goPrep'); if (box && !GO.offBusy) box.innerHTML = goPrepHtml();
   } catch { /* alter Browser */ }
+}
+/** Punkte entlang der Route für AFC Go (alle 3 km), damit die Karte auch unterwegs ohne Empfang da ist. */
+function goRoutePts() {
+  const t = window.AFCTask?.normTask?.(store.get('goTask', null));
+  if (!t) return [];
+  const out = [];
+  for (let i = 0; i < t.pts.length; i++) {
+    const a = t.pts[i], b = t.pts[i + 1];
+    out.push({ lat: a.lat, lon: a.lon });
+    if (!b) break;
+    const n = Math.min(40, Math.floor(window.AFCTask.dist(a, b) / 3000));
+    for (let k = 1; k < n; k++) out.push({ lat: a.lat + (b.lat - a.lat) * k / n, lon: a.lon + (b.lon - a.lon) * k / n });
+  }
+  return out;
 }
 async function goOffSave() {
   if (GO.offBusy) return;
   const m = await import('/go-offline.js'), near = goNear()?.s, p = near ? { lat: near.lat, lon: near.lon } : S.pos ? { lat: S.pos[0], lon: S.pos[1] } : null;
   if (!p) { toast('Zuerst Standort zeigen'); return; }
   const ac = new AbortController(); GO.offAbort = ac;
-  GO.offBusy = { done: 0, total: m.estimate(p).tiles + 2 };
+  const pts = goRoutePts();
+  GO.offBusy = { done: 0, total: m.estimate(p, pts).tiles + 2 };
   const draw = () => { const box = $('#goPrep'); if (box) box.innerHTML = goPrepHtml(); };
   draw();
   const reg = regFor(p.lat, p.lon) || REG.id;
   try {
-    GO.offInfo = await m.saveArea({ center: p, name: near ? nm(near) : 'Standort', data: [['/terrain-grid.bin' + regQ(reg, true), '/terrain-grid.bin' + regQ(reg, true)]], signal: ac.signal, onProgress: x => { GO.offBusy = x; draw(); } });
+    GO.offInfo = await m.saveArea({ center: p, pts, name: near ? nm(near) : 'Standort', data: [['/terrain-grid.bin' + regQ(reg, true), '/terrain-grid.bin' + regQ(reg, true)]], signal: ac.signal, onProgress: x => { GO.offBusy = x; draw(); } });
     toast(GO.offInfo.failed ? `Gespeichert, ${GO.offInfo.failed} Teile fehlen. Nochmals versuchen, wenn der Empfang besser ist.` : 'Gebiet gespeichert: AFC Go geht jetzt auch ohne Empfang');
   } catch (e) { if (e.name !== 'AbortError') toast(errTxt(e)); }
   GO.offBusy = null; GO.offAbort = null;
