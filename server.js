@@ -81,7 +81,7 @@ import { applyPendingImport, umzugCodeOk, UMZUG_FILE, UMZUG_MAX } from './lib/um
 import { newLive, parseLiveHeader, keyOk, cleanFixes, mergeFixes, asFix, placeName, phoneKey, publicView, LIVE } from './lib/golive.js';
 import { thermalsFromFixes, recentThermals } from './lib/thermik.js';
 import { sosText, REASON_TEXT } from './lib/notfall.js';
-import { smsConfig, sendSms, smsBlocked, alarmSms, clearSms, smsCredits } from './lib/sms.js';
+import { smsConfig, sendSms, smsBlocked, e164, alarmSms, clearSms, smsCredits } from './lib/sms.js';
 import { parseIgc } from './lib/igc.js';
 import { hashPassword, verifyPassword, passwordProblem, newToken, tokenHash, newCode, newId, parseCookies, cleanEmail, cleanName, cleanProfile, cleanUserPrefs, cleanPhoto, cleanFeedback, cleanClientError, wingLoading, FEEDBACK_KINDS, NOFLY_REASONS, LICENSES, STYLES } from './lib/auth.js';
 import { serverT, istSprache } from './lib/i18n.js';
@@ -3729,13 +3729,11 @@ async function sosSms(e, clear = false) {
   const cfg = smsConfig();
   if (!cfg) return { n: 0, names: [], error: 'aus' };
   const s = e.data.sos || {}, kind = clear ? 'clear' : 'alarm', now = Date.now();
-  let to;
-  if (clear) to = s.sms?.to || [];
-  else {
-    const u = dbGet('SELECT profile FROM users WHERE id=?', [e.row.uid]);
-    const pr = cleanProfile(JSON.parse(u?.profile || '{}'));
-    to = [[pr.emergName, pr.emergPhone], [pr.emerg2Name, pr.emerg2Phone]].filter(c => c[1]).map(([name, phone]) => ({ name: name || '', phone }));
-  }
+  // Nur gültige Nummern: sonst hiesse es «Beat hat eine SMS bekommen», obwohl keine rausging. Im Notfall gemerkt wird nur der Platz im Profil (0, 1), nie die Nummer.
+  const u = dbGet('SELECT profile FROM users WHERE id=?', [e.row.uid]);
+  const pr = cleanProfile(JSON.parse(u?.profile || '{}')), seen = new Set();
+  const to = [[pr.emergName, pr.emergPhone], [pr.emerg2Name, pr.emerg2Phone]].map(([name, phone], slot) => ({ name: name || (slot ? 'Zweiter Kontakt' : 'Notfallkontakt'), phone: e164(phone), slot }))
+    .filter(c => c.phone && !seen.has(c.phone) && seen.add(c.phone) && (!clear || s.sms?.to?.some(x => x.slot === c.slot)));
   if (!to.length) return { n: 0, names: [], error: 'keine Kontakte' };
   dbRun('DELETE FROM sms_log WHERE at<?', [now - 90 * 86400000]);
   const log = dbAll('SELECT uid, at, n, kind FROM sms_log WHERE at>? AND ok=1', [now - 86400000]);
@@ -3745,8 +3743,8 @@ async function sosSms(e, clear = false) {
   const r = await sendSms(cfg, to.map(c => c.phone), text);
   dbRun('INSERT INTO sms_log VALUES (?,?,?,?,?,?)', [now, e.row.uid, kind, r.sent.length, r.ok ? 1 : 0, r.error]);
   if (!r.ok) { console.error('Notfall-SMS', r.error); return { n: 0, names: [], error: r.error }; }
-  if (!clear) { s.sms = { at: now, to }; liveSave(e, true); }
-  return { n: r.sent.length, names: to.map(c => c.name || c.phone), error: null };
+  if (!clear) { s.sms = { at: now, to: to.map(({ name, slot }) => ({ name, slot })) }; liveSave(e, true); }
+  return { n: r.sent.length, names: to.map(c => c.name), error: null };
 }
 function liveFrom(req) {
   const h = parseLiveHeader(req.headers['x-afc-live']);
@@ -3800,7 +3798,7 @@ async function goLiveRoute(req, res, p, u) {
       e.data.link = liveUrl(req, e.row.token);
       const n = again ? 0 : await sosPush(e, req);
       // SMS: beim ersten Mal, oder nochmals versuchen, wenn sie beim ersten Mal nicht rausging
-      const sms = had ? { n: had.to.length, names: had.to.map(c => c.name || c.phone) } : await sosSms(e);
+      const sms = had ? { n: had.to.length, names: had.to.map(c => c.name) } : await sosSms(e);
       return sendJson(req, res, 200, { ok: true, link: e.data.link, notified: n, sms: sms.n, smsTo: sms.names, smsOn: !!smsConfig(), text: sosText({ name: e.data.name, reason, lat, lon, alt, t: now, link: liveUrl(req, e.row.token) }) });
     }
     if (p === '/api/go/live/ok') {

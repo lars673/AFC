@@ -12865,6 +12865,9 @@
   "Notfallknopf gedrückt": [
    "lib/notfall.js"
   ],
+  "Notfallkontakt": [
+   "server.js"
+  ],
   "Notiz": [
    "lib/logbook.js"
   ],
@@ -14363,6 +14366,9 @@
   ],
   "Zurück zur Startseite": [
    "lib/warteliste.js"
+  ],
+  "Zweiter Kontakt": [
+   "server.js"
   ]
  },
  "lernen": {

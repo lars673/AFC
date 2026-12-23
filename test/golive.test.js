@@ -160,10 +160,17 @@ test('Live-Link: anlegen, senden mit Schlüssel, öffentliche Seite, Landung mit
     await s.json('POST', '/api/go/live/sos', { reason: 'knopf', lat: 46.7, lon: 7.8 }, null, H3);
     assert.equal((await s.json('GET', `/api/l/${token}`)).json.state, 'sos');
     assert.equal(sms.length, 3, 'neuer Notfall: neue SMS');
+    // zweite Nummer unbrauchbar: nur wer wirklich eine SMS bekommt, wird genannt
+    await s.json('POST', '/api/go/live/ok', {}, null, H3);
+    assert.equal((await s.json('PUT', '/api/me', { profile: { emergName: 'Beat', emergPhone: '079 555 12 34', emerg2Name: 'Mia', emerg2Phone: '078 111' } }, A)).status, 200);
+    { const j = (await s.json('POST', '/api/go/live/sos', { reason: 'knopf', lat: 46.7, lon: 7.8 }, null, H3)).json;
+      assert.deepEqual([j.sms, j.smsTo], [1, ['Beat']]); assert.deepEqual(sms.at(-1).Recipients, ['+41795551234']); }
     assert.equal((await s.json('GET', '/api/me', null, A)).json.prefs.station, false, 'Wetterstation abgewählt');
     { const d = new DatabaseSync(path.join(s.dir, 'afc.sqlite')); const rows = d.prepare('SELECT * FROM sms_log').all(); d.close();
-      assert.deepEqual(rows.map(x => [x.kind, x.n, x.ok]), [['alarm', 2, 1], ['clear', 2, 1], ['alarm', 2, 1]]);
-      assert.ok(!JSON.stringify(rows).includes('5551234'), 'keine Nummern im Protokoll'); }
+      assert.deepEqual(rows.map(x => [x.kind, x.n, x.ok]), [['alarm', 2, 1], ['clear', 2, 1], ['alarm', 2, 1], ['clear', 2, 1], ['alarm', 1, 1]]);
+      assert.ok(!JSON.stringify(rows).includes('5551234'), 'keine Nummern im Protokoll');
+      const d2 = new DatabaseSync(path.join(s.dir, 'afc.sqlite')); const live = JSON.stringify(d2.prepare('SELECT data FROM go_live').all()); d2.close();
+      assert.ok(live.includes('Beat') && !/555 ?12 ?34|5551234/.test(live), 'keine Nummern beim Live-Link'); }
 
     // Ende
     assert.equal((await s.json('POST', '/api/go/live/end', {}, null, H3)).status, 200);
