@@ -92,6 +92,10 @@ function normalize(d) {
   for (const k of Object.keys(h)) if (k !== 'time') out[k.replace(/_(meteoswiss_icon_seamless|icon_seamless)$/, '')] = h[k];
   return out;
 }
+/** Alles beisammen: Zwischenstände von history() löschen. */
+async function teileWeg() {
+  for (const f of await fs.readdir(OUT)) if (f.startsWith(`backtest-teil-${ZTAG}${ymd(from - 2 * DAY)}-`)) await fs.rm(path.join(OUT, f), { force: true });
+}
 async function history(art, points, vars, models) {
   const byId = {};
   const start = ymd(from - 2 * DAY), end = ymd(Math.min(to + 5 * DAY, today.getTime() - DAY));
@@ -181,7 +185,7 @@ else {
   console.log(' ok');
   await fs.mkdir(OUT, { recursive: true });
   await fs.writeFile(cacheFile, JSON.stringify({ sfcSites, sfcAreas, plAreas }));
-  for (const f of await fs.readdir(OUT)) if (f.startsWith(`backtest-teil-${ZTAG}${ymd(from - 2 * DAY)}-`)) await fs.rm(path.join(OUT, f), { force: true });   // alles beisammen, Zwischenstände weg
+  await teileWeg();
 }
 
 // Böen 0 bei Wind (Open-Meteo, seit 2.12.2026) ergänzen wie live; auch bei älteren Zwischenspeichern
@@ -263,6 +267,7 @@ if (!grad || !grad.GVE) {
     const prev = JSON.parse(await fs.readFile(cacheFile, 'utf8'));
     prev.grad = grad;
     await fs.writeFile(cacheFile, JSON.stringify(prev));
+    await teileWeg();
     console.log(' ok');
   } catch (e) { console.log(` nicht verfügbar (${e.message}), ohne Föhnregel weiter`); grad = {}; }
 }
