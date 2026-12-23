@@ -82,6 +82,9 @@
   "(du hast gerade «{0}» gewählt)": [
    "app-flugbuch.js"
   ],
+  "(etwa {0} MB, am besten im WLAN)": [
+   "app-flugbuch.js"
+  ],
   "(Radar {0} Uhr)": [
    "app-karte.js"
   ],
@@ -99,6 +102,9 @@
   ],
   "(ziehen zum Verschieben)": [
    "app-routen.js"
+  ],
+  "{0} · {1} MB · gespeichert {2}{3}{4}": [
+   "app-flugbuch.js"
   ],
   "{0} · {1} von {2} benutzt · {3}": [
    "app-gruppe.js"
@@ -226,6 +232,9 @@
   ],
   "{0} Briefing-Film": [
    "app-gruppe.js"
+  ],
+  "{0} eine Mitteilung bekommen.": [
+   "go.js"
   ],
   "{0} Einträge ohne brauchbare Koordinaten": [
    "lib/luftstatus.js"
@@ -417,6 +426,9 @@
   "{0} Rückmeldungen{1}": [
    "app-flugbuch.js"
   ],
+  "{0} schauen zu": [
+   "go.js"
+  ],
   "{0} schon im Flugbuch": [
    "app-flugbuch.js"
   ],
@@ -467,6 +479,9 @@
   ],
   "{0} Tagesfilm in 3D": [
    "app-entscheid.js"
+  ],
+  "{0} Teile fehlen": [
+   "app-flugbuch.js"
   ],
   "{0} Thermiken · bestes Steigen {1} m/s{2}": [
    "app-flugbuch.js"
@@ -523,6 +538,9 @@
   "{0} von {1} Seiten fertig. Die Seiten ersetzen keine Ausbildung: Neues immer mit einer Flugschule lernen.": [
    "lernen-ui.js"
   ],
+  "{0} von {1} Teilen": [
+   "app-flugbuch.js"
+  ],
   "{0} von {1} Varianten startbar": [
    "app-karte.js"
   ],
@@ -543,6 +561,9 @@
   ],
   "{0} wird vorbereitet …": [
    "app-filme.js"
+  ],
+  "{0} zu": [
+   "go.js"
   ],
   "{0} zu weit weg von deinem": [
    "app-3d.js"
@@ -631,6 +652,9 @@
   "{0}. {1} führt {2}: Einteilung vor Ort klären.": [
    "app-dialoge.js"
   ],
+  "{0}. Antwortest du nicht, meldet AFC Go einen Notfall mit deiner Position{1}.{2}": [
+   "go.js"
+  ],
   "{0}. Farbig ab Böen {1} km/h, rot ab {2} km/h.": [
    "app-entscheid.js"
   ],
@@ -688,11 +712,20 @@
   "{0}Bewahre diese": [
    "app-konto.js"
   ],
+  "{0}Deine Kreise zeigen anderen AFC-Piloten ohne Namen, wo es steigt und wie der Wind oben weht.": [
+   "app-flugbuch.js"
+  ],
   "{0}Letzte Verbindung ab {1}. {2}": [
    "app-flugtag.js"
   ],
   "{0}MyAFC ist eine KI und kann sich irren. Entscheide vor Ort.": [
    "app-flugbuch.js"
+  ],
+  "{0}noch {1}{2}": [
+   "go.js"
+  ],
+  "{0}Ring {1}": [
+   "go.js"
   ],
   "/dem/{z}/{x}/{y}.png": [
    "app-3d.js"
@@ -742,6 +775,9 @@
   ],
   "1/2 Wo steht die Webcam?": [
    "webcam3d.js"
+  ],
+  "112 anrufen": [
+   "go.js"
   ],
   "12 Stunden": [
    "app-gruppe.js"
@@ -877,6 +913,7 @@
    "app-flugbuch.js",
    "app-gruppe.js",
    "app-konto.js",
+   "go.js",
    "webcam3d.js"
   ],
   "Abdeckung je Region": [
@@ -907,10 +944,12 @@
    "app-konto.js"
   ],
   "AbortError": [
+   "app-aktionen.js",
    "app-filme.js",
    "app-flugbuch.js",
    "app-routen.js",
    "app.js",
+   "go.js",
    "flugfilm.js"
   ],
   "Abriss": [
@@ -987,6 +1026,9 @@
   "AFC Go ist kein Fluginstrument": [
    "app-flugbuch.js"
   ],
+  "AFC Go zeichnet deinen Flug auf, auch mit dunklem Bildschirm. Nach der Landung ist er im Flugbuch.": [
+   "app-flugbuch.js"
+  ],
   "AFC hält jeden Morgen und Abend den Score aller Startplätze fest und vergleicht ihn nach dem Flugtag mit den Messstationen und den Urteilen der Piloten, letzte 60 Tage. Verpasste Föhntage senken die Föhngrenze der Region.": [
    "app-gruppe.js"
   ],
@@ -1016,6 +1058,10 @@
   ],
   "AFC lernt daraus.": [
    "app-flugbuch.js"
+  ],
+  "AFC Live": [
+   "app-aktionen.js",
+   "go.js"
   ],
   "AFC meldet sich bis {0} Uhr sofort, wenn Böen, Föhn oder die Bewertung kippen. Nochmals tippen beendet den Wächter.": [
    "app-dialoge.js"
@@ -1169,6 +1215,9 @@
   "Alle Punkte": [
    "app-plaetze.js"
   ],
+  "alle Ringe": [
+   "go.js"
+  ],
   "Alle Startplätze (nach Score)": [
    "app-flugtag.js"
   ],
@@ -1180,6 +1229,15 @@
   ],
   "Alles im grünen Bereich": [
    "app-dialoge.js"
+  ],
+  "Alles in Ordnung?": [
+   "go.js"
+  ],
+  "Alles in Ordnung? Tippe auf: Mir geht es gut.": [
+   "go.js"
+  ],
+  "Alles ok?": [
+   "go.js"
   ],
   "Alles richtig!": [
    "app-gruppe.js"
@@ -1460,6 +1518,9 @@
   "Aus den Flugbüchern und «nicht gestartet» aller {0} Piloten. Namen nur von denen, die es erlauben.": [
    "app-gruppe.js"
   ],
+  "Aus der Zwischenablage": [
+   "go.js"
+  ],
   "Aus IGC-Flügen gelernt": [
    "app-flugbuch.js"
   ],
@@ -1591,6 +1652,9 @@
   ],
   "Begegnung": [
    "lernen-ui.js"
+  ],
+  "Bei einem Unfall fragt AFC Go «Alles ok?» und meldet sonst {0} deine Position.": [
+   "app-flugbuch.js"
   ],
   "Bei jedem Startplatz zeigt «In 3D ansehen» den Berg mit Kabeln, Lee, Wind und der Landevolte. Im Flugbuch fliegst du einen Flug mit IGC-Datei nochmals ab und siehst, wo die Prognose gestimmt hat. Mit «+ Flug» fliegen weitere eigene Flüge oder die IGC-Dateien deiner Kollegen gleichzeitig mit.": [
    "app-dialoge.js"
@@ -2056,7 +2120,8 @@
    "app-flugbuch.js",
    "app-konto.js",
    "app-routen.js",
-   "app.js"
+   "app.js",
+   "go.js"
   ],
   "DABS und NOTAM (Skyguide)": [
    "app-flugbuch.js"
@@ -2097,6 +2162,9 @@
   "Danke! Das hilft AFC, solche Tage besser einzuschätzen.": [
    "app-gruppe.js"
   ],
+  "Danke! Deine Kreise helfen anderen Piloten.": [
+   "app-aktionen.js"
+  ],
   "Danke! Gut zu wissen.": [
    "app-aktionen.js"
   ],
@@ -2118,6 +2186,9 @@
   "Das Briefing konnte nicht geladen werden:": [
    "app-filme.js"
   ],
+  "Das Feld ist leer.": [
+   "go.js"
+  ],
   "Das Fenster läuft schon: mit der nächsten Verbindung bleibt nur noch wenig Flugzeit.": [
    "app-flugtag.js"
   ],
@@ -2130,6 +2201,9 @@
   "Das GPS kommt vom Variometer, das Steigen vom iPhone.": [
    "lib/go.js"
   ],
+  "Das hat nicht geklappt": [
+   "go.js"
+  ],
   "Das hat nicht geklappt, bitte nochmals versuchen": [
    "app.js"
   ],
@@ -2138,6 +2212,9 @@
   ],
   "Das hier ist der Testserver.": [
    "app-gruppe.js"
+  ],
+  "Das ist kein XCTrack-Code und kein AFC-Routenlink.": [
+   "go.js"
   ],
   "Das Passwort braucht mindestens 8 Zeichen.": [
    "app-konto.js"
@@ -2232,6 +2309,12 @@
   "davon mit Wetter zur Startzeit": [
    "app-flugbuch.js"
   ],
+  "Dazu eine Mitteilung in AFC.": [
+   "go.js"
+  ],
+  "dazu entlang deiner Route": [
+   "app-flugbuch.js"
+  ],
   "dein erster Favorit": [
    "app-3d.js"
   ],
@@ -2269,6 +2352,9 @@
   "Dein Name erscheint bei deinen Flügen": [
    "app-aktionen.js"
   ],
+  "dein Notfallkontakt": [
+   "go.js"
+  ],
   "Dein Passwort": [
    "app-konto.js"
   ],
@@ -2299,6 +2385,9 @@
   "Deine Favoriten oder die besten Startplätze.": [
    "app-gruppe.js"
   ],
+  "Deine Flug-App": [
+   "app-flugbuch.js"
+  ],
   "Deine Flüge aus dem Profil stehen jetzt auch im Flugbuch.": [
    "app-start.js"
   ],
@@ -2307,6 +2396,12 @@
   ],
   "Deine Höhepunkte": [
    "app-filme.js"
+  ],
+  "Deine Kreise zeigen anderen Piloten ohne Namen, wo es steigt und wie der Wind oben weht.": [
+   "go.js"
+  ],
+  "Deine Notfallkontakte": [
+   "go.js"
   ],
   "Deine Rückmeldung zählt": [
    "app-dialoge.js"
@@ -2496,7 +2591,7 @@
   "Die Gruppe hat AFC noch an keinem Platz verändert.": [
    "app-gruppe.js"
   ],
-  "Die Karte für den Flug: Spur, Steigen, Landeplätze mit Gleitzahl, Lufträume und Kabel.": [
+  "Die Karte für den Flug: Spur mit Steigen, Landeplätze mit Gleitzahl, Lufträume, Kabel und Notfallknopf.": [
    "app-flugbuch.js"
   ],
   "Die Karte lebt": [
@@ -2516,6 +2611,9 @@
   ],
   "Die Liste gilt für heute und wird morgen zurückgesetzt.": [
    "app-flugbuch.js"
+  ],
+  "Die Meldung geht mit deiner Position an {0}{1}.": [
+   "go.js"
   ],
   "Die Person sieht deine Briefings dann nicht mehr. Ihr Konto bleibt.": [
    "app-aktionen.js"
@@ -2642,6 +2740,10 @@
   "direkt bei dir": [
    "lib/gewitter.js"
   ],
+  "Distanz": [
+   "app-flugbuch.js",
+   "go.js"
+  ],
   "Doch nicht gestartet": [
    "app-flugbuch.js"
   ],
@@ -2680,6 +2782,9 @@
   ],
   "Du fliegst meist Thermik: ruhige Luft ohne Thermik zählt für dich etwas weniger.": [
    "app-flugbuch.js"
+  ],
+  "Du hast keine Notfallkontakte. Trag sie im Profil ein, dann bekommen sie die Meldung mit deiner Position.": [
+   "go.js"
   ],
   "Du hast schon {0} gebracht, danke!": [
    "app-gruppe.js"
@@ -2775,8 +2880,14 @@
   "Ein Kabel": [
    "app-karte.js"
   ],
+  "Ein Kontakt hat": [
+   "go.js"
+  ],
   "Ein kurzes Nachfragen bringt hier oft mehr als jede neue Funktion.": [
    "app-gruppe.js"
+  ],
+  "Ein Landeplatz ist als Ziel gewählt. «Kein Ziel» unten zeigt wieder die Route.": [
+   "go.js"
   ],
   "Ein Tipp genügt. Daraus entsteht die Trefferquote auf": [
    "app-flugbuch.js"
@@ -2789,6 +2900,9 @@
   ],
   "Eine Person": [
    "app-gruppe.js"
+  ],
+  "Eine Person schaut": [
+   "go.js"
   ],
   "eine Stufe vorsichtiger": [
    "lib/pilot.js"
@@ -2893,6 +3007,9 @@
    "index.html",
    "app-entscheid.js",
    "app-konto.js"
+  ],
+  "Entwarnung gesendet. Ruf deine Kontakte trotzdem kurz an.": [
+   "go.js"
   ],
   "Entwicklung beobachten": [
    "go.js"
@@ -3011,6 +3128,9 @@
   ],
   "Februar": [
    "app-flugbuch.js"
+  ],
+  "Fehlalarm: mir geht es gut": [
+   "go.js"
   ],
   "Fehler": [
    "app-aktionen.js",
@@ -3157,6 +3277,9 @@
   "Flug melden": [
    "app-dialoge.js"
   ],
+  "Flug starten": [
+   "app-flugbuch.js"
+  ],
   "Flugbericht": [
    "app-aktionen.js"
   ],
@@ -3182,6 +3305,9 @@
   ],
   "Flugbuch-Export": [
    "app-aktionen.js"
+  ],
+  "Flugdaten": [
+   "go.js"
   ],
   "Flüge": [
    "app-filme.js",
@@ -3325,6 +3451,7 @@
    "app-konto.js"
   ],
   "Flugzeit": [
+   "app-flugbuch.js",
    "go.js"
   ],
   "Flugzeit · {0} km geflogen": [
@@ -3435,7 +3562,11 @@
   "Frutigen": [
    "app-dialoge.js"
   ],
+  "Füge den XCTrack-Code einer Aufgabe ein (er beginnt mit «XCTSK:», z.B. aus dem QR-Code vom Briefing) oder einen AFC-Routenlink.": [
+   "go.js"
+  ],
   "für": [
+   "app-flugbuch.js",
    "app-gruppe.js"
   ],
   "Für {0} am {1} ist keine Thermikprognose von MeteoSchweiz gespeichert. AFC speichert sie seit dem 27.11.2026, für jeden Startplatz und jede Stunde.": [
@@ -3461,6 +3592,9 @@
   ],
   "Für das Briefing fehlt ein Startplatz. Markiere Startplätze mit dem Stern.": [
    "app-filme.js"
+  ],
+  "Für den Flug": [
+   "app-flugbuch.js"
   ],
   "Für den Mac: Schlüssel erstellen, dann im Ordner AFC › tools «AFC Sicherung auf den Mac.command» doppelklicken und Adresse und Schlüssel einfügen. Die Kopien landen in iCloud Drive › AFC-Sicherung › Server (die letzten 30). Zurückspielen geht wie der Umzug.": [
    "app-gruppe.js"
@@ -3556,7 +3690,17 @@
    "app-flugbuch.js"
   ],
   "Gebiet": [
+   "app-flugbuch.js",
    "app-gruppe.js"
+  ],
+  "Gebiet gespeichert: AFC Go geht jetzt auch ohne Empfang": [
+   "app-flugbuch.js"
+  ],
+  "Gebiet speichern": [
+   "app-flugbuch.js"
+  ],
+  "Gebiet wird gespeichert": [
+   "app-flugbuch.js"
   ],
   "Gebiete": [
    "index.html"
@@ -3752,6 +3896,9 @@
    "app-konto.js",
    "app-routen.js"
   ],
+  "Gespeichert, {0} Teile fehlen. Nochmals versuchen, wenn der Empfang besser ist.": [
+   "app-flugbuch.js"
+  ],
   "Gespeichert: Stufe «{0}»": [
    "app-flugbuch.js"
   ],
@@ -3920,6 +4067,9 @@
   ],
   "Gut zu wissen.": [
    "app-flugbuch.js"
+  ],
+  "Gut. AFC Go meldet nichts.": [
+   "go.js"
   ],
   "Guter Flugtag": [
    "app-filme.js"
@@ -4100,6 +4250,9 @@
   "Hilfe": [
    "app-flugbuch.js"
   ],
+  "Hilfe holen": [
+   "go.js"
+  ],
   "Himmel live": [
    "app-flugbuch.js"
   ],
@@ -4174,6 +4327,10 @@
   ],
   "Höchster Punkt {0} m.": [
    "app-filme.js"
+  ],
+  "Höhe": [
+   "app-flugbuch.js",
+   "go.js"
   ],
   "Höhe deines Flugs über der Zeit, mit der Prognose der Thermikobergrenze": [
    "app-flugbuch.js"
@@ -4284,6 +4441,15 @@
   "Ich bin in Ausbildung (noch kein Brevet)": [
    "app-flugbuch.js"
   ],
+  "Ich fliege. Hier siehst du live, wo ich bin:": [
+   "go.js"
+  ],
+  "Ich fliege. Hier siehst du live, wo ich bin: {0}": [
+   "go.js"
+  ],
+  "Ich gehe fliegen. Hier siehst du live, wo ich bin:": [
+   "app-aktionen.js"
+  ],
   "Ich habe sie gespeichert": [
    "app-konto.js"
   ],
@@ -4311,8 +4477,26 @@
   "IGC-Dateien vom Vario oder Handy (auch mehrere, oder hierher ziehen)": [
    "app-flugbuch.js"
   ],
+  "im": [
+   "go.js"
+  ],
+  "Im Demo-Flug geht nichts raus. Im echten Flug bekäme": [
+   "go.js"
+  ],
+  "Im Demo-Flug ist alles nur eine Übung.": [
+   "go.js"
+  ],
+  "Im Demo-Flug zum Üben: die Route wird nicht gespeichert.": [
+   "go.js"
+  ],
   "im Fenster geflogen": [
    "lib/logbook.js"
+  ],
+  "Im Flug": [
+   "app-flugbuch.js"
+  ],
+  "Im Flug siehst du diese Werte live": [
+   "app-flugbuch.js"
   ],
   "Im Flugbuch": [
    "go.js"
@@ -4331,6 +4515,9 @@
   ],
   "Im Luv steigt die Luft ruhig, im Lee sinkt sie und dreht sich.": [
    "lernen-ui.js"
+  ],
+  "Im Notfall zeigt der Link die Koordinaten für die Rega, auch wenn du ihn nicht geteilt hast.": [
+   "go.js"
   ],
   "im oberen Viertel ({0} %): schneller und dynamischer": [
    "app-konto.js"
@@ -4525,6 +4712,9 @@
   "Jetzt ausfüllen": [
    "app-gruppe.js"
   ],
+  "jetzt deine Position.": [
+   "go.js"
+  ],
   "Jetzt gemessen": [
    "index.html",
    "app-entscheid.js",
@@ -4570,6 +4760,7 @@
    "index.html",
    "app-3d.js",
    "app-dialoge.js",
+   "app-flugbuch.js",
    "app-routen.js",
    "go.js",
    "lib/go.js"
@@ -4659,6 +4850,9 @@
   "Karte in 3D kippen": [
    "index.html"
   ],
+  "Karte, Lufträume, Kabel und Gelände rund um {0} aufs Handy laden{1}{2}.": [
+   "app-flugbuch.js"
+  ],
   "Karte: © swisstopo. Hangneigung und Hindernisse sind Orientierungshilfen (Hindernisse: BAZL, nur meldepflichtige ab etwa 25 m über Grund) und ersetzen keine Luftraum- und Hindernisprüfung.": [
    "index.html"
   ],
@@ -4710,6 +4904,9 @@
   "Kein GPS": [
    "go.js"
   ],
+  "kein Live-Link": [
+   "go.js"
+  ],
   "kein PNG": [
    "lib/gewitter.js"
   ],
@@ -4738,6 +4935,9 @@
    "app-dialoge.js"
   ],
   "Kein Ziel": [
+   "go.js"
+  ],
+  "Kein Zugriff auf die Zwischenablage. Füge den Text von Hand ins Feld ein.": [
    "go.js"
   ],
   "Kein zusätzlicher gefährlicher Fall: Umstellen ist möglich.": [
@@ -4946,6 +5146,15 @@
   "kommt nicht hin": [
    "go.js"
   ],
+  "Kontakte ändern": [
+   "app-flugbuch.js"
+  ],
+  "Kontakte eintragen": [
+   "app-flugbuch.js"
+  ],
+  "Kontakte haben": [
+   "go.js"
+  ],
   "Kontaktperson": [
    "app-konto.js"
   ],
@@ -4972,6 +5181,9 @@
   ],
   "Kontrolle": [
    "lib/logbook.js"
+  ],
+  "Koordinaten für die Rega (LV95)": [
+   "go.js"
   ],
   "Kopie in": [
    "app-flugbuch.js"
@@ -5076,6 +5288,9 @@
    "app-karte.js",
    "app-plaetze.js"
   ],
+  "Landeplatz als Ziel": [
+   "go.js"
+  ],
   "Landeplatz gewählt": [
    "app-aktionen.js"
   ],
@@ -5087,6 +5302,7 @@
   ],
   "Landeplätze": [
    "index.html",
+   "app-flugbuch.js",
    "app-plaetze.js"
   ],
   "Landepunkt": [
@@ -5222,6 +5438,9 @@
   "Letzter Flug": [
    "app-flugbuch.js"
   ],
+  "Letzter Flug: {0}{1}": [
+   "app-flugbuch.js"
+  ],
   "Letzter Versuch: {0}": [
    "app-flugbuch.js"
   ],
@@ -5232,13 +5451,17 @@
    "app-gruppe.js"
   ],
   "Link kopiert": [
-   "app-routen.js"
+   "app-aktionen.js",
+   "app-routen.js",
+   "go.js"
   ],
   "Link kopiert. Jetzt in WhatsApp einfügen.": [
    "app-gruppe.js"
   ],
   "Link teilen": [
-   "app-gruppe.js"
+   "app-flugbuch.js",
+   "app-gruppe.js",
+   "go.js"
   ],
   "Link zeigen": [
    "app-gruppe.js"
@@ -5270,7 +5493,24 @@
    "app-flugbuch.js"
   ],
   "Live": [
-   "app-dialoge.js"
+   "app-dialoge.js",
+   "go.js"
+  ],
+  "Live-Link": [
+   "app-flugbuch.js",
+   "go.js"
+  ],
+  "Live-Link an. Teile ihn mit deinem Partner oder Rückholer.": [
+   "app-aktionen.js"
+  ],
+  "Live-Link an{0}": [
+   "go.js"
+  ],
+  "Live-Link aus": [
+   "app-aktionen.js"
+  ],
+  "Live-Link für zuhause": [
+   "app-flugbuch.js"
   ],
   "Live-Piloten mit Steigen (OGN)": [
    "index.html"
@@ -5331,6 +5571,7 @@
   ],
   "Lufträume": [
    "index.html",
+   "app-flugbuch.js",
    "app-karte.js",
    "go.js"
   ],
@@ -5410,6 +5651,9 @@
    "view3d.js"
   ],
   "März": [
+   "app-flugbuch.js"
+  ],
+  "Max. Höhe": [
    "app-flugbuch.js"
   ],
   "MAX. HÖHE": [
@@ -5499,14 +5743,23 @@
   "Meist sonnig": [
    "app-entscheid.js"
   ],
+  "Melde dich an und trag Notfallkontakte ein, dann meldet AFC Go ihnen nach einem Unfall deine Position.": [
+   "app-flugbuch.js"
+  ],
   "Melde dich an, dann kommen sie ins Flugbuch. Auf dem iPhone geht nichts verloren.": [
    "app-flugbuch.js"
+  ],
+  "Melde dich in AFC an, dann kannst du deine Position mit einem Link teilen.": [
+   "go.js"
   ],
   "Melde dich in AFC an, dann kommt der Flug ins Flugbuch. Auf dem iPhone geht nichts verloren.": [
    "go.js"
   ],
   "Melden": [
    "app-dialoge.js"
+  ],
+  "Melden hat nicht geklappt. Ruf die Rega an: 1414.": [
+   "go.js"
   ],
   "Meldungen {0}": [
    "app-gruppe.js"
@@ -5576,7 +5829,11 @@
   ],
   "Minuten": [
    "app-flugbuch.js",
+   "go.js",
    "lib/logbook.js"
+  ],
+  "Mir geht es gut": [
+   "go.js"
   ],
   "Mit «geschätzt» markierte Zeiten sind grob: vor der Abfahrt im Fahrplan prüfen.": [
    "app-flugtag.js"
@@ -5611,6 +5868,9 @@
   "Mit Fläche, Gewichtsbereich und Startgewicht rechnet AFC deine Flächenbelastung aus.": [
    "app-konto.js"
   ],
+  "mit Route": [
+   "app-flugbuch.js"
+  ],
   "mit Sternen oder Urteil": [
    "app-flugbuch.js"
   ],
@@ -5619,6 +5879,12 @@
   ],
   "Mit XCTrack, SeeYou Navigator oder FlySkyHy scannen (Aufgabe › QR-Code). Wendepunkte mit Ring, Start und Ziel.": [
    "app-routen.js"
+  ],
+  "mit Zeitplan": [
+   "go.js"
+  ],
+  "Mit Zeitplan und Höhenprofil planst du auf der Karte: Route › «In AFC Go fliegen».": [
+   "go.js"
   ],
   "Mitgeschickt werden: Ansicht «{0}»{1}, Gerät und App-Version. Tipp für ein Bildschirmfoto auf dem iPhone: Seitentaste und Lauter-Taste gleichzeitig drücken.": [
    "app-konto.js"
@@ -5726,6 +5992,9 @@
   ],
   "MyAFC: pausiert bis nach der Testphase": [
    "app-flugbuch.js"
+  ],
+  "nach": [
+   "go.js"
   ],
   "nach {0}": [
    "app-dialoge.js"
@@ -5873,6 +6142,9 @@
    "index.html",
    "app-gruppe.js"
   ],
+  "Neu laden{0}": [
+   "app-flugbuch.js"
+  ],
   "neu trifft besser": [
    "app-flugbuch.js"
   ],
@@ -5880,7 +6152,8 @@
    "app-flugbuch.js"
   ],
   "Neu zeichnen": [
-   "app-routen.js"
+   "app-routen.js",
+   "go.js"
   ],
   "Neu: Konten für die Testphase": [
    "app-start.js"
@@ -5965,6 +6238,9 @@
   ],
   "nicht angebunden: vor dem Flug auf skybriefing.com prüfen": [
    "app-flugbuch.js"
+  ],
+  "Nicht angemeldet: die Meldung kann nicht über AFC raus. Schick die SMS oder ruf an.": [
+   "go.js"
   ],
   "nicht eingerichtet": [
    "app-gruppe.js"
@@ -6137,7 +6413,13 @@
   "Noch keine Messwerte. Sobald die Piloten die neue Version öffnen, füllt sich diese Seite.": [
    "app-gruppe.js"
   ],
+  "noch keine Position": [
+   "go.js"
+  ],
   "Noch keine Position.": [
+   "go.js"
+  ],
+  "Noch keine Position. Sag der Rega, wo du gestartet bist und wohin du geflogen bist.": [
    "go.js"
   ],
   "Noch keine Routen gespeichert. Plane eine Route und tippe auf «Speichern».": [
@@ -6173,6 +6455,9 @@
   "noch nicht gesehen": [
    "app-gruppe.js"
   ],
+  "Noch nicht gesendet (kein Empfang?). AFC Go versucht es alle 30 Sekunden. Schick die SMS oder ruf an.": [
+   "go.js"
+  ],
   "Noch nicht umstellen.": [
    "app-flugbuch.js"
   ],
@@ -6196,6 +6481,9 @@
   ],
   "Noch niemand dabei.": [
    "app-gruppe.js"
+  ],
+  "Noch niemand schaut zu": [
+   "go.js"
   ],
   "Noch niemand.": [
    "app-gruppe.js"
@@ -6249,7 +6537,15 @@
    "app.js"
   ],
   "Notfall": [
-   "app-konto.js"
+   "app-flugbuch.js",
+   "app-konto.js",
+   "go.js"
+  ],
+  "Notfall gemeldet": [
+   "go.js"
+  ],
+  "Notfall melden": [
+   "go.js"
   ],
   "Notfall-Code verwendet. Noch {0} übrig{1}.": [
    "app-konto.js"
@@ -6312,7 +6608,10 @@
   "Nur eine Vorführung: nichts wird gespeichert.": [
    "go.js"
   ],
-  "Nur für dich und Lars sichtbar, falls nach einem Flug etwas ist.": [
+  "Nur für dich und Lars sichtbar. Passiert im Flug etwas, bereitet AFC Go eine SMS an diese Personen vor, die du selbst abschickst. Hat eine dieser Personen selbst AFC mit dieser Nummer im Profil, bekommt sie sofort eine Mitteilung.": [
+   "app-konto.js"
+  ],
+  "Nur für dich und Lars sichtbar. Passiert im Flug etwas, schickt AFC Go diesen Personen eine SMS mit deiner Position und dem Link zu deiner Live-Seite. Hat eine dieser Personen selbst AFC mit dieser Nummer im Profil, bekommt sie zusätzlich eine Mitteilung. Sag ihnen Bescheid, dass sie im Notfall eine SMS von «AFC Notfall» bekommen.": [
    "app-konto.js"
   ],
   "Nur für Mitglieder von «{0}».": [
@@ -6323,6 +6622,9 @@
   ],
   "Nur mit Fluglehrer prüfen": [
    "app-gruppe.js"
+  ],
+  "nur mit Steigen": [
+   "go.js"
   ],
   "Nur nach Stufe": [
    "app-flugbuch.js"
@@ -6381,6 +6683,15 @@
   "Ohne Bewertung": [
    "app-filme.js"
   ],
+  "Ohne Empfang fliegen": [
+   "app-flugbuch.js"
+  ],
+  "Ohne Empfang: ruf trotzdem an, 112 geht oft über jedes Netz. Die Meldung geht raus, sobald wieder Empfang da ist.": [
+   "go.js"
+  ],
+  "ohne Höhe keine Ankunft": [
+   "go.js"
+  ],
   "ohne Höhe keine Gleitzahl": [
    "go.js"
   ],
@@ -6389,6 +6700,12 @@
   ],
   "Ohne Namen": [
    "lib/logbook.js"
+  ],
+  "Ohne Netz · Gebiet gespeichert": [
+   "go.js"
+  ],
+  "Ohne Netz · Gebiet nicht gespeichert": [
+   "go.js"
   ],
   "ohne Thermik möglich": [
    "app-routen.js"
@@ -6438,6 +6755,9 @@
   "Parkplatz": [
    "app-plaetze.js"
   ],
+  "Partner oder Rückholer sehen ohne App, wo du bist und wo du landest.": [
+   "app-flugbuch.js"
+  ],
   "Passt das zu meinen bisherigen Flügen?": [
    "app-flugbuch.js"
   ],
@@ -6472,8 +6792,14 @@
   "Passwort-Link": [
    "app-gruppe.js"
   ],
+  "Per SMS an Notfallkontakte": [
+   "go.js"
+  ],
   "Personen": [
    "app-gruppe.js"
+  ],
+  "Personen schauen": [
+   "go.js"
   ],
   "Persönlicher Link": [
    "app-gruppe.js"
@@ -6517,6 +6843,9 @@
   "Pilotensicht: Ziehen schaut dich um, der Blick kehrt von selbst nach vorn zurück. Die Säulen sind hier ausgeblendet.": [
    "app-3d.js"
   ],
+  "Plan": [
+   "go.js"
+  ],
   "Plan aus Score, Zeitfenster, Bahnbetrieb{0}. {1}{2}Der Plan ist eine Hilfe, keine Freigabe: am Start selbst entscheiden.": [
    "app-flugtag.js"
   ],
@@ -6537,6 +6866,9 @@
   ],
   "PNG-Format nicht unterstützt": [
    "lib/gewitter.js"
+  ],
+  "Position teilen": [
+   "go.js"
   ],
   "Position, Lufträume, Kabel und Gleitzahl können ungenau oder veraltet sein. Verbindlich sind die amtlichen Karten. Du bist im Flug allein verantwortlich: Schau nach draussen, nicht aufs Handy. Deine Live-Position sehen nur die Gruppen, die du auswählst.": [
    "app-flugbuch.js"
@@ -6720,6 +7052,9 @@
   "Rechtsvolte": [
    "app-dialoge.js"
   ],
+  "Rega 1414 anrufen": [
+   "go.js"
+  ],
   "Regeln für {0}, Prognose von MeteoSchweiz (Lauf {1} Uhr). Entscheiden musst du am Start selbst.": [
    "app-plaetze.js"
   ],
@@ -6828,13 +7163,23 @@
   "Route": [
    "index.html",
    "app-aktionen.js",
-   "app-routen.js"
+   "app-routen.js",
+   "go.js"
   ],
   "Route ab hier planen": [
    "app-flugtag.js"
   ],
+  "Route einfügen": [
+   "go.js"
+  ],
+  "Route entfernen": [
+   "go.js"
+  ],
   "Route fürs Fluginstrument": [
    "app-routen.js"
+  ],
+  "Route geschafft": [
+   "go.js"
   ],
   "Route gespeichert": [
    "app-routen.js"
@@ -6851,6 +7196,9 @@
   "Route über {0}": [
    "lib/task.js"
   ],
+  "Route und Ziel": [
+   "go.js"
+  ],
   "Route von A nach B": [
    "index.html"
   ],
@@ -6859,6 +7207,9 @@
   ],
   "Route wird gerechnet …": [
    "app-routen.js"
+  ],
+  "Route zeichnen": [
+   "go.js"
   ],
   "Rückblick": [
    "app-filme.js"
@@ -7211,6 +7562,9 @@
   "Selbst gelernt: pausiert": [
    "app-flugbuch.js"
   ],
+  "Selbst nochmals eine SMS schicken": [
+   "go.js"
+  ],
   "Selbst planen": [
    "app-routen.js"
   ],
@@ -7295,6 +7649,9 @@
   "Skyways aus Flügen (kk7)": [
    "index.html",
    "app-karte.js"
+  ],
+  "SMS an Notfallkontakte": [
+   "go.js"
   ],
   "So fliege ich": [
    "app-konto.js"
@@ -7438,6 +7795,7 @@
    "app-flugbuch.js"
   ],
   "Stand {0}": [
+   "go.js",
    "lib/luftstatus.js"
   ],
   "Standard": [
@@ -7448,6 +7806,7 @@
   ],
   "Standort": [
    "index.html",
+   "app-flugbuch.js",
    "webcam3d.js"
   ],
   "Standort erlauben": [
@@ -7646,7 +8005,8 @@
    "app-gruppe.js"
   ],
   "Steigen": [
-   "app-flugbuch.js"
+   "app-flugbuch.js",
+   "go.js"
   ],
   "Steigen bis {0} m/s{1}": [
    "app-dialoge.js"
@@ -7936,9 +8296,16 @@
   "Telefon der Kontaktperson": [
    "app-konto.js"
   ],
+  "Telefon der zweiten Person": [
+   "app-konto.js"
+  ],
   "Temperatur": [
    "app-karte.js",
    "lernen-ui.js"
+  ],
+  "Tempo": [
+   "app-flugbuch.js",
+   "go.js"
   ],
   "Tempo des Demo-Flugs": [
    "go.js"
@@ -8126,6 +8493,9 @@
   "Trag deine Erfahrung ein, dann passt AFC Wind- und Böengrenzen an dich an. Bis dahin gilt «{0}».": [
    "app-flugbuch.js"
   ],
+  "Trag Notfallkontakte ein: dann meldet AFC Go ihnen nach einem Unfall deine Position.": [
+   "app-flugbuch.js"
+  ],
   "Trage Dauer und Höhe ein oder lade IGC-Dateien: dann stehen hier deine Höhepunkte.": [
    "app-filme.js"
   ],
@@ -8172,6 +8542,9 @@
   "über Grund": [
    "lib/airspace.js"
   ],
+  "über Grund am Ring": [
+   "go.js"
+  ],
   "Über mich": [
    "app-konto.js"
   ],
@@ -8180,6 +8553,9 @@
   ],
   "Überflug": [
    "app-3d.js"
+  ],
+  "Übernehmen": [
+   "go.js"
   ],
   "Übersicht": [
    "index.html",
@@ -8190,6 +8566,15 @@
   ],
   "Überspringen": [
    "app-dialoge.js"
+  ],
+  "Übung im Demo-Flug: es geht nichts raus.": [
+   "go.js"
+  ],
+  "Übung: Notfall": [
+   "go.js"
+  ],
+  "Übung: so fragt AFC Go nach einem Unfall": [
+   "go.js"
   ],
   "Uhr": [
    "app-3d.js",
@@ -8212,6 +8597,12 @@
   ],
   "Uhrzeit in der 3D-Ansicht": [
    "app-3d.js"
+  ],
+  "Um {0} gemeldet. {1} {2} eine SMS mit deiner Position bekommen.{3} Ruf die Rega an, wenn du kannst.": [
+   "go.js"
+  ],
+  "Um {0} gemeldet. {1}Schick zur Sicherheit auch die SMS.": [
+   "go.js"
   ],
   "Um {0} Uhr gibt es für keinen der Plätze eine Bewertung.": [
    "app-entscheid.js"
@@ -8260,6 +8651,7 @@
   ],
   "und": [
    "app-entscheid.js",
+   "app-flugbuch.js",
    "go.js"
   ],
   "und {0} {1}": [
@@ -8270,6 +8662,9 @@
   ],
   "und {0} weitere{1}": [
    "app-dialoge.js"
+  ],
+  "und auf deinen Live-Link": [
+   "go.js"
   ],
   "und Fahrplan (opentransportdata.swiss)": [
    "app-flugtag.js"
@@ -8282,6 +8677,9 @@
   ],
   "und habe die": [
    "app.js"
+  ],
+  "Ungewöhnlicher Stillstand": [
+   "go.js"
   ],
   "unsicher": [
    "app-dialoge.js",
@@ -8326,6 +8724,7 @@
    "app-flugbuch.js"
   ],
   "Vario": [
+   "app-flugbuch.js",
    "go.js"
   ],
   "Variometer": [
@@ -8482,7 +8881,8 @@
    "app-flugtag.js"
   ],
   "vor": [
-   "app-dialoge.js"
+   "app-dialoge.js",
+   "go.js"
   ],
   "vor {0} h {1}": [
    "app.js"
@@ -8686,6 +9086,9 @@
   "Weitere Wendepunkte antippen, dann «Rechnen».": [
    "app-routen.js"
   ],
+  "Weiterziehen … Loslassen, wenn die Route fertig ist.": [
+   "go.js"
+  ],
   "Weitester Flug": [
    "app-filme.js"
   ],
@@ -8710,6 +9113,9 @@
   "Wendepunkt": [
    "app-routen.js"
   ],
+  "Wendepunkt überspringen": [
+   "go.js"
+  ],
   "Wendepunkte bearbeiten": [
    "app-routen.js"
   ],
@@ -8721,6 +9127,9 @@
   ],
   "wenig Wind: kaum Lee": [
    "app-karte.js"
+  ],
+  "Wer den Link hat, sieht dich bis heute Abend, ohne App.": [
+   "go.js"
   ],
   "Wer geht fliegen?": [
    "app-gruppe.js"
@@ -8774,6 +9183,13 @@
   ],
   "Wetterdaten werden noch geladen, bitte in ein paar Minuten nochmals versuchen": [
    "app-routen.js"
+  ],
+  "Wetterstation aus": [
+   "app-aktionen.js"
+  ],
+  "Wetterstation sein": [
+   "app-flugbuch.js",
+   "go.js"
   ],
   "Wettervarianten (Ensemble) für «wie sicher»": [
    "app-flugbuch.js"
@@ -9191,8 +9607,17 @@
    "app-dialoge.js",
    "app-filme.js"
   ],
+  "X-AFC-Live": [
+   "go.js"
+  ],
   "X-AFC-Time": [
    "app-karte.js"
+  ],
+  "XCTrack-Code einfügen": [
+   "go.js"
+  ],
+  "XCTrack-Code oder Link": [
+   "go.js"
   ],
   "z.B. am Start 30 km/h aus West, Windsack stand waagrecht": [
    "app-konto.js"
@@ -9227,9 +9652,6 @@
   "Zeichnen abbrechen": [
    "app-routen.js"
   ],
-  "Zeichnet deinen Flug auf, auch mit dunklem Bildschirm. Nach der Landung ist er im Flugbuch.": [
-   "app-flugbuch.js"
-  ],
   "Zeige letzten Stand von {0}, neue Daten werden geladen …": [
    "app-entscheid.js"
   ],
@@ -9247,6 +9669,12 @@
   ],
   "Zentriert: gleichmässiges Steigen rundherum.": [
    "lernen-ui.js"
+  ],
+  "Zieh die Route mit dem Finger auf die Karte. AFC Go macht daraus Wendepunkte und rastet bei Start- und Landeplätzen ein. Im Flug zeigt die Karte die Ringe, den nächsten Wendepunkt und wie hoch du dort ankommst.": [
+   "go.js"
+  ],
+  "Zieh die Route mit dem Finger: vom Start über die Wendepunkte zum Ziel. Für ein Dreieck endest du wieder beim Start.": [
+   "go.js"
   ],
   "Ziehen dreht die Blickrichtung, zwei Finger zoomen, bis Berge und Grate übereinander liegen.": [
    "webcam3d.js"
@@ -9282,9 +9710,6 @@
   "Ziel liegt in «{0}»: Landung dort nur mit Bewilligung": [
    "lib/route.js"
   ],
-  "Ziel wählen": [
-   "go.js"
-  ],
   "Ziel: alles, was man öffnet, unter 1 Sekunde.": [
    "app-gruppe.js"
   ],
@@ -9307,6 +9732,9 @@
   ],
   "zu gross: Abriss": [
    "lernen-ui.js"
+  ],
+  "Zu kurz. Zieh eine längere Linie (mindestens 500 m), oder zoome mit − weiter weg.": [
+   "go.js"
   ],
   "zu mild": [
    "app-gruppe.js"
@@ -9354,6 +9782,9 @@
   ],
   "zu wenig Sonne": [
    "app-karte.js"
+  ],
+  "Zuerst Standort zeigen": [
+   "app-flugbuch.js"
   ],
   "Zuerst Tailscale einrichten (siehe Anleitung), dann diesen Link auf dem Handy öffnen": [
    "app-gruppe.js"
@@ -9410,7 +9841,8 @@
    "lib/luftstatus.js"
   ],
   "Zurück": [
-   "app-dialoge.js"
+   "app-dialoge.js",
+   "go.js"
   ],
   "Zurück zur Anmeldung": [
    "app-konto.js"
@@ -9441,6 +9873,9 @@
   ],
   "Zwei Tipps, kein Flugbuch nötig. So wird AFC genauer.": [
    "app-flugbuch.js"
+  ],
+  "Zweite Kontaktperson (freiwillig)": [
+   "app-konto.js"
   ],
   "Zweiten Schritt von {0} zurücksetzen?": [
    "app-aktionen.js"
@@ -9535,6 +9970,12 @@
   "{0} Einträge ohne brauchbare Koordinaten": [
    "lib/luftstatus.js"
   ],
+  "{0} erreicht. Route geschafft: {1}.": [
+   "lib/go-task.js"
+  ],
+  "{0} erreicht. Weiter nach {1}, {2} Richtung {3}.": [
+   "lib/go-task.js"
+  ],
   "{0} erst ab ca. {1} Uhr erwartet{2}, bis dann fast alle Varianten ruhig: vorher landen": [
    "lib/scoring.js"
   ],
@@ -9552,6 +9993,12 @@
   ],
   "{0} geschlossen{1}": [
    "lib/bahnen.js"
+  ],
+  "{0} Gesendet von AFC Go. Antworten auf diese SMS kommen nicht an.": [
+   "lib/sms.js"
+  ],
+  "{0} hat gemeldet: alles in Ordnung.": [
+   "server.js"
   ],
   "{0} heute fällig": [
    "lib/logbook.js"
@@ -9579,6 +10026,9 @@
   ],
   "{0} m tiefer als erwartet": [
    "lib/logbook.js"
+  ],
+  "{0} min vor Plan": [
+   "lib/go-task.js"
   ],
   "{0} misst mehr Wind als prognostiziert: Böen um {1} km/h angehoben": [
    "lib/scoring.js"
@@ -9700,6 +10150,9 @@
   "{0}. Prüfe, ob du noch starten oder früher landen willst.": [
    "lib/watch.js"
   ],
+  "{0}. Tippe für die Position. Rega 1414.": [
+   "server.js"
+  ],
   "{0}{1}Kurz anschauen und das Tagesquiz lösen.": [
    "lib/schule.js"
   ],
@@ -9732,6 +10185,7 @@
    "lib/http.js",
    "lib/igc.js",
    "lib/luftstatus.js",
+   "lib/notfall.js",
    "lib/status.js",
    "lib/util.js"
   ],
@@ -9785,7 +10239,7 @@
    "lib/webpush.js"
   ],
   "AbortError": [
-   "lib/oev.js"
+   "lib/go-offline.js"
   ],
   "Abwarten": [
    "lib/scoring.js"
@@ -9859,6 +10313,9 @@
   ],
   "AFC läuft, aber eingeschränkt": [
    "lib/status.js"
+  ],
+  "AFC Notfall": [
+   "lib/sms.js"
   ],
   "AFC prüft jeden Tag die eigene Prognose gegen das, was danach wirklich war: Messungen, Live-Flüge und das Urteil der Piloten. Hier steht das Ergebnis, auch wenn es einmal schlecht ist.": [
    "lib/genau.js"
@@ -9984,6 +10441,9 @@
   "Am Vorabend für den nächsten Tag: {0} %.": [
    "lib/genau.js"
   ],
+  "Amisbühl": [
+   "lib/oev.js"
+  ],
   "an {0} Tagen gemessen, davon {1} nicht vorhergesagt. {2} Mal umsonst gewarnt.": [
    "lib/genau.js"
   ],
@@ -10050,7 +10510,8 @@
   "aus": [
    "server.js",
    "lib/ensemble.js",
-   "lib/scoring.js"
+   "lib/scoring.js",
+   "lib/sms.js"
   ],
   "Aus Nordosten": [
    "lib/schule.js"
@@ -10116,6 +10577,7 @@
    "lib/scoring.js"
   ],
   "bei": [
+   "lib/golive.js",
    "lib/plan.js"
   ],
   "bei deinen Flügen lagen die Böen höchstens {0} km/h über dem Mittelwind": [
@@ -10150,6 +10612,9 @@
   ],
   "Bericht vom Flug": [
    "lib/community.js"
+  ],
+  "Bern": [
+   "lib/oev.js"
   ],
   "Bern: Bise-Böen {0} km/h": [
    "lib/regional.js"
@@ -10306,6 +10771,9 @@
   "Bitte Klasse und Startplatz wählen.": [
    "server.js"
   ],
+  "Bitte versuche mich zu erreichen. Rega 1414.": [
+   "lib/notfall.js"
+  ],
   "Bitte zuerst neu beginnen": [
    "server.js"
   ],
@@ -10455,12 +10923,10 @@
    "lib/iconch.js",
    "lib/msmodel.js",
    "lib/oev.js",
+   "lib/sms.js",
    "lib/splats.js",
    "lib/webpush.js",
    "lib/welt.js"
-  ],
-  "ContinuousLeg": [
-   "lib/oev.js"
   ],
   "Damit ist Steigen möglich.": [
    "lib/schule.js"
@@ -10614,6 +11080,9 @@
   "Der Hinweis wurde inzwischen geändert. Bitte lade die Seite neu.": [
    "server.js"
   ],
+  "Der Pilot": [
+   "lib/sms.js"
+  ],
   "Der Rückblick über 14 Tage rechnet zusätzlich mit archivierten Prognosen nach und prüft so die Regeln von AFC.": [
    "lib/genau.js"
   ],
@@ -10651,9 +11120,6 @@
    "server.js"
   ],
   "Description": [
-   "lib/oev.js"
-  ],
-  "DestinationText": [
    "lib/oev.js"
   ],
   "Details nicht bestätigt ({0}), nur das Einfache: {1}": [
@@ -10812,6 +11278,9 @@
   "Dieser Link ist zum Passwort-Setzen.": [
    "server.js"
   ],
+  "Dieser Live-Link ist abgelaufen oder nicht geteilt.": [
+   "server.js"
+  ],
   "Dieser Tag ist nicht in der Prognose.": [
    "server.js"
   ],
@@ -10823,6 +11292,9 @@
   ],
   "Dieses Gerät kann kein Bluetooth LE.": [
    "lib/go.js"
+  ],
+  "Dieses Gerät kann keine Karten speichern.": [
+   "lib/go-offline.js"
   ],
   "Dieses Passwort ist zu einfach": [
    "lib/auth.js"
@@ -10956,11 +11428,14 @@
   "Enddaten nicht aktualisiert:": [
    "server.js"
   ],
-  "EndTime": [
-   "lib/oev.js"
-  ],
   "Engadin und Südtäler": [
    "lib/wetterzonen.js"
+  ],
+  "Entwarnung von AFC Go: {0} hat gemeldet, dass alles in Ordnung ist.": [
+   "lib/sms.js"
+  ],
+  "Entwarnung: {0}": [
+   "server.js"
   ],
   "Er bringt immer Regen auf die Alpennordseite": [
    "lib/schule.js"
@@ -10984,12 +11459,6 @@
   "Erinnerung: Briefing {0}": [
    "lib/schule.js"
   ],
-  "ErrorCondition": [
-   "lib/oev.js"
-  ],
-  "ErrorText": [
-   "lib/oev.js"
-  ],
   "erst {0} von {1} Flügen": [
    "lib/learn.js"
   ],
@@ -11004,12 +11473,6 @@
   ],
   "Es wird ruhig und warm": [
    "lib/schule.js"
-  ],
-  "EstimatedQuay": [
-   "lib/oev.js"
-  ],
-  "EstimatedTime": [
-   "lib/oev.js"
   ],
   "EUMETSAT lieferte kein Bild": [
    "lib/sat.js"
@@ -11039,6 +11502,7 @@
    "lib/bahnen.js"
   ],
   "FAI-Dreieck": [
+   "lib/go-task.js",
    "lib/task.js"
   ],
   "fällig": [
@@ -11061,6 +11525,7 @@
    "lib/luftstatus.js"
   ],
   "Flaches Dreieck": [
+   "lib/go-task.js",
    "lib/task.js"
   ],
   "Flug": [
@@ -11370,6 +11835,12 @@
   "Gütsch: Südströmung am Alpenkamm": [
    "lib/regional.js"
   ],
+  "Halt": [
+   "lib/oev.js"
+  ],
+  "Harte Landung erkannt": [
+   "lib/notfall.js"
+  ],
   "Heliport": [
    "lib/shvluft.js"
   ],
@@ -11393,6 +11864,10 @@
   ],
   "Hike & Fly": [
    "lib/auth.js"
+  ],
+  "Hilfe nötig": [
+   "server.js",
+   "lib/notfall.js"
   ],
   "Hin und zurück": [
    "lib/task.js"
@@ -11501,6 +11976,9 @@
   "im Oberland": [
    "lib/scoring.js"
   ],
+  "im Plan": [
+   "lib/go-task.js"
+  ],
   "Im Startfenster sieht AFC weder Föhn noch Bise, keine Front und kein Gewitter.": [
    "lib/schule.js"
   ],
@@ -11527,6 +12005,9 @@
   ],
   "Interlaken": [
    "lib/stations.js"
+  ],
+  "Interlaken Ost": [
+   "lib/oev.js"
   ],
   "Interlaken: Nordwind mit Böen {0} km/h": [
    "lib/regional.js"
@@ -11601,6 +12082,9 @@
   ],
   "Kamin": [
    "lib/obstacles.js"
+  ],
+  "Karte: https://map.geo.admin.ch/?swisssearch={0},{1}": [
+   "lib/notfall.js"
   ],
   "kaum Thermik über dem Start (stabile Luft/Inversion)": [
    "lib/scoring.js"
@@ -11740,8 +12224,14 @@
   "keine KML-Datei im Download": [
    "server.js"
   ],
+  "keine Kontakte": [
+   "server.js"
+  ],
   "keine Messung in der Datei": [
    "server.js"
+  ],
+  "keine Nummer": [
+   "lib/sms.js"
   ],
   "keine passenden MeteoSchweiz-Punkte": [
    "server.js"
@@ -11821,6 +12311,9 @@
   "Kontrolle": [
    "lib/logbook.js"
   ],
+  "Koordinaten LV95 {0}": [
+   "lib/notfall.js"
+  ],
   "Kopfzeile fehlt": [
    "server.js"
   ],
@@ -11868,6 +12361,7 @@
    "lib/plan.js"
   ],
   "Landeplatz": [
+   "lib/golive.js",
    "lib/logbook.js",
    "lib/scoring.js"
   ],
@@ -11884,6 +12378,15 @@
   "Landung anspruchsvoll": [
    "lib/scoring.js"
   ],
+  "Lange keine Bewegung nach einer Aussenlandung": [
+   "lib/notfall.js"
+  ],
+  "lat und lon fehlen": [
+   "server.js"
+  ],
+  "Latitude": [
+   "lib/oev.js"
+  ],
   "Lauenehore": [
    "lib/slf.js"
   ],
@@ -11895,15 +12398,6 @@
   ],
   "Leere Frage": [
    "server.js"
-  ],
-  "LegAlight": [
-   "lib/oev.js"
-  ],
-  "LegBoard": [
-   "lib/oev.js"
-  ],
-  "LegStart": [
-   "lib/oev.js"
   ],
   "leicht": [
    "lib/shvplaetze.js"
@@ -11959,8 +12453,17 @@
   "Live-Flüge aus dem Open Glider Network ({0})": [
    "lib/genau.js"
   ],
+  "Live-Link unbekannt oder abgelaufen": [
+   "server.js"
+  ],
+  "Live: {0}": [
+   "lib/notfall.js"
+  ],
   "Lokale Änderungen verhindern das Update": [
    "lib/updater.js"
+  ],
+  "Longitude": [
+   "lib/oev.js"
   ],
   "Lufträume oder Wildschutzzonen fehlen in der Antwort": [
    "server.js"
@@ -12322,6 +12825,7 @@
   ],
   "Norden": [
    "lib/gewitter.js",
+   "lib/go-task.js",
    "lib/schule.js"
   ],
   "Nordföhn": [
@@ -12337,6 +12841,7 @@
   ],
   "Nordosten": [
    "lib/gewitter.js",
+   "lib/go-task.js",
    "lib/schule.js"
   ],
   "Nordostwind": [
@@ -12350,11 +12855,18 @@
   ],
   "Nordwesten": [
    "lib/gewitter.js",
+   "lib/go-task.js",
    "lib/schule.js"
   ],
   "Normal": [
    "server.js",
    "lib/scoring.js"
+  ],
+  "Notfallknopf gedrückt": [
+   "lib/notfall.js"
+  ],
+  "Notfallkontakt": [
+   "server.js"
   ],
   "Notiz": [
    "lib/logbook.js"
@@ -12414,6 +12926,9 @@
   "OGD-SMN: keine Station": [
    "lib/stations.js"
   ],
+  "Ohne Empfang und nicht gespeichert": [
+   "lib/go-offline.js"
+  ],
   "Ohne Namen": [
    "lib/logbook.js"
   ],
@@ -12449,14 +12964,12 @@
   ],
   "Osten": [
    "lib/gewitter.js",
+   "lib/go-task.js",
    "lib/schule.js"
   ],
   "Ostschweiz": [
    "lib/regionen.js",
    "lib/wetterzonen.js"
-  ],
-  "OtherError": [
-   "lib/oev.js"
   ],
   "ÖV": [
    "lib/oev.js"
@@ -12476,6 +12989,10 @@
   "Permissions-Policy": [
    "server.js"
   ],
+  "Pilot": [
+   "server.js",
+   "lib/golive.js"
+  ],
   "Pilot nicht gefunden": [
    "server.js"
   ],
@@ -12491,8 +13008,11 @@
   "Piotta und Acquarossa": [
    "lib/wetterzonen.js"
   ],
-  "PlannedQuay": [
+  "Place": [
    "lib/oev.js"
+  ],
+  "Plan {0}": [
+   "lib/go-task.js"
   ],
   "Platz": [
    "lib/warteliste.js"
@@ -12541,12 +13061,6 @@
    "lib/schule.js",
    "lib/scoring.js",
    "lib/treffer.js"
-  ],
-  "PtMode": [
-   "lib/oev.js"
-  ],
-  "PublishedServiceName": [
-   "lib/oev.js"
   ],
   "Punkt": [
    "lib/route.js"
@@ -12646,6 +13160,9 @@
   ],
   "Richtung": [
    "lib/scoring.js"
+  ],
+  "Route": [
+   "lib/go-task.js"
   ],
   "Route über {0}": [
    "lib/task.js"
@@ -12840,12 +13357,6 @@
   "Service-Worker-Allowed": [
    "server.js"
   ],
-  "ServiceArrival": [
-   "lib/oev.js"
-  ],
-  "ServiceDeparture": [
-   "lib/oev.js"
-  ],
   "Set-Cookie": [
    "server.js"
   ],
@@ -12973,11 +13484,15 @@
    "lib/wetterkette.js"
   ],
   "Start": [
+   "lib/go-task.js",
    "lib/logbook.js",
    "lib/route.js",
    "lib/schule.js",
    "lib/scoring.js",
    "lib/treffer.js"
+  ],
+  "Start (Ziel)": [
+   "lib/go-task.js"
   ],
   "Start in der Wolke (Luftfeuchte auf Starthöhe {0} %)": [
    "lib/scoring.js"
@@ -13002,9 +13517,6 @@
   "Startplatz unbekannt": [
    "server.js"
   ],
-  "StartTime": [
-   "lib/oev.js"
-  ],
   "Startzeit muss in den letzten 14 Tagen liegen": [
    "server.js"
   ],
@@ -13025,9 +13537,6 @@
   ],
   "Steigen um": [
    "lib/scoring.js"
-  ],
-  "StopPointName": [
-   "lib/oev.js"
   ],
   "Strecke": [
    "lib/auth.js",
@@ -13062,6 +13571,7 @@
   ],
   "Süden": [
    "lib/gewitter.js",
+   "lib/go-task.js",
    "lib/schule.js"
   ],
   "Südföhn": [
@@ -13069,6 +13579,7 @@
   ],
   "Südosten": [
    "lib/gewitter.js",
+   "lib/go-task.js",
    "lib/schule.js"
   ],
   "Südtessin": [
@@ -13076,6 +13587,7 @@
   ],
   "Südwesten": [
    "lib/gewitter.js",
+   "lib/go-task.js",
    "lib/schule.js"
   ],
   "t fehlt (Zeit der ersten Stunde)": [
@@ -13182,24 +13694,17 @@
    "lib/logbook.js"
   ],
   "Thun": [
+   "lib/oev.js",
    "lib/stations.js"
   ],
-  "TimedLeg": [
-   "lib/oev.js"
-  ],
   "TimeoutError": [
-   "lib/http.js"
-  ],
-  "TimetabledTime": [
-   "lib/oev.js"
+   "lib/http.js",
+   "lib/sms.js"
   ],
   "Training": [
    "lib/logbook.js"
   ],
   "Tram": [
-   "lib/oev.js"
-  ],
-  "TransferLeg": [
    "lib/oev.js"
   ],
   "Transfers": [
@@ -13209,9 +13714,6 @@
    "lib/genau.js"
   ],
   "Trip": [
-   "lib/oev.js"
-  ],
-  "TripResult": [
    "lib/oev.js"
   ],
   "Turbulenz und plötzlicher Starkwind, auch wenn es am Start noch ruhig ist": [
@@ -13482,6 +13984,15 @@
   "welt/{0}/fertig": [
    "lib/welt.js"
   ],
+  "Wendepunkt": [
+   "lib/go-task.js"
+  ],
+  "Wendepunkt {0}": [
+   "lib/go-task.js"
+  ],
+  "Wendepunkte": [
+   "lib/go-task.js"
+  ],
   "wenig Thermik und kein Soaringwind: eher Abgleiter": [
    "lib/scoring.js"
   ],
@@ -13496,6 +14007,7 @@
   ],
   "Westen": [
    "lib/gewitter.js",
+   "lib/go-task.js",
    "lib/schule.js"
   ],
   "Westschweiz": [
@@ -13711,6 +14223,7 @@
   ],
   "Zeitüberschreitung": [
    "lib/http.js",
+   "lib/sms.js",
    "lib/welt.js"
   ],
   "Zentralschweiz": [
@@ -13721,6 +14234,7 @@
    "lib/gewitter.js"
   ],
   "Ziel": [
+   "lib/go-task.js",
    "lib/route.js"
   ],
   "Ziel liegt in «{0}»: Landung dort nur mit Bewilligung": [
@@ -13816,6 +14330,9 @@
   "zu viele Rückmeldungen, bitte später": [
    "server.js"
   ],
+  "zu viele SMS in der letzten Stunde": [
+   "lib/sms.js"
+  ],
   "zu viele Versuche, bitte eine Minute warten": [
    "server.js"
   ],
@@ -13849,6 +14366,9 @@
   ],
   "Zurück zur Startseite": [
    "lib/warteliste.js"
+  ],
+  "Zweiter Kontakt": [
+   "server.js"
   ]
  },
  "lernen": {

@@ -4,7 +4,7 @@
 /* ---- AFC Go: Vorbereiten. Startplatz in der Nähe mit Wind jetzt, «Flug aufzeichnen» (iPhone-App) oder «Flugkarte öffnen»
    (Browser, nur Anzeige), Startcheck und Messwerte. Die Flugkarte (go.js, go.css) lädt erst beim Öffnen. */
 const GO_OK_VER = '2026-12';   // Fassung des Hinweises «AFC Go ist kein Fluginstrument», wie auf dem Server
-const GO = { mod: null, pending: null, busy: false, rec: false };
+const GO = { mod: null, pending: null, busy: false, rec: false, live: null, off: null, offBusy: null };
 const GO_SVG = '<svg class="go-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5C5.6 6.2 8.6 4.6 12 4.6s6.4 1.6 9 4.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4.6 9.6L12 17.4l7.4-7.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="19.3" r="1.7" fill="currentColor"/></svg>';
 /** Das Aufzeichnungs-Plugin der iPhone-App (Capacitor), im Browser null. */
 const goPlugin = () => (window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.AFCGo) || null;
@@ -55,6 +55,20 @@ function goNear() {
   const ti = S.plan.dates.indexOf(todayKey());
   return { s, d, st, best: ti >= 0 ? s.days?.[ti]?.best || null : null };
 }
+const GO_PLAY = '<svg class="go-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>';
+/** Vorname des Piloten als Schild (wie am Punkt auf der Flugkarte). */
+function goPilotTag() { const n = String(ME.user?.name || '').trim().split(/\s+/)[0]; return n ? `<span class="go-tag">${esc(n.slice(0, 16))}</span>` : ''; }
+/** Die Leiste der Flugkarte: mit dem letzten Flug aus dem Flugbuch, sonst leer und bereit. */
+function goInstrHtml() {
+  const f = (LB.data?.flights || []).filter(x => x.durMin > 0).sort((a, b) => (b.date + (b.start || '')).localeCompare(a.date + (a.start || '')))[0];
+  const c = (k, v, u, big) => `<div class="go-i${big ? ' go-i-big' : ''}"><small>${k}</small><span><b>${v}</b><u>${u}</u></span></div>`;
+  const hm = m => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`;
+  const cells = f
+    ? c('Flugzeit', hm(f.durMin), 'h', true) + c('Distanz', num(f.km) ? String(f.km).replace('.', ',') : '–', 'km', true) + c('Max. Höhe', num(f.maxAlt) ? Math.round(f.maxAlt) : '–', 'm', true)
+    : c('Flugzeit', '0:00', 'h') + c('Distanz', '0,0', 'km') + c('Höhe', '–', 'm', true) + c('Tempo', '–', 'km/h') + c('Steigen', '–', 'm/s', true);
+  return `<div class="go-instr${f ? ' is-last' : ''}" id="goInstr"><div class="go-instr-n">${cells}</div>
+    <small class="go-instr-c">${f ? `Letzter Flug: ${f.siteName ? esc(f.siteName) + ', ' : ''}${ddmm(f.date)}` : 'Im Flug siehst du diese Werte live'}</small></div>`;
+}
 function goSiteHtml(n) {
   if (!n) return `<button type="button" class="go-site go-site-empty" data-act="golocate"${S.locating ? ' disabled' : ''}><span>${S.locating ? 'Standort wird gesucht …' : 'Startplatz in der Nähe zeigen'}</span></button>`;
   const { s, d, st, best } = n, w = num(st?.wind) ? Math.round(st.wind) : null, g = num(st?.gust) ? Math.round(st.gust) : null, age = st ? ageTxt(ageMin(st.time, st.age)) : '';
@@ -99,12 +113,16 @@ function renderGo() {
   // ohne AFC Go: wie bisher «Flugtag» (Messwerte, Startcheck, Prognose-Güte), ohne Flugkarte und ohne Standort
   el.innerHTML = on ? `
     <div class="panel go-hero">
-      <div class="go-hero-h">${GO_SVG}<div><h2>AFC Go</h2><p class="fine">${P ? 'Zeichnet deinen Flug auf, auch mit dunklem Bildschirm. Nach der Landung ist er im Flugbuch.' : 'Die Karte für den Flug: Spur, Steigen, Landeplätze mit Gleitzahl, Lufträume und Kabel.'}</p></div></div>
+      <div class="go-hero-h">${GO_SVG}<div><small class="go-kick">Deine Flug-App</small><h2>AFC Go</h2></div>${goPilotTag()}</div>
+      ${goInstrHtml()}
+      <p class="go-hero-t">${P ? 'AFC Go zeichnet deinen Flug auf, auch mit dunklem Bildschirm. Nach der Landung ist er im Flugbuch.' : 'Die Karte für den Flug: Spur mit Steigen, Landeplätze mit Gleitzahl, Lufträume, Kabel und Notfallknopf.'}</p>
+      <ul class="go-feat" aria-label="Im Flug">${['Vario', 'Lufträume', 'Kabel', 'Landeplätze', 'Notfall', 'Live-Link'].map(x => `<li>${x}</li>`).join('')}</ul>
       ${goSiteHtml(goNear())}
-      <button type="button" class="btn go-big" data-act="goopen">${P ? 'Flug aufzeichnen' : 'Flugkarte öffnen'}</button>
+      <button type="button" class="btn go-big" data-act="goopen">${GO_PLAY}${P ? 'Flug starten' : 'Flugkarte öffnen'}</button>
       <p class="fine go-sub">${P ? '' : 'Aufzeichnen geht in der iPhone-App, auch mit dunklem Bildschirm. Im Browser zeigt die Karte nur, wo du bist. '}<button type="button" class="linkbtn" data-act="godemo">So sieht es im Flug aus</button></p>
     </div>
     <div id="goPending">${goPendingHtml()}</div>
+    <div id="goPrep">${goPrepHtml()}</div>
     ${dayAskHtml()}${chk}${mess}
     <details class="panel go-q"><summary><b>Wie gut war die Prognose?</b></summary>
       ${qTab}
@@ -115,6 +133,8 @@ function renderGo() {
       ${qTab}
     </div>`;
   if (P) goPendingLoad();
+  if (on) goOffInit();
+  if (on && !LB.data && ME.user) lbLoad().then(() => { const el = $('#goInstr'); if (el && S.tab === 'go') el.outerHTML = goInstrHtml(); }).catch(() => {});
 }
 function goLocate() {
   if (!navigator.geolocation) { toast('Dieses Gerät gibt keinen Standort an.'); return; }
@@ -128,6 +148,78 @@ const goCss = () => new Promise(res => {
   l.dataset.go = '1'; l.onload = l.onerror = () => res(); document.head.append(l);
 });
 const goMod = async () => (GO.mod ??= await import('/go.js'));
+/* ---- Live-Link, Wetterstation, Notfallkontakte, Gebiet ohne Empfang (13.6) */
+/** Notfallkontakte aus dem Profil: [{ name, phone }] */
+const goContacts = () => { const p = ME.profile || {}; return [[p.emergName, p.emergPhone], [p.emerg2Name, p.emerg2Phone]].filter(c => c[1]).map(([name, phone]) => ({ name: name || '', phone })); };
+/** Wetterstation: true, false oder null (noch nicht gefragt) */
+const goStation = () => ME.prefs?.station ?? null;
+/** Der Live-Link von heute (mit Schlüssel, nur auf diesem Gerät, auch ohne Empfang da) */
+function goLiveCfg() {
+  const c = GO.live || store.get('goLive');
+  return c && c.day === todayKey() && c.uid === (ME.user?.id || '') ? (GO.live = c) : null;
+}
+/** Link anlegen oder ändern. o = { share, obs } (fehlt einer, bleibt er, wie er ist). */
+async function goLiveStart(o = {}) {
+  const cur = goLiveCfg();
+  const share = o.share ?? cur?.share ?? store.get('goShare') === true, obs = o.obs ?? cur?.obs ?? goStation() === true;
+  const j = await jsonPost('/api/go/live', { share, obs });
+  if (o.share !== undefined) store.set('goShare', !!o.share);
+  if (ME.prefs && o.obs !== undefined) ME.prefs.station = !!o.obs;
+  GO.live = { ...j, day: todayKey(), uid: ME.user?.id || '' };
+  store.set('goLive', GO.live);
+  return GO.live;
+}
+function goPrepHtml() {
+  if (!goOn()) return '';
+  const off = GO.off ?? null, info = GO.offInfo, near = goNear()?.s, c = goLiveCfg(), st = goStation(), cs = goContacts();
+  const offRow = GO.offBusy
+    ? `<div class="go-prep-r"><b>Gebiet wird gespeichert</b><span class="go-bar"><i style="width:${Math.round(GO.offBusy.done / Math.max(1, GO.offBusy.total) * 100)}%"></i></span><small>${GO.offBusy.done} von ${GO.offBusy.total} Teilen</small><button type="button" class="linkbtn" data-act="gooffstop">Abbrechen</button></div>`
+    : info ? `<div class="go-prep-r"><b>✓ Ohne Empfang bereit</b><small>${esc(info.name || 'Gebiet')} · ${info.mb} MB · gespeichert ${new Date(info.at).toLocaleString('de-CH', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}${info.route ? ' · mit Route' : ''}${info.failed ? ` · ${info.failed} Teile fehlen` : ''}</small><button type="button" class="linkbtn" data-act="gooff">Neu laden${near && near.name !== info.name ? ' für ' + esc(nm(near)) : ''}</button></div>`
+      : `<div class="go-prep-r"><b>Ohne Empfang fliegen</b><small>Karte, Lufträume, Kabel und Gelände rund um ${near ? esc(nm(near)) : 'deinen Standort'} aufs Handy laden${goRoutePts().length ? ', dazu entlang deiner Route' : ''}${off ? ` (etwa ${off.mb} MB, am besten im WLAN)` : ''}.</small><button type="button" class="btn sec" data-act="gooff"${near || S.pos ? '' : ' disabled'}>Gebiet speichern</button></div>`;
+  const liveRow = !ME.user ? '' : `<label class="go-prep-r go-tg"><input type="checkbox" data-act="golive"${c?.share ? ' checked' : ''}><span><b>Live-Link für zuhause</b><small>Partner oder Rückholer sehen ohne App, wo du bist und wo du landest.</small></span></label>
+    ${c?.share ? `<div class="go-prep-r go-lnk"><code>${esc(c.url)}</code><button type="button" class="btn sec" data-act="golivesend">Link teilen</button></div>` : ''}`;
+  const stRow = !ME.user ? '' : `<label class="go-prep-r go-tg"><input type="checkbox" data-act="gostation"${st ? ' checked' : ''}><span><b>Wetterstation sein</b><small>${st == null ? 'Neu: ' : ''}Deine Kreise zeigen anderen AFC-Piloten ohne Namen, wo es steigt und wie der Wind oben weht.</small></span></label>`;
+  const sosRow = `<div class="go-prep-r"><b>Notfall</b><small>${cs.length ? `Bei einem Unfall fragt AFC Go «Alles ok?» und meldet sonst ${esc(cs.map(x => x.name || x.phone).join(' und '))} deine Position.` : ME.user ? 'Trag Notfallkontakte ein: dann meldet AFC Go ihnen nach einem Unfall deine Position.' : 'Melde dich an und trag Notfallkontakte ein, dann meldet AFC Go ihnen nach einem Unfall deine Position.'}</small>${ME.user ? `<button type="button" class="linkbtn" data-act="profedit">${cs.length ? 'Kontakte ändern' : 'Kontakte eintragen'}</button>` : ''}</div>`;
+  return `<div class="panel go-prep"><h3>Für den Flug</h3>${offRow}${liveRow}${stRow}${sosRow}</div>`;
+}
+async function goOffInit() {
+  try {
+    const m = await import('/go-offline.js'), near = goNear()?.s, p = near || (S.pos ? { lat: S.pos[0], lon: S.pos[1] } : null);
+    GO.offInfo = m.savedInfo(); GO.off = p ? m.estimate(p, goRoutePts()) : null;
+    const box = $('#goPrep'); if (box && !GO.offBusy) box.innerHTML = goPrepHtml();
+  } catch { /* alter Browser */ }
+}
+/** Punkte entlang der Route für AFC Go (alle 3 km), damit die Karte auch unterwegs ohne Empfang da ist. */
+function goRoutePts() {
+  const t = window.AFCTask?.normTask?.(store.get('goTask', null));
+  if (!t) return [];
+  const out = [];
+  for (let i = 0; i < t.pts.length; i++) {
+    const a = t.pts[i], b = t.pts[i + 1];
+    out.push({ lat: a.lat, lon: a.lon });
+    if (!b) break;
+    const n = Math.min(40, Math.floor(window.AFCTask.dist(a, b) / 3000));
+    for (let k = 1; k < n; k++) out.push({ lat: a.lat + (b.lat - a.lat) * k / n, lon: a.lon + (b.lon - a.lon) * k / n });
+  }
+  return out;
+}
+async function goOffSave() {
+  if (GO.offBusy) return;
+  const m = await import('/go-offline.js'), near = goNear()?.s, p = near ? { lat: near.lat, lon: near.lon } : S.pos ? { lat: S.pos[0], lon: S.pos[1] } : null;
+  if (!p) { toast('Zuerst Standort zeigen'); return; }
+  const ac = new AbortController(); GO.offAbort = ac;
+  const pts = goRoutePts();
+  GO.offBusy = { done: 0, total: m.estimate(p, pts).tiles + 2 };
+  const draw = () => { const box = $('#goPrep'); if (box) box.innerHTML = goPrepHtml(); };
+  draw();
+  const reg = regFor(p.lat, p.lon) || REG.id;
+  try {
+    GO.offInfo = await m.saveArea({ center: p, pts, name: near ? nm(near) : 'Standort', data: [['/terrain-grid.bin' + regQ(reg, true), '/terrain-grid.bin' + regQ(reg, true)]], signal: ac.signal, onProgress: x => { GO.offBusy = x; draw(); } });
+    toast(GO.offInfo.failed ? `Gespeichert, ${GO.offInfo.failed} Teile fehlen. Nochmals versuchen, wenn der Empfang besser ist.` : 'Gebiet gespeichert: AFC Go geht jetzt auch ohne Empfang');
+  } catch (e) { if (e.name !== 'AbortError') toast(errTxt(e)); }
+  GO.offBusy = null; GO.offAbort = null;
+  draw();
+}
 /** Was die Flugkarte (go.js) von der App braucht. */
 function goHost() {
   return {
@@ -136,7 +228,9 @@ function goHost() {
     landings: () => S.plan?.landings || [],
     perf: () => gliderPerf(),
     pilot: () => { const g = LB.data?.gear?.find(x => x.id === LB.data?.settings?.defaults?.glider); return { name: ME.user?.name || '', glider: g ? [g.brand, g.model].filter(Boolean).join(' ') : '' }; },
-    canSave: goCanSave, account: goAccount, plugin: goPlugin, grid: (lat, lon) => thermalGrid(num(lat) && num(lon) ? regFor(lat, lon) || REG.id : REG.id), near: () => goNear()?.s || null,
+    canSave: goCanSave, account: goAccount, plugin: goPlugin,
+    live: () => goLiveCfg(), liveWanted: () => !!ME.user && (store.get('goShare') === true || goStation() === true), liveStart: o => goLiveStart(o),
+    station: () => goStation() === true, contacts: () => goContacts(), grid: (lat, lon) => thermalGrid(num(lat) && num(lon) ? regFor(lat, lon) || REG.id : REG.id), near: () => goNear()?.s || null,
     api: lbFetch, lbLoad, lbSave, flightFromIgc, igcKeep, toast, errTxt,
     haptic: k => haptic(k),
     openFlight: (id, how) => { if (how === 'film' && ffCan()) { ffOpen(id); return; } setTab('book'); lbLoad().then(() => flightForm(id)).catch(() => {}); },

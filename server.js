@@ -78,6 +78,11 @@ import { newSecret, verifyTotp, otpauthUrl, newRecoveryCodes, hashRecovery, useR
 import { encryptFile, publicKeyOk } from './lib/backupcrypt.js';
 import { cleanClass, cleanBrief, briefSnapshot, studentVerdict, quizFor, quizPublic, gradeQuiz, readStatus, briefNotice, CLASS_MAX } from './lib/schule.js';
 import { applyPendingImport, umzugCodeOk, UMZUG_FILE, UMZUG_MAX } from './lib/umzug.js';
+import { newLive, parseLiveHeader, keyOk, cleanFixes, mergeFixes, asFix, placeName, phoneKey, publicView, LIVE } from './lib/golive.js';
+import { thermalsFromFixes, recentThermals } from './lib/thermik.js';
+import { sosText, REASON_TEXT } from './lib/notfall.js';
+import { smsConfig, sendSms, smsBlocked, e164, alarmSms, clearSms, smsCredits } from './lib/sms.js';
+import { parseIgc } from './lib/igc.js';
 import { hashPassword, verifyPassword, passwordProblem, newToken, tokenHash, newCode, newId, parseCookies, cleanEmail, cleanName, cleanProfile, cleanUserPrefs, cleanPhoto, cleanFeedback, cleanClientError, wingLoading, FEEDBACK_KINDS, NOFLY_REASONS, LICENSES, STYLES } from './lib/auth.js';
 import { serverT, istSprache } from './lib/i18n.js';
 import { normTask } from './lib/task.js';
@@ -1704,7 +1709,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
   "img-src 'self' data: blob: https://wmts.geo.admin.ch https://*.tile.openstreetmap.org" + (SRC.kk7 ? " https://thermal.kk7.ch" : ""),
-  "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/ https://api3.geo.admin.ch", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
+  "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/ https://api3.geo.admin.ch https://wmts.geo.admin.ch", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
 ].join('; ');
 const SEC = { ...(HOSTED ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), ...(STAGING ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()' };
 const corsHeaders = req => {
@@ -2094,7 +2099,7 @@ function meResponse(u) {
   // Abschluss-Umfrage: sobald der Admin sie freischaltet, bis der Pilot sie beantwortet hat
   const survey = !!kvGet('survey') && !dbGet("SELECT 1 x FROM feedback WHERE uid=? AND kind='survey'", [u.id]);
   const tm = termsOf(u);
-  return { ok: true, auth: true, terms: { v: TERMS_VER, ok: tm?.v === TERMS_VER, due: TERMS_PROMPT && u.role !== 'admin' && tm?.v !== TERMS_VER }, goOk: goOkOf(u), go: GO_ALL() || u.role === 'admin', twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
+  return { ok: true, auth: true, terms: { v: TERMS_VER, ok: tm?.v === TERMS_VER, due: TERMS_PROMPT && u.role !== 'admin' && tm?.v !== TERMS_VER }, goOk: goOkOf(u), go: GO_ALL() || u.role === 'admin', sms: !!smsConfig(), twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
 }
 /* ------------------------------------------------------------------ Flugschul-Modus (lib/schule.js) */
 function dropClass(id) {
@@ -2832,14 +2837,14 @@ const STATIC = new Map([
   ['/pilot.js', ['lib/pilot.js', 'text/javascript; charset=utf-8']],
   // Sprachen (lib/i18n.js): Übersetzer und Wörterbücher für Französisch und Italienisch
   ['/i18n.js', ['lib/i18n.js', 'text/javascript; charset=utf-8']], ...['fr', 'it', 'en', 'fr-lernen', 'it-lernen', 'en-lernen'].map(f => ['/i18n/' + f + '.json', ['i18n/' + f + '.json', 'application/json; charset=utf-8']]),
-  ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']], ['/task.js', ['lib/task.js', 'text/javascript; charset=utf-8']],
+  ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']], ['/task.js', ['lib/task.js', 'text/javascript; charset=utf-8']], ['/go-task.js', ['lib/go-task.js', 'text/javascript; charset=utf-8']],
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']], ['/luftstatus.js', ['lib/luftstatus.js', 'text/javascript; charset=utf-8']],
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],
   ['/igc.js', ['lib/igc.js', 'text/javascript; charset=utf-8']],
   // AFC Go: Flugkarte (lädt erst beim Öffnen), Flug-Logik, Gelände, Demo-Flug, Hochladen vom iPhone
   ['/go.js', ['go.js', 'text/javascript; charset=utf-8']], ['/go.css', ['go.css', 'text/css; charset=utf-8']],
   ['/go-lib.js', ['lib/go.js', 'text/javascript; charset=utf-8']], ['/gewitter-lib.js', ['lib/gewitter.js', 'text/javascript; charset=utf-8']], ['/pano.js', ['lib/pano.js', 'text/javascript; charset=utf-8']],
-  ['/go-demo.js', ['lib/go-demo.js', 'text/javascript; charset=utf-8']], ['/go-upload.js', ['lib/go-upload.js', 'text/javascript; charset=utf-8']],
+  ['/go-demo.js', ['lib/go-demo.js', 'text/javascript; charset=utf-8']], ['/notfall.js', ['lib/notfall.js', 'text/javascript; charset=utf-8']], ['/go-offline.js', ['lib/go-offline.js', 'text/javascript; charset=utf-8']], ['/golive.js', ['golive.js', 'text/javascript; charset=utf-8']], ['/go-upload.js', ['lib/go-upload.js', 'text/javascript; charset=utf-8']],
   ['/lernen.js', ['lib/lernen.js', 'text/javascript; charset=utf-8']], ['/lernen-ui.js', ['lernen-ui.js', 'text/javascript; charset=utf-8']], ['/lernen-3d.js', ['lernen-3d.js', 'text/javascript; charset=utf-8']], ['/lernen-3d-szenen.js', ['lernen-3d-szenen.js', 'text/javascript; charset=utf-8']],
   // Realistische Lern-Szenen (Three.js, MIT) mit Gelände und Wind
   ['/lernen-real.js', ['lernen-real.js', 'text/javascript; charset=utf-8']], ['/lernen-real-szenen.js', ['lernen-real-szenen.js', 'text/javascript; charset=utf-8']], ['/lernen-schirm.js', ['lernen-schirm.js', 'text/javascript; charset=utf-8']], ['/schirm-modell.js', ['schirm-modell.js', 'text/javascript; charset=utf-8']], ['/lernen-real-helfer.js', ['lernen-real-helfer.js', 'text/javascript; charset=utf-8']], ['/lernen-real-manoever.js', ['lernen-real-manoever.js', 'text/javascript; charset=utf-8']],
@@ -2969,6 +2974,8 @@ const server = http.createServer(async (req, res) => {
       kvSet('backup-mac', nowIso());
       return sendFullBackup(req, res, 'mac');
     }
+    // AFC Go: Live-Link, Notfall und Bärte anderer AFC-Piloten (eigene Anmeldung je Route, Senden mit geheimem Schlüssel)
+    if (p === '/api/go/live' || p.startsWith('/api/go/live/') || p.startsWith('/api/l/') || p === '/api/go/thermik') return goLiveRoute(req, res, p, u);
     // iPhone-Widget: ohne Anmeldung, aber mit persönlichem Schlüssel (Profil › iPhone-Widget); liefert nur den besten Startplatz
     if (p === '/api/widget' && req.method === 'GET') {
       if (limited(req, 'widget', 30)) return sendJson(req, res, 429, { ok: false, error: 'Zu viele Anfragen' });
@@ -2980,7 +2987,7 @@ const server = http.createServer(async (req, res) => {
       if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       const st = currentStatus();
       // für den Uptime-Wächter auf GitHub: Zustand und Stand des Vergleichs MeteoSchweiz direkt gegen Open-Meteo (nur Summen)
-      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), oev: { on: OEV.on, heute: OEV.used(), letzte: OEV.last(), selbsttest: OEV.selbsttest() }, scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
+      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], sms: { on: !!smsConfig(), credits: SMS_CREDITS.n, at: SMS_CREDITS.at }, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), oev: { on: OEV.on, heute: OEV.used(), letzte: OEV.last(), selbsttest: OEV.selbsttest() }, scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...SEC });
       return res.end(Buffer.from(statusHtml(st)));
     }
@@ -3445,6 +3452,8 @@ const server = http.createServer(async (req, res) => {
             if (!IGC_B.test(raw.toString('latin1'))) return sendJson(req, res, 400, { error: 'Das ist keine IGC-Datei (keine Positionen).' });
             const nm = cleanText(u.searchParams.get('name'), 80);
             dbRun('INSERT INTO igc_files(uid,flight_id,name,size,gz,created) VALUES(?,?,?,?,?,?) ON CONFLICT(uid,flight_id) DO UPDATE SET name=excluded.name, size=excluded.size, gz=excluded.gz, created=excluded.created', [uid, fid, /\.igc$/i.test(nm) ? nm : null, raw.length, zlib.gzipSync(raw), nowIso()]);
+            // Wetterstation: wer mitmacht, gibt die Bärte des Flugs ohne Namen weiter (auch Flüge ohne Empfang)
+            try { if (cleanUserPrefs(JSON.parse(dbGet('SELECT prefs FROM users WHERE id=?', [uid])?.prefs || '{}')).station === true) { const fx = parseIgc(raw.toString('latin1')).fixes; if (fx.length) saveObs(obsSid(uid, zDay(fx[0].t)), thermalsFromFixes(fx), 'igc'); } } catch (er) { console.error('Wetterstation IGC', errMsg(er)); }
             return sendJson(req, res, 200, { ok: true, size: raw.length });
           }
           return sendJson(req, res, 405, { error: 'Methode nicht erlaubt' });
@@ -3502,6 +3511,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(req.method === 'HEAD' ? undefined : buf);
     }
     if (RASTER_DATEI[p] && (req.method === 'GET' || req.method === 'HEAD')) return rasterRoute(req, res, p, u);
+    if (/^\/l\/[\w-]{16}$/.test(p) && (req.method === 'GET' || req.method === 'HEAD')) return serveStatic(req, res, ['golive.html', 'text/html; charset=utf-8']);   // Live-Link (ohne Konto)
     const route = STATIC.get(p);
     if (route && (req.method === 'GET' || req.method === 'HEAD')) return serveStatic(req, res, route);
     return sendJson(req, res, 404, { error: 'not found' });
@@ -3632,6 +3642,215 @@ async function groupPush(post) {
   }
   return sent;
 }
+/* ------------------------------------------------------------------ AFC Go: Live-Link, Notfall, Piloten als Wetterstation */
+// Live-Link (lib/golive.js): das Handy schickt Punkte mit einem geheimen Schlüssel, die Seite /l/<token> zeigt sie ohne Konto.
+// Notfall: Meldung an die Seite und als Mitteilung an AFC-Konten, deren Telefonnummer der Pilot als Notfallkontakt hat.
+// Wetterstation (lib/thermik.js): Bärte und Wind aus den Kreisen, ohne Namen, nur wer mitmacht (prefs.station), Score unverändert.
+db.exec(`CREATE TABLE IF NOT EXISTS go_live (token TEXT PRIMARY KEY, key_hash TEXT NOT NULL, uid TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER, expires INTEGER NOT NULL, share INTEGER NOT NULL DEFAULT 0, obs INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'ground', data TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS go_live_uid ON go_live(uid);
+CREATE TABLE IF NOT EXISTS pilot_obs (sid TEXT NOT NULL, t0 INTEGER NOT NULL, t1 INTEGER NOT NULL, day TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, bottom REAL, top REAL, climb REAL, wdir REAL, wspd REAL, walt REAL, src TEXT NOT NULL, PRIMARY KEY(sid, t0));
+CREATE INDEX IF NOT EXISTS pilot_obs_t1 ON pilot_obs(t1);
+CREATE TABLE IF NOT EXISTS sms_log (at INTEGER NOT NULL, uid TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, err TEXT);`);
+const LIVE_MEM = new Map();   // token -> { row, data, views: Set }
+const LIVE_PLACES = SITES.filter(s => isNum(s.lat) && isNum(s.lon)).map(s => ({ name: s.name, lat: s.lat, lon: s.lon, type: s.type === 'landing' ? 'landing' : 'site' }));
+const zDay = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
+function liveGet(token) {
+  let e = LIVE_MEM.get(token);
+  if (e && e.row.expires < Date.now()) { LIVE_MEM.delete(token); e = null; }
+  if (e) return e;
+  const row = dbGet('SELECT * FROM go_live WHERE token=? AND expires>?', [token, Date.now()]);
+  if (!row) return null;
+  let data = {}; try { data = JSON.parse(row.data || '{}'); } catch { data = {}; }
+  e = { row, data, views: new Set() };
+  LIVE_MEM.set(token, e);
+  return e;
+}
+/** Speichern: der Zustand jedes Mal, die ganze Spur höchstens alle 2 Minuten (sie liegt im Speicher; ein Neustart verliert höchstens das). */
+function liveSave(e, full = false) {
+  const now = e.row.updated = Date.now();
+  if (full || !e.fullAt || now - e.fullAt > 120000 || e.row.state !== e.stateSaved) {
+    e.fullAt = now; e.stateSaved = e.row.state;
+    dbRun('UPDATE go_live SET updated=?, expires=?, share=?, obs=?, state=?, data=? WHERE token=?', [now, e.row.expires, e.row.share, e.row.obs, e.row.state, JSON.stringify(e.data), e.row.token]);
+  } else dbRun('UPDATE go_live SET updated=?, expires=? WHERE token=?', [now, e.row.expires, e.row.token]);
+}
+const liveUrl = (req, token) => (PUBLIC_APP || `${req.headers['x-forwarded-proto'] === 'https' || HOSTED ? 'https' : 'http'}://${req.headers.host}`).replace(/\/$/, '') + '/l/' + token;
+/** Pseudonym je Pilot und Tag: verbindet Live und IGC desselben Flugs (keine Doppelten), ohne dass jemand den Piloten sieht. */
+const obsSid = (uid, day) => crypto.createHmac('sha256', SECRET_KEY()).update('obs|' + uid + '|' + day).digest('base64url').slice(0, 16);
+function saveObs(sid, list, src) {
+  let n = 0;
+  for (const th of list) {
+    // gleicher Bart aus Live und IGC: Beginn bis eine Minute auseinander
+    const dup = dbGet('SELECT t0 FROM pilot_obs WHERE sid=? AND t0 BETWEEN ? AND ? AND t0<>?', [sid, th.t0 - 60000, th.t0 + 60000, th.t0]);
+    if (dup && src === 'igc') continue;
+    dbRun(`INSERT INTO pilot_obs(sid,t0,t1,day,lat,lon,bottom,top,climb,wdir,wspd,walt,src) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(sid,t0) DO UPDATE SET t1=excluded.t1, lat=excluded.lat, lon=excluded.lon, bottom=excluded.bottom, top=excluded.top, climb=excluded.climb, wdir=excluded.wdir, wspd=excluded.wspd, walt=excluded.walt`,
+    [sid, th.t0, th.t1, zDay(th.t0), th.lat, th.lon, th.bottom, th.top, th.climb, th.wind?.dir ?? null, th.wind?.speed ?? null, th.wind?.alt ?? null, src]);
+    n++;
+  }
+  return n;
+}
+function liveObs(e) {
+  if (!e.row.obs || !e.data.fx?.length) return;
+  const end = e.data.fx[e.data.fx.length - 1][0];
+  const th = thermalsFromFixes(e.data.fx.filter(f => f[0] >= end - 2 * 3600000).map(asFix));
+  if (th.length) saveObs(obsSid(e.row.uid, zDay(end)), th.slice(-6), 'live');
+}
+/** AFC-Konten, deren Telefonnummer der Pilot als Notfallkontakt eingetragen hat (Profil). */
+function sosContacts(uid) {
+  const u = dbGet('SELECT profile FROM users WHERE id=?', [uid]);
+  const pr = cleanProfile(JSON.parse(u?.profile || '{}'));
+  const keys = new Set([pr.emergPhone, pr.emerg2Phone].map(phoneKey).filter(Boolean));
+  if (!keys.size) return [];
+  return dbAll('SELECT id, profile FROM users WHERE id<>?', [uid]).filter(x => { try { return keys.has(phoneKey(JSON.parse(x.profile || '{}').phone)); } catch { return false; } }).map(x => x.id);
+}
+async function sosPush(e, req, clear = false) {
+  if (!PUSH_ON) return 0;
+  const ids = sosContacts(e.row.uid);
+  if (!ids.length) return 0;
+  const s = e.data.sos || {}, nm = e.data.name || 'Pilot';
+  const msg = clear
+    ? { title: `Entwarnung: ${nm}`, body: `${nm} hat gemeldet: alles in Ordnung.`, tag: 'sos-' + e.row.token, url: '/l/' + e.row.token }
+    : { title: `NOTFALL: ${nm}`, body: `${REASON_TEXT[s.reason] || 'Hilfe nötig'}. Tippe für die Position. Rega 1414.`, tag: 'sos-' + e.row.token, url: '/l/' + e.row.token };
+  let n = 0;
+  for (const row of dbAll(`SELECT * FROM push_subs WHERE uid IN (${ids.map(() => '?').join(',')})`, ids)) { const r = await pushTo(row, msg); if (r.ok) n++; }
+  return n;
+}
+/** Notfall-SMS an die Notfallkontakte aus dem Profil (lib/sms.js). Nur Anzahl und Zeit kommen ins Protokoll, keine Nummern.
+ *  Alarm: einmal pro Notfall. Entwarnung: nur an die, die den Alarm per SMS bekommen haben. -> { n, names, error } */
+const SMS_CREDITS = { n: null, at: null };   // Guthaben bei ASPSMS, einmal am Tag geprüft (Statusseite)
+async function smsCheck() {
+  const cfg = smsConfig(); if (!cfg) return;
+  const n = await smsCredits(cfg);
+  if (n === null) return console.error('Notfall-SMS: Guthaben nicht lesbar (Schlüssel falsch?)');
+  Object.assign(SMS_CREDITS, { n, at: new Date().toISOString() });
+  if (n < 50) console.error(`Notfall-SMS: nur noch ${n} Credits bei ASPSMS. Bitte aufladen.`);
+}
+async function sosSms(e, clear = false) {
+  const cfg = smsConfig();
+  if (!cfg) return { n: 0, names: [], error: 'aus' };
+  const s = e.data.sos || {}, kind = clear ? 'clear' : 'alarm', now = Date.now();
+  // Nur gültige Nummern: sonst hiesse es «Beat hat eine SMS bekommen», obwohl keine rausging. Im Notfall gemerkt wird nur der Platz im Profil (0, 1), nie die Nummer.
+  const u = dbGet('SELECT profile FROM users WHERE id=?', [e.row.uid]);
+  const pr = cleanProfile(JSON.parse(u?.profile || '{}')), seen = new Set();
+  const to = [[pr.emergName, pr.emergPhone], [pr.emerg2Name, pr.emerg2Phone]].map(([name, phone], slot) => ({ name: name || (slot ? 'Zweiter Kontakt' : 'Notfallkontakt'), phone: e164(phone), slot }))
+    .filter(c => c.phone && !seen.has(c.phone) && seen.add(c.phone) && (!clear || s.sms?.to?.some(x => x.slot === c.slot)));
+  if (!to.length) return { n: 0, names: [], error: 'keine Kontakte' };
+  dbRun('DELETE FROM sms_log WHERE at<?', [now - 90 * 86400000]);
+  const log = dbAll('SELECT uid, at, n, kind FROM sms_log WHERE at>? AND ok=1', [now - 86400000]);
+  const block = smsBlocked(log, e.row.uid, kind, to.length, now);
+  if (block) { dbRun('INSERT INTO sms_log VALUES (?,?,?,?,?,?)', [now, e.row.uid, kind, 0, 0, block]); console.error('Notfall-SMS gesperrt:', block); return { n: 0, names: [], error: block }; }
+  const text = clear ? clearSms(e.data.name) : alarmSms(sosText({ name: e.data.name, reason: s.reason, lat: s.lat, lon: s.lon, alt: s.alt, t: s.at, link: e.data.link }));
+  const r = await sendSms(cfg, to.map(c => c.phone), text);
+  dbRun('INSERT INTO sms_log VALUES (?,?,?,?,?,?)', [now, e.row.uid, kind, r.sent.length, r.ok ? 1 : 0, r.error]);
+  if (!r.ok) { console.error('Notfall-SMS', r.error); return { n: 0, names: [], error: r.error }; }
+  if (!clear) { s.sms = { at: now, to: to.map(({ name, slot }) => ({ name, slot })) }; liveSave(e, true); }
+  return { n: r.sent.length, names: to.map(c => c.name), error: null };
+}
+function liveFrom(req) {
+  const h = parseLiveHeader(req.headers['x-afc-live']);
+  if (!h) return null;
+  const e = liveGet(h.token);
+  return e && keyOk(e.row, h.key) ? e : null;
+}
+async function goLiveRoute(req, res, p, u) {
+  // öffentliche Seite des Links (ohne Konto): nur wenn geteilt oder im Notfall
+  const lm = p.match(/^\/api\/l\/([\w-]{16})$/);
+  if (lm && req.method === 'GET') {
+    if (limited(req, 'live-view', 120)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
+    const e = liveGet(lm[1]);
+    if (!e || !(e.row.share || (e.data.sos && !e.data.sos.cleared))) return sendJson(req, res, 404, { error: 'Dieser Live-Link ist abgelaufen oder nicht geteilt.' });
+    e.views.add(crypto.createHash('sha256').update(clientIp(req)).digest('base64url').slice(0, 10));
+    res.setHeader('Cache-Control', 'no-store');
+    return sendJson(req, res, 200, publicView(e.row, e.data));
+  }
+  // vom Handy: Punkte, Notfall, Entwarnung, Ende (Schlüssel im Header, ohne Anmeldung)
+  if (req.method === 'POST' && ['/api/go/live/pos', '/api/go/live/sos', '/api/go/live/ok', '/api/go/live/end'].includes(p)) {
+    if (limited(req, 'live-post', 30)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
+    const e = liveFrom(req);
+    if (!e) return sendJson(req, res, 403, { error: 'Live-Link unbekannt oder abgelaufen' });
+    const b = await readBody(req, 256 * 1024), now = Date.now();
+    if (p === '/api/go/live/pos') {
+      const add = cleanFixes(b.fx, now);
+      e.data.fx = mergeFixes(e.data.fx, add, now);
+      const ph = ['ground', 'flying', 'landed'].includes(b.phase) ? b.phase : null;
+      if (ph && e.row.state !== 'ended') {
+        if (ph === 'landed' && e.row.state !== 'landed') { const l = e.data.fx[e.data.fx.length - 1]; e.data.place = l ? placeName(LIVE_PLACES, { lat: l[1], lon: l[2] }) : null; }
+        if (ph === 'flying') e.data.place = null;
+        e.row.state = ph;
+      }
+      for (const k of ['takeoffAt', 'landedAt']) if (b[k] === null || (isNum(b[k]) && Math.abs(b[k] - now) < 86400000)) e.data[k] = b[k];
+      if (isNum(b.batt) && b.batt >= 0 && b.batt <= 1) e.data.batt = b.batt;
+      if (b.target === null) e.data.target = null;
+      else if (b.target && isNum(b.target.lat) && isNum(b.target.lon)) e.data.target = { name: cleanText(b.target.name, 60), lat: +b.target.lat, lon: +b.target.lon };
+      e.row.expires = Math.max(e.row.expires, Math.min(e.row.created + 2 * LIVE.lifeMs, now + 6 * 3600000));
+      liveSave(e);
+      try { liveObs(e); } catch (er) { console.error('Wetterstation', errMsg(er)); }
+      return sendJson(req, res, 200, { ok: true, share: !!e.row.share, obs: !!e.row.obs, sos: !!(e.data.sos && !e.data.sos.cleared), views: e.views.size });
+    }
+    if (p === '/api/go/live/sos') {
+      const reason = ['aufprall', 'still', 'knopf'].includes(b.reason) ? b.reason : 'knopf';
+      const last = e.data.fx?.[e.data.fx.length - 1];
+      const lat = isNum(b.lat) ? +b.lat : last?.[1], lon = isNum(b.lon) ? +b.lon : last?.[2], alt = isNum(b.alt) ? Math.round(b.alt) : last?.[3] ?? null;
+      const again = e.data.sos && !e.data.sos.cleared, had = again ? e.data.sos.sms : null;
+      e.data.sos = { reason, at: now, lat: isNum(lat) ? lat : null, lon: isNum(lon) ? lon : null, alt, cleared: null, ...(had ? { sms: had } : {}) };
+      liveSave(e, true);
+      console.log('AFC Go Notfall', e.row.token.slice(0, 4), reason);
+      e.data.link = liveUrl(req, e.row.token);
+      const n = again ? 0 : await sosPush(e, req);
+      // SMS: beim ersten Mal, oder nochmals versuchen, wenn sie beim ersten Mal nicht rausging
+      const sms = had ? { n: had.to.length, names: had.to.map(c => c.name) } : await sosSms(e);
+      return sendJson(req, res, 200, { ok: true, link: e.data.link, notified: n, sms: sms.n, smsTo: sms.names, smsOn: !!smsConfig(), text: sosText({ name: e.data.name, reason, lat, lon, alt, t: now, link: liveUrl(req, e.row.token) }) });
+    }
+    if (p === '/api/go/live/ok') {
+      const had = e.data.sos && !e.data.sos.cleared;
+      if (had) { e.data.sos.cleared = now; liveSave(e, true); await sosPush(e, req, true); if (e.data.sos.sms) await sosSms(e, true); }
+      return sendJson(req, res, 200, { ok: true });
+    }
+    e.row.state = 'ended'; e.row.expires = now + LIVE.afterMs; liveSave(e, true);
+    return sendJson(req, res, 200, { ok: true });
+  }
+  // mit Konto: Link anlegen oder ändern (neuer Schlüssel), Bärte anderer AFC-Piloten
+  const me = userOf(req) || (!authOn() ? { id: '', name: 'Pilot', prefs: '{}', profile: '{}' } : null);   // AFC ohne Konten (Mac): ein Pilot
+  if (!me) return sendJson(req, res, 401, { error: 'Bitte anmelden', login: true });
+  if (p === '/api/go/live' && req.method === 'GET') {
+    const row = dbGet('SELECT * FROM go_live WHERE uid=? AND expires>? AND state<>? ORDER BY created DESC LIMIT 1', [me.id, Date.now(), 'ended']);
+    if (!row) return sendJson(req, res, 200, { ok: true, live: null });
+    const e = liveGet(row.token);
+    return sendJson(req, res, 200, { ok: true, live: { token: row.token, url: liveUrl(req, row.token), share: !!row.share, obs: !!row.obs, state: row.state, views: e?.views.size || 0, sos: !!(e?.data.sos && !e.data.sos.cleared) } });
+  }
+  if (p === '/api/go/live' && req.method === 'POST') {
+    if (limited(req, 'live-new', 20)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
+    const b = await readBody(req, 4096), now = Date.now();
+    const prefs = cleanUserPrefs(JSON.parse(me.prefs || '{}'));
+    const obs = b.obs === undefined ? prefs.station === true : b.obs === true;
+    if (b.obs !== undefined && (b.obs === true) !== (prefs.station === true)) dbRun('UPDATE users SET prefs=? WHERE id=?', [JSON.stringify(cleanUserPrefs({ ...JSON.parse(me.prefs || '{}'), station: b.obs === true })), me.id]);
+    let row = dbGet('SELECT * FROM go_live WHERE uid=? AND expires>? AND state<>? ORDER BY created DESC LIMIT 1', [me.id, now, 'ended']);
+    const k = newLive();
+    if (row) {
+      dbRun('UPDATE go_live SET key_hash=?, share=?, obs=? WHERE token=?', [k.keyHash, b.share ? 1 : 0, obs ? 1 : 0, row.token]);
+      const e = LIVE_MEM.get(row.token); if (e) Object.assign(e.row, { key_hash: k.keyHash, share: b.share ? 1 : 0, obs: obs ? 1 : 0 });
+    } else {
+      const data = { name: String(me.name || '').split(/\s+/)[0] || 'Pilot', fx: [] };
+      dbRun('INSERT INTO go_live(token,key_hash,uid,created,updated,expires,share,obs,state,data) VALUES(?,?,?,?,?,?,?,?,?,?)', [k.token, k.keyHash, me.id, now, now, now + LIVE.lifeMs, b.share ? 1 : 0, obs ? 1 : 0, 'ground', JSON.stringify(data)]);
+      row = { token: k.token };
+    }
+    const pr = cleanProfile(JSON.parse(me.profile || '{}'));
+    return sendJson(req, res, 200, { ok: true, token: row.token, key: k.key, header: `${row.token}.${k.key}`, url: liveUrl(req, row.token), share: !!b.share, obs, post: '/api/go/live/pos',
+      contacts: [[pr.emergName, pr.emergPhone], [pr.emerg2Name, pr.emerg2Phone]].filter(c => c[1]).map(([name, phone]) => ({ name: name || '', phone })), name: String(me.name || '').split(/\s+/)[0] || '' });
+  }
+  if (p === '/api/go/thermik' && req.method === 'GET') {
+    const lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon')), now = Date.now();
+    if (!isNum(lat) || !isNum(lon)) return sendJson(req, res, 400, { error: 'lat und lon fehlen' });
+    const rows = dbAll('SELECT * FROM pilot_obs WHERE t1>? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?', [now - 60 * 60000, lat - 0.4, lat + 0.4, lon - 0.6, lon + 0.6]);
+    return sendJson(req, res, 200, { ok: true, thermals: recentThermals(rows, now).slice(0, 80) });
+  }
+  return sendJson(req, res, 404, { error: 'unbekannt' });
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, e] of LIVE_MEM) if (e.row.expires < now || now - (e.row.updated || 0) > 3600000) LIVE_MEM.delete(k);
+  dbRun('DELETE FROM go_live WHERE expires<?', [now]);
+}, 30 * 60000).unref();
 function pushPhase(ms = Date.now()) {
   const h = zurichParts(ms).hour;
   return h >= 19 && h <= 21 ? 'evening' : h >= 7 && h <= 9 ? 'morning' : null;
@@ -4046,6 +4265,7 @@ async function start() {
     timers.push(setInterval(() => { try { ZON.pruefen(Date.now(), zonenWahrheit()); } catch (e) { console.warn('Zonen vergleichen', errMsg(e)); } }, 3600000));
   }
   setTimeout(() => { try { snapshotDayPred(); checkTreffer(); } catch (e) { console.warn('Trefferquote', errMsg(e)); } }, 5 * 60000).unref();
+  if (smsConfig()) { setTimeout(() => smsCheck().catch(() => {}), 60000).unref(); timers.push(setInterval(() => smsCheck().catch(() => {}), 86400000)); }
   if (STAY_AWAKE) { awakeTick(); timers.push(setInterval(() => awakeTick(), 10 * 60000)); }
   updater.start();
 }

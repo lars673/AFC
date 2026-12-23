@@ -1077,7 +1077,9 @@ const D2R = Math.PI / 180;
 async function thermalGrid(id = REG.id) {
   if (T.grids[id]) return T.grids[id];
   T.gridReqs[id] ??= (async () => {
-    const r = await fetch('/terrain-grid.bin' + regQ(id, true));
+    // ohne Empfang: das Raster, das AFC Go vor dem Flug gespeichert hat (go-offline.js)
+    const url = '/terrain-grid.bin' + regQ(id, true);
+    const r = await fetch(url).catch(async e => { const hit = await caches.open('afc-go-daten').then(c => c.match(url)).catch(() => null); if (hit) return hit; throw e; });
     if (!r.ok) throw new Error('Geländeraster fehlt (' + r.status + ')');
     const buf = await r.arrayBuffer(), dv = new DataView(buf), hl = dv.getUint32(0, true);
     const g = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));

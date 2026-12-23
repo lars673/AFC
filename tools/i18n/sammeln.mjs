@@ -123,7 +123,9 @@ export function istText(t) {
 export function schluessel(file) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const keys = new Set();
-  const add = s => { for (const t of stuecke(s)) if (istText(t)) keys.add(t); };
+  // lib/oev.js liest XML des Fahrplans: Feldnamen wie «StopPlaceRef» sieht kein Pilot
+  const xmlFeld = t => file === 'lib/oev.js' && /^([A-Z][a-z]+){2,}$/.test(t);
+  const add = s => { for (const t of stuecke(s)) if (istText(t) && !xmlFeld(t)) keys.add(t); };
   if (file.endsWith('.html')) { for (const m of src.matchAll(ATTR)) if (istText(m[2].trim())) keys.add(m[2].trim()); add(src.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/g, '<x>')); }
   const tokens = file.endsWith('.html') ? [] : jsTexte(src);
   const walk = list => {
