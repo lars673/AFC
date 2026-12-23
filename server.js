@@ -43,7 +43,7 @@ import { parseLive, makeTracker } from './lib/live.js';
 import { measuredWind } from './lib/windnow.js';
 import { readGrid, elevAt } from './lib/pano.js';
 import { watchCheck, WATCH_FROM, WATCH_TO, WATCH_MAX } from './lib/watch.js';
-import { chooseLearnMode, thermalLearn, stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS, siteLearn, siteLearnCheck } from './lib/learn.js';
+import { chooseLearnMode, thermalLearn, stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS, siteLearn, siteLearnCheck, boeDerStunde } from './lib/learn.js';
 import { fetchRegionalHistory, eventDays } from './lib/backfill.js';
 import { cleanPost, siteDay, POST_KINDS } from './lib/community.js';
 import { parseShv } from './lib/shvluft.js';
@@ -1610,7 +1610,7 @@ function qualitySummary() {
 function learnedBias() {
   if (state.learned && Date.now() - state.learnedAt < 3600000) return state.learned;
   const since = new Date(Date.now() - STATION_DAYS * 86400000).toISOString();
-  const rows = dbAll('SELECT p.code, p.target, p.wind pw, p.gust pg, p.dir pd, o.wind ow, o.gust og FROM fc_pred p JOIN observations o ON o.code=p.code AND o.time=p.target WHERE p.target>=?', [since])
+  const rows = dbAll(`SELECT p.code, p.target, p.wind pw, p.gust pg, p.dir pd, o.wind ow, ${boeDerStunde('p.code', 'p.target')} og FROM fc_pred p JOIN observations o ON o.code=p.code AND o.time=p.target WHERE p.target>=?`, [since])
     .map(r => { const ms = Date.parse(r.target); return { ...r, ms, hour: zurichParts(ms).hour }; });
   state.learned = stationLearn(rows);
   state.learnedAt = Date.now();
@@ -1660,7 +1660,7 @@ function modelLearned() {
   }
   const since = new Date(Date.now() - STATION_DAYS * 86400000).toISOString(), rows = [];
   for (const [area, code] of Object.entries(near)) {
-    for (const r of dbAll('SELECT m.target, m.ig, m.eg, o.gust og FROM model_fc m JOIN observations o ON o.code=? AND o.time=m.target WHERE m.area=? AND m.target>=?', [code, area, since])) rows.push({ ...r, area, code, ms: Date.parse(r.target) });
+    for (const r of dbAll(`SELECT m.target, m.ig, m.eg, ${boeDerStunde('o.code', 'm.target')} og FROM model_fc m JOIN observations o ON o.code=? AND o.time=m.target WHERE m.area=? AND m.target>=?`, [code, area, since])) rows.push({ ...r, area, code, ms: Date.parse(r.target) });
   }
   state.models = modelLearn(rows); state.modelsAt = Date.now();
   return state.models;
