@@ -2823,7 +2823,7 @@ const STATIC = new Map([
   ['/seite.css', ['seite.css', 'text/css; charset=utf-8']],
   ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/nutzung', ['nutzung.html', 'text/html; charset=utf-8']], ['/impressum', ['impressum.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
   ['/pilot.js', ['lib/pilot.js', 'text/javascript; charset=utf-8']],
-  ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']], ['/task.js', ['lib/task.js', 'text/javascript; charset=utf-8']],
+  ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']], ['/task.js', ['lib/task.js', 'text/javascript; charset=utf-8']], ['/go-task.js', ['lib/go-task.js', 'text/javascript; charset=utf-8']],
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']], ['/luftstatus.js', ['lib/luftstatus.js', 'text/javascript; charset=utf-8']],
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],
   ['/igc.js', ['lib/igc.js', 'text/javascript; charset=utf-8']],

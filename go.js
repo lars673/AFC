@@ -10,6 +10,9 @@ import { uploadPending } from '/go-upload.js';
 import { stormNear, stormText, stormLevelNow } from '/gewitter-lib.js';
 import { EmergencyWatch, lv95, fmtLv95, fmtWgs, sosText, REASON_TEXT } from '/notfall.js';
 import { offlineTiles, offFetch, savedInfo, covers } from '/go-offline.js';
+import { normTask, sketchToTask, optimizedDistance, taskProgress, isClosed } from '/task.js';
+import { taskSummary, ringArrival, reachText, parseTaskText, snapPlaces, readActive, planCompare, tpName, tpLabel } from '/go-task.js';
+import { glideCan } from '/go-lib.js';
 
 const Z_CIRCLE = 15, Z_GLIDE = 13, Z_GROUND = 15;
 const AIR_COL = { block: '#c62828', warn: '#ef6c00', wild: '#2e7d32' };
@@ -80,7 +83,9 @@ class GoMap {
     // Notfall: im Browser und im Demo-Flug prüft go.js selbst, in der iPhone-App die App (auch mit dunklem Bildschirm)
     this.em = mode === 'native' ? null : new EmergencyWatch(host.landings?.() || []);
     this.emState = null; this.liveSentT = 0; this.liveBusy = false; this.obsAt = 0;
-    this.build(); this.initMap(); this.bind();
+    // Route (Flugaufgabe): von der Karte («In AFC Go fliegen»), hier gezeichnet oder als XCTrack-Code eingefügt
+    this.rt = null; this.rtReached = {}; this.drawing = null;
+    this.build(); this.initMap(); this.bind(); this.routeLoad();
     this.raf = requestAnimationFrame(t => this.frame(t));
     this.lock();
     this.start().catch(e => this.problem('Flugkarte nicht bereit', this.h.errTxt?.(e) || String(e?.message || e)));
@@ -125,6 +130,7 @@ class GoMap {
         <button type="button" class="gox-b gox-goal" data-a="goal">Ziel</button>
         ${end}
       </footer>
+      <div class="gox-draw" hidden><div class="gox-draw-h" aria-live="polite"></div><div class="gox-draw-b"></div></div>
       <div class="gox-sheet" hidden></div>
       <div class="gox-ask" hidden role="alertdialog" aria-modal="true" aria-labelledby="goxAskT"></div>`;
     document.body.append(r);
@@ -139,15 +145,16 @@ class GoMap {
     const m = this.map = L.map(this.$('.gox-map'), { zoomControl: false, minZoom: 8, maxZoom: 17, zoomSnap: 0.5, keyboard: false, bounceAtZoomLimits: false, worldCopyJump: false });
     m.attributionControl.setPrefix(false);
     offlineTiles(L, { maxZoom: 17, keepBuffer: 4, attribution: '© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">swisstopo</a>, BAZL, SHV' }).addTo(m);
-    for (const [n, z] of [['goAir', 405], ['goObst', 415], ['goTrack', 425], ['goLine', 435], ['goMe', 660]]) {
+    for (const [n, z] of [['goAir', 405], ['goObst', 415], ['goTask', 420], ['goTrack', 425], ['goLine', 435], ['goMe', 660]]) {
       const p = m.createPane(n); p.style.zIndex = z; if (n !== 'goMe') p.style.pointerEvents = 'none';
     }
     this.rAir = L.canvas({ pane: 'goAir', padding: 0.6 });
     this.rObst = L.canvas({ pane: 'goObst', padding: 0.6 });
     this.rTrack = L.canvas({ pane: 'goTrack', padding: 0.6 });
     this.rLine = L.svg({ pane: 'goLine', padding: 0.6 });
+    this.rTask = L.svg({ pane: 'goTask', padding: 0.6 });
     this.gAir = L.layerGroup().addTo(m); this.gObst = L.layerGroup().addTo(m); this.gTrack = L.layerGroup().addTo(m);
-    this.gSt = L.layerGroup().addTo(m); this.gGw = L.layerGroup().addTo(m); this.gLive = L.layerGroup().addTo(m); this.gLand = L.layerGroup().addTo(m);
+    this.gSt = L.layerGroup().addTo(m); this.gGw = L.layerGroup().addTo(m); this.gLive = L.layerGroup().addTo(m); this.gLand = L.layerGroup().addTo(m); this.gTask = L.layerGroup().addTo(m);
     this.me = L.marker([46.69, 7.86], { pane: 'goMe', interactive: false, keyboard: false, icon: L.divIcon({ className: 'gox-me', html: '<i class="gox-me-c"></i><i class="gox-me-d"></i>', iconSize: [72, 72], iconAnchor: [36, 36] }) });
     this.view([46.69, 7.86], 11);
   }
@@ -167,7 +174,7 @@ class GoMap {
       end.addEventListener('contextmenu', e => e.preventDefault());
     }
     this.onVis = () => { if (document.visibilityState === 'visible') { this.lock(); this.catchUp(); } };
-    this.onKey = e => { if (e.key === 'Escape' && !this.root.classList.contains('gox-asking')) { if (!this.$('.gox-sheet').hidden && !this.sumShown) this.sheet(null); else this.close(); } };
+    this.onKey = e => { if (e.key === 'Escape' && this.drawing) { this.drawEnd(); return; } if (e.key === 'Escape' && !this.root.classList.contains('gox-asking')) { if (!this.$('.gox-sheet').hidden && !this.sumShown) this.sheet(null); else this.close(); } };
     this.onSize = () => this.map.invalidateSize({ pan: false });
     document.addEventListener('visibilitychange', this.onVis);
     document.addEventListener('keydown', this.onKey);
@@ -387,7 +394,7 @@ class GoMap {
   }
   /** Viele Fixes auf einmal (nach dunklem Bildschirm): Spur neu, ohne Animation. */
   addMany(list) {
-    for (const r of list) { if (!num(r?.lat) || !num(r?.lon)) continue; const f = this.norm(r); if (!this.fx.length || f.t > this.fx.at(-1).t) this.fx.push(f); }
+    for (const r of list) { if (!num(r?.lat) || !num(r?.lon)) continue; const f = this.norm(r); if (!this.fx.length || f.t > this.fx.at(-1).t) { this.fx.push(f); this.routeStep(f, true); } }
     const f = this.fx.at(-1);
     if (!f) return;
     this.trackRedraw();
@@ -414,7 +421,7 @@ class GoMap {
     this.obstLoad(f);
     this.warn(f);
     this.tgtCard();
-    if (!bulk) this.emCheck(f);
+    if (!bulk) { this.emCheck(f); this.routeStep(f); }
   }
 
   /* ---- Spur */
@@ -561,18 +568,21 @@ class GoMap {
     this.target = id ? this.lands.find(l => l.id === id) || null : null;
     for (const [lid, mk] of this.landMk) mk.getElement()?.classList.toggle('is-tgt', lid === id);
     if (!this.target && this.tgtL) { this.tgtL.remove(); this.tgtL = null; }
+    this.routeBtn();
     this.tgtCard();
     this.tgtLine();
   }
   tgtLine() {
-    if (!this.target || !this.disp || this.isLanded()) return;
-    const pts = [[this.disp.lat, this.disp.lon], [this.target.lat, this.target.lon]];
+    const to = this.target || this.rtNext();
+    if (!to || !this.disp || this.isLanded()) { if (this.tgtL) { this.tgtL.remove(); this.tgtL = null; } return; }
+    const pts = [[this.disp.lat, this.disp.lon], [to.lat, to.lon]];
     if (!this.tgtL) this.tgtL = window.L.polyline(pts, { renderer: this.rLine, className: 'gox-tline', interactive: false, weight: 3 }).addTo(this.map);
     else this.tgtL.setLatLngs(pts);
   }
   /** Nach der Landung (bis zum nächsten Start) zeigt die Karte kein Ziel: am Boden gibt es keine Gleitzahl. */
   isLanded() { return this.phase === 'landed' || (this.mode !== 'native' && !!this.landedAt); }
   tgtCard() {
+    if (!this.target && this.rt && !this.isLanded()) { this.routeCard(); return; }
     const el = this.$('.gox-tgt'), t = this.target;
     if (!t || this.isLanded()) { el.hidden = true; if (this.tgtL) { this.tgtL.remove(); this.tgtL = null; } return; }
     const sub = t.verdict == null ? 'ohne Höhe keine Gleitzahl' : t.blocked ? 'Gelände im Weg' : `Gleitzahl ${num(t.need) && t.need < 99 ? dec(t.need) : '–'} nötig, du schaffst ${t.can ? dec(t.can) : '–'}`;
@@ -590,10 +600,223 @@ class GoMap {
       return `<li><button type="button" data-a="tgt" data-id="${esc(l.id)}" class="${this.target?.id === l.id ? 'is-on' : ''}"><span class="gox-l-n"><b>${esc(l.name)}</b><small>${kmTxt(l.dist)} · ${dir8(l.brg)}${l.alt != null ? ' · ' + l.alt + ' m' : ''}</small></span><span class="gox-l-g" data-v="${l.verdict || 'none'}"><b>${g}</b><small>${l.blocked ? 'im Weg' : a || (l.verdict ? 'nötig' : '')}</small></span></button></li>`;
     }).join('');
     const perf = this.h.perf?.() || {};
-    this.sheet(`<div class="gox-sh-h"><h2>Ziel wählen</h2><button type="button" class="gox-sh-x" data-a="shx" aria-label="Schliessen">✕</button></div>
+    this.sheet(`<div class="gox-sh-h"><h2>Route und Ziel</h2><button type="button" class="gox-sh-x" data-a="shx" aria-label="Schliessen">✕</button></div>
+      ${this.routeBlock()}
+      <h3 class="gox-sh-s">Landeplatz als Ziel</h3>
       ${rows ? `<ul class="gox-list">${rows}</ul>` : `<p class="gox-empty">${f ? 'Keine Landeplätze im Umkreis von 25 km bekannt.' : 'Noch keine Position.'}</p>`}
       ${this.target ? '<button type="button" class="gox-b gox-wide" data-a="tgt" data-id="">Kein Ziel</button>' : ''}
       <p class="gox-fine">Nötige Gleitzahl mit 50 m Reserve. Du schaffst etwa ${perf.glide ? dec(perf.glide) : '7'} mit deinem Schirm${this.wind?.dir != null ? ', mit dem Wind aus den Kreisen' : ' (Wind erst nach zwei Kreisen)'}. Gelände im Weg zählt als nicht erreichbar. Nur eine Hilfe: schau selbst.</p>`);
+  }
+
+  /* ---- Route (Flugaufgabe): Ringe, nächster Wendepunkt, Ankunft über Grund, Vergleich mit dem Zeitplan */
+  today() { return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' }); }
+  hourNow(t = Date.now()) {
+    const [h, m, s] = new Date(t).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Europe/Zurich' }).split(':').map(Number);
+    return h + m / 60 + s / 3600;
+  }
+  routeLoad() {
+    let raw = null, prog = null;
+    try { raw = localStorage.getItem('afc.goTask'); prog = localStorage.getItem('afc.goTaskProg'); } catch { /* privat */ }
+    this.rt = raw ? readActive(raw, prog, this.today()) : null;
+    if (this.rt && this.mode === 'demo') this.rt.next = 1;   // der Demo-Flug fängt immer vorne an
+    this.rtReached = {};
+    this.routeBtn(); this.routeDraw();
+  }
+  /** Fortschritt merken (nicht im Demo-Flug): nach einem Neustart der App weiss AFC Go noch, welcher Wendepunkt kommt. */
+  routeSave() {
+    if (this.mode === 'demo') return;
+    try {
+      if (!this.rt) localStorage.removeItem('afc.goTaskProg');
+      else localStorage.setItem('afc.goTaskProg', JSON.stringify({ at: this.rt.at, day: this.today(), next: this.rt.next }));
+    } catch { /* privat */ }
+  }
+  /** Neue Route setzen (gezeichnet oder eingefügt) oder entfernen. Im Demo-Flug nur zum Üben, nichts wird gespeichert. */
+  routeSet(task) {
+    const t = task ? normTask(task) : null, at = new Date().toISOString();
+    this.rt = t ? { task: t, plan: null, at, next: 1 } : null;
+    if (this.mode !== 'demo') {
+      try { if (t) localStorage.setItem('afc.goTask', JSON.stringify({ ...t, plan: null, at })); else { localStorage.removeItem('afc.goTask'); localStorage.removeItem('afc.goTaskProg'); } } catch { /* privat */ }
+    }
+    this.rtReached = {};
+    this.routeSave(); this.routeDraw(); this.routeBtn(); this.tgtCard(); this.tgtLine();
+  }
+  rtDone() { return !!this.rt && this.rt.next >= this.rt.task.pts.length; }
+  rtNext() { return this.rt && !this.rtDone() ? this.rt.task.pts[this.rt.next] : null; }
+  routeBtn() { const b = this.$('[data-a="goal"]'); if (b) b.textContent = this.rt ? 'Route' : 'Ziel'; }
+  /** Ringe und Schenkel zeichnen. preview: eine eben gezeichnete Skizze (noch nicht übernommen). */
+  routeDraw(preview = null) {
+    const L = window.L;
+    this.gTask.clearLayers();
+    const t = preview || this.rt?.task;
+    if (!t) return;
+    const next = preview ? -1 : this.rt.next, last = t.pts.length - 1, closed = isClosed(t);
+    const d = optimizedDistance(t);
+    L.polyline(d.touch.map(p => [p.lat, p.lon]), { renderer: this.rTask, className: 'gox-rleg-c', interactive: false, weight: 7 }).addTo(this.gTask);
+    L.polyline(d.touch.map(p => [p.lat, p.lon]), { renderer: this.rTask, className: 'gox-rleg', interactive: false, weight: 3 }).addTo(this.gTask);
+    t.pts.forEach((p, i) => {
+      if (closed && i === last) return;   // Ziel = Start: ein Ring
+      const st = closed && i === 0 ? (next === last ? ' is-next' : next > last ? ' is-done' : ' is-start')
+        : i < next ? ' is-done' : i === next ? ' is-next' : i === 0 ? ' is-start' : '';
+      L.circle([p.lat, p.lon], { radius: p.r, renderer: this.rTask, className: 'gox-ring' + st, interactive: false, weight: st === ' is-next' ? 4 : 2.5 }).addTo(this.gTask);
+      L.marker([p.lat, p.lon], { pane: 'goTask', interactive: false, keyboard: false, icon: L.divIcon({ className: 'gox-rl' + st, html: `<b>${tpLabel(t, i)}</b>${p.name ? `<span>${esc(p.name)}</span>` : ''}`, iconSize: null }) }).addTo(this.gTask);
+    });
+  }
+  /** Bei jedem Fix im Flug: Ring erreicht? Dann vibrieren, ansagen, nächsten Wendepunkt zeigen. */
+  routeStep(f, silent = false) {
+    if (!this.rt || this.drawing || this.rtDone()) return;
+    const flying = this.mode === 'native' ? this.phase === 'flying' : !!this.takeoffAt && !this.landedAt;
+    if (!flying) return;
+    const p = taskProgress(this.rt.task, f, { next: this.rt.next });
+    if (!p.reached.length) return;
+    const h = this.hourNow(f.t);
+    for (const i of p.reached) this.rtReached[i] = h;
+    this.rt.next = p.next;
+    this.routeSave(); this.routeDraw();
+    if (silent) return;
+    this.h.haptic?.('ok');
+    const pc = planCompare(this.mode === 'demo' ? null : this.rt.plan, this.rt.next, this.rtReached, h);
+    this.say(reachText(this.rt.task, p, f) + (pc?.last && pc.diffMin != null && p.reached.some(i => this.rt.plan?.legs?.[i - 1]?.eta != null) ? ` ${pc.last.replace('min', 'Minuten')}.` : ''));
+    const el = this.$('.gox-tgt'); el.classList.remove('gox-hit'); void el.offsetWidth; el.classList.add('gox-hit');
+  }
+  routeCard() {
+    const el = this.$('.gox-tgt'), rt = this.rt, t = rt.task, f = this.fx.at(-1);
+    let html;
+    if (this.rtDone()) {
+      html = `<div class="gox-tgt-i" data-v="ok" data-a="goal"><span class="gox-tgt-n"><b>Route geschafft</b><small>${esc(taskSummary(t)?.text || '')}</small></span><span class="gox-tgt-g"><b>✓</b><small>alle Ringe</small></span></div>`;
+    } else {
+      const tgt = t.pts[rt.next], perf = this.h.perf?.() || { glide: 7, airspeed: 36 }, w = this.wind && this.wind.dir != null ? this.wind : null;
+      const b = f ? bearing(f, tgt) : null;
+      const ground = this.grid ? elevAt(this.grid, tgt.lat, tgt.lon) : null;
+      const a = f ? ringArrival(f, tgt, { ground, can: glideCan(perf, w, b) }) : null;
+      const rest = f ? taskProgress(t, f, { next: rt.next }).restM : optimizedDistance(t).m;
+      const pc = this.mode === 'demo' ? null : planCompare(rt.plan, rt.next, this.rtReached, this.hourNow(f?.t));
+      const arr = !a || a.arrive == null ? '–' : `${a.arrive >= 0 ? '+' : '−'}${Math.abs(a.arrive)} m`;
+      const sub = !a ? 'noch keine Position' : a.verdict == null ? 'ohne Höhe keine Ankunft' : a.verdict === 'no' ? 'nur mit Steigen' : 'über Grund am Ring';
+      html = `<div class="gox-tgt-i gox-rc" data-v="${a?.verdict || 'none'}" data-a="goal"><span class="gox-tgt-n"><b><i class="gox-rn">${tpLabel(t, rt.next)}</i>${esc(tpName(t, rt.next))}</b><small>${a ? `${kmTxt(a.m)} · ${dir8(b)} · ` : ''}noch ${kmTxt(rest)}${pc?.next ? ' · ' + pc.next : ''}</small>${pc?.last ? `<small class="gox-pl" data-d="${pc.diffMin < -2 ? 'vor' : pc.diffMin > 2 ? 'nach' : 'im'}">${esc(pc.last)}</small>` : ''}</span><span class="gox-tgt-g"><b>${arr}</b><small>${sub}</small></span></div>`;
+    }
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.hidden = false;
+    this.tgtLine();
+  }
+  /** Oberer Teil des Blatts «Route und Ziel». */
+  routeBlock() {
+    const rt = this.rt, demo = this.mode === 'demo' ? '<p class="gox-fine">Im Demo-Flug zum Üben: die Route wird nicht gespeichert.</p>' : '';
+    if (!rt) {
+      return `<p class="gox-rt-p">Zieh die Route mit dem Finger auf die Karte. AFC Go macht daraus Wendepunkte und rastet bei Start- und Landeplätzen ein. Im Flug zeigt die Karte die Ringe, den nächsten Wendepunkt und wie hoch du dort ankommst.</p>
+        <div class="gox-rt-b"><button type="button" class="gox-b gox-wide gox-pri" data-a="rdraw">Route zeichnen</button><button type="button" class="gox-b gox-wide" data-a="rpaste">XCTrack-Code einfügen</button></div>
+        <p class="gox-fine">Mit Zeitplan und Höhenprofil planst du auf der Karte: Route › «In AFC Go fliegen».</p>${demo}`;
+    }
+    const t = rt.task, s = taskSummary(t), last = t.pts.length - 1;
+    const pc = this.mode === 'demo' ? null : planCompare(rt.plan, rt.next, this.rtReached, this.hourNow());
+    const rows = t.pts.map((p, i) => {
+      if (i === 0) return '';
+      const st = i < rt.next ? 'is-done' : i === rt.next ? 'is-next' : '';
+      const eta = rt.plan?.legs?.[i - 1]?.eta;
+      const tm = num(eta) ? `${String(Math.floor(eta)).padStart(2, '0')}:${String(Math.round((eta % 1) * 60) % 60).padStart(2, '0')}` : '';
+      return `<li class="${st}"><i class="gox-rn">${i < rt.next ? '✓' : tpLabel(t, i)}</i><span>${esc(tpName(t, i))}</span><small>${tm ? 'Plan ' + tm + ' · ' : ''}Ring ${p.r >= 1000 ? dec(p.r / 1000) + ' km' : p.r + ' m'}</small></li>`;
+    }).join('');
+    const sub = s.text.startsWith(t.name + ' · ') ? s.text.slice(t.name.length + 3) : s.text;
+    return `<div class="gox-rt"><div class="gox-rt-s"><b>${esc(t.name)}</b><small>${esc(sub)}${rt.plan ? ' · mit Zeitplan' : ''}</small>${s.why ? `<small>${esc(s.why)}</small>` : ''}${pc?.last ? `<small class="gox-pl" data-d="${pc.diffMin < -2 ? 'vor' : pc.diffMin > 2 ? 'nach' : 'im'}">${esc(pc.last)}</small>` : ''}</div>
+      <ol class="gox-rt-l">${rows}</ol>
+      <div class="gox-rt-b gox-rt-b2">${rt.next > 1 ? '<button type="button" class="gox-b" data-a="rnext" data-d="-1">Zurück</button>' : ''}${rt.next <= last ? '<button type="button" class="gox-b" data-a="rnext" data-d="1">Wendepunkt überspringen</button>' : ''}</div>
+      <div class="gox-rt-b gox-rt-b2"><button type="button" class="gox-b" data-a="rdraw">Neu zeichnen</button><button type="button" class="gox-b" data-a="rdel">Route entfernen</button></div>
+      ${this.target ? '<p class="gox-fine">Ein Landeplatz ist als Ziel gewählt. «Kein Ziel» unten zeigt wieder die Route.</p>' : ''}${demo}</div>`;
+  }
+  routeSkip(d) {
+    if (!this.rt) return;
+    this.rt.next = Math.min(Math.max(1, this.rt.next + d), this.rt.task.pts.length);
+    this.routeSave(); this.routeDraw(); this.tgtCard(); this.goalSheet();
+  }
+
+  /* ---- Route mit dem Finger zeichnen */
+  drawStart(again = false) {
+    this.sheet(null);
+    if (this.drawing) this.drawClear(); else this.drawing = { follow: this.follow };
+    this.drawing.line = []; this.drawing.task = null;
+    this.follow = false; this.$('.gox-ctr').hidden = false;
+    this.map.dragging.disable();
+    this.root.classList.add('gox-drawing');
+    if (!again && this.map.getZoom() > 11.5) { this.zoomHold = performance.now() + 120000; this.zoomTo(11); }
+    if (this.rt) this.gTask.clearLayers();
+    const el = this.$('.gox-draw');
+    el.hidden = false;
+    this.drawUi('Zieh die Route mit dem Finger: vom Start über die Wendepunkte zum Ziel. Für ein Dreieck endest du wieder beim Start.', '<button type="button" class="gox-b" data-a="rcancel">Abbrechen</button>');
+    if (!this.drawBound) {
+      this.drawBound = true;
+      const pt = e => { const r = this.map.getContainer().getBoundingClientRect(); return window.L.point(e.clientX - r.left, e.clientY - r.top); };
+      el.addEventListener('pointerdown', e => {
+        if (!this.drawing || e.target.closest('button') || !e.isPrimary) return;
+        e.preventDefault(); el.setPointerCapture?.(e.pointerId);
+        this.drawClear(); this.drawing.task = null; this.gTask.clearLayers();
+        const p = pt(e); this.drawing.down = true; this.drawing.px = p;
+        const ll = this.map.containerPointToLatLng(p);
+        this.drawing.line = [[ll.lat, ll.lng]];
+        this.drawing.pl = window.L.polyline([ll], { renderer: this.rLine, className: 'gox-sketch', interactive: false, weight: 5 }).addTo(this.map);
+        this.drawUi('Weiterziehen … Loslassen, wenn die Route fertig ist.', '<button type="button" class="gox-b" data-a="rcancel">Abbrechen</button>');
+      });
+      el.addEventListener('pointermove', e => {
+        const d = this.drawing; if (!d?.down) return;
+        const p = pt(e); if (p.distanceTo(d.px) < 5) return;
+        d.px = p; const ll = this.map.containerPointToLatLng(p);
+        d.line.push([ll.lat, ll.lng]); d.pl.addLatLng(ll);
+      });
+      const up = () => { const d = this.drawing; if (!d?.down) return; d.down = false; this.drawDone(); };
+      el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    }
+  }
+  drawUi(hint, buttons) { this.$('.gox-draw-h').innerHTML = hint; this.$('.gox-draw-b').innerHTML = buttons; }
+  drawClear() { if (this.drawing?.pl) { this.drawing.pl.remove(); this.drawing.pl = null; } }
+  drawDone() {
+    const d = this.drawing;
+    const task = sketchToTask(d.line, snapPlaces(this.h.sites?.() || [], this.h.landings?.() || []));
+    if (!task) {
+      this.drawClear();
+      this.drawUi('Zu kurz. Zieh eine längere Linie (mindestens 500 m), oder zoome mit − weiter weg.', '<button type="button" class="gox-b" data-a="rcancel">Abbrechen</button>');
+      return;
+    }
+    d.task = task;
+    d.pl?.getElement?.()?.classList.add('is-faint');
+    this.routeDraw(task);
+    const s = taskSummary(task);
+    this.h.haptic?.('select');
+    this.drawUi(`<b>${esc(s.text)}</b>${s.why ? `<small>${esc(s.why)}</small>` : ''}<small>${esc(task.pts.map((p, i) => tpName(task, i)).filter((n, i, a) => !(isClosed(task) && i === a.length - 1)).join(' → '))}</small>`,
+      '<button type="button" class="gox-b gox-pri" data-a="rok">Übernehmen</button><button type="button" class="gox-b" data-a="ragain">Nochmals</button><button type="button" class="gox-b" data-a="rcancel">Abbrechen</button>');
+  }
+  drawOk() {
+    const t = this.drawing?.task;
+    this.drawEnd(t);
+    if (t) this.h.haptic?.('ok');
+  }
+  drawEnd(task = null) {
+    const d = this.drawing; if (!d) return;
+    this.drawClear();
+    this.drawing = null;
+    this.$('.gox-draw').hidden = true;
+    this.root.classList.remove('gox-drawing');
+    this.map.dragging.enable();
+    if (task) this.routeSet(task); else this.routeDraw();
+    if (d.follow) this.recenter();
+  }
+
+  /* ---- Route als XCTrack-Code (QR vom Briefing) oder AFC-Link einfügen */
+  pasteSheet(err = '') {
+    this.sheet(`<div class="gox-sh-h"><h2>Route einfügen</h2><button type="button" class="gox-sh-x" data-a="goal" aria-label="Zurück">✕</button></div>
+      <p class="gox-rt-p">Füge den XCTrack-Code einer Aufgabe ein (er beginnt mit «XCTSK:», z.B. aus dem QR-Code vom Briefing) oder einen AFC-Routenlink.</p>
+      <textarea class="gox-paste" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="XCTrack-Code oder Link"></textarea>
+      ${err ? `<p class="gox-err" role="alert">${esc(err)}</p>` : ''}
+      <div class="gox-rt-b">${navigator.clipboard?.readText ? '<button type="button" class="gox-b gox-wide" data-a="rclip">Aus der Zwischenablage</button>' : ''}<button type="button" class="gox-b gox-wide gox-pri" data-a="rpasteok">Übernehmen</button></div>`);
+  }
+  async pasteClip() {
+    try { const t = await navigator.clipboard.readText(); const ta = this.$('.gox-paste'); if (ta) ta.value = t; this.pasteUse(t); }
+    catch { this.pasteSheet('Kein Zugriff auf die Zwischenablage. Füge den Text von Hand ins Feld ein.'); }
+  }
+  pasteUse(text) {
+    const t = parseTaskText(text);
+    if (!t) { const v = text; this.pasteSheet(String(v || '').trim() ? 'Das ist kein XCTrack-Code und kein AFC-Routenlink.' : 'Das Feld ist leer.'); const ta = this.$('.gox-paste'); if (ta) ta.value = v || ''; return; }
+    this.routeSet(t);
+    this.sheet(null);
+    this.h.haptic?.('ok');
+    try { this.zoomHold = performance.now() + 30000; this.map.fitBounds(t.pts.map(p => [p.lat, p.lon]), { padding: [60, 60], maxZoom: 13 }); } catch { /* Karte nicht bereit */ }
   }
 
   /* ---- Lufträume, Kabel, Warnungen */
@@ -929,7 +1152,7 @@ class GoMap {
     this.liveBusy = true;
     try {
       const flying = !!this.takeoffAt && !this.landedAt;
-      const j = await this.livePost('/api/go/live/pos', { fx: out, phase: flying ? 'flying' : this.landedAt ? 'landed' : 'ground', takeoffAt: this.takeoffAt ?? null, landedAt: this.landedAt ?? null, target: this.target ? { name: this.target.name, lat: this.target.lat, lon: this.target.lon } : null });
+      const j = await this.livePost('/api/go/live/pos', { fx: out, phase: flying ? 'flying' : this.landedAt ? 'landed' : 'ground', takeoffAt: this.takeoffAt ?? null, landedAt: this.landedAt ?? null, target: this.target ? { name: this.target.name, lat: this.target.lat, lon: this.target.lon } : this.rtNext() ? { name: tpName(this.rt.task, this.rt.next), lat: this.rtNext().lat, lon: this.rtNext().lon } : null });
       if (out.length) this.liveSentT = out.at(-1)[0];
       this.livePing = Date.now(); this.liveViews = j.views || 0; this.liveBtn();
     } catch { /* nächster Versuch in 15 s */ }
@@ -1060,6 +1283,7 @@ class GoMap {
     this.fx = []; this.seg = null; this.casing = null; this.gTrack.clearLayers();
     this.takeoffAt = null; this.landedAt = null; this.phase = 'view'; this.circ = false; this.wind = null; this.windFix = 0;
     this.setTarget(null); this.anim = null; this.disp = null; this.recenter(); this.zoomHold = 0;
+    if (this.rt) { this.rt.next = 1; this.rtReached = {}; this.routeSave(); this.routeDraw(); }
     this.demo.i = 0; this.demo.paused = false;
     this.em = new EmergencyWatch(this.h.landings?.() || []); this.emState = null; this.askClose();
     this.demoTick();
@@ -1085,6 +1309,15 @@ class GoMap {
     if (a === 'zin' || a === 'zout') { this.zoomHold = performance.now() + 60000; this.zoomTo(Math.round(this.map.getZoom()) + (a === 'zin' ? 1 : -1)); }
     else if (a === 'ctr') this.recenter();
     else if (a === 'goal') this.goalSheet();
+    else if (a === 'rdraw') this.drawStart();
+    else if (a === 'rok') this.drawOk();
+    else if (a === 'ragain') this.drawStart(true);
+    else if (a === 'rcancel') this.drawEnd();
+    else if (a === 'rdel') { this.routeSet(null); this.goalSheet(); }
+    else if (a === 'rpaste') this.pasteSheet();
+    else if (a === 'rclip') this.pasteClip();
+    else if (a === 'rpasteok') this.pasteUse(this.$('.gox-paste')?.value);
+    else if (a === 'rnext') this.routeSkip(+b.dataset.d || 1);
     else if (a === 'tgt') { this.setTarget(b.dataset.id || null); if (!this.sumShown) this.sheet(null); }
     else if (a === 'shx') { if (this.va?.state === 'scanning') this.varioDo('varioScanStop'); this.sheet(null); }
     else if (a === 'vario') this.varioSheet();
