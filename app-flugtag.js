@@ -26,10 +26,12 @@ async function ftOev(from, to, date, h, arrive) {
 }
 /** Hauptlandeplatz des Gebiets (sonst der nächste Landeplatz). */
 function ftLanding(site) {
-  // nächster Landeplatz unterhalb des Starts (mindestens 300 m tiefer, bis 15 km), Hauptlandeplätze leicht bevorzugt
+  // nächster Landeplatz unterhalb des Starts (mindestens 300 m tiefer, bis 15 km); Lars: «immer den nächsten Landeplatz»
   const ls = (S.plan?.landings || []).filter(l => num(l.lat) && l.id !== site.id);
+  const pick = store.get('landPick', {})[site.id], picked = pick && ls.find(l => l.id === pick);
+  if (picked) return picked;   // selbst gewählter Landeplatz (Platz-Details) geht vor
   const below = ls.filter(l => (!num(l.alt) || !num(site.alt) || l.alt <= site.alt - 300) && ftKm(l, site) <= 15);
-  const rank = l => ftKm(l, site) - (l.main ? 1.5 : 0) - (l.area === site.area ? 0.5 : 0);
+  const rank = l => ftKm(l, site);
   return below.sort((a, b) => rank(a) - rank(b))[0] || ls.sort((a, b) => ftKm(a, site) - ftKm(b, site))[0] || null;
 }
 
