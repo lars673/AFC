@@ -21,7 +21,7 @@ function renderMe() {
 }
 function setMe(j) {
   ME.user = j.user; ME.twofa = j.twofa || null; ME.profile = j.profile || {}; ME.prefs = j.prefs || {}; ME.stats = j.stats || null; ME.survey = !!j.survey; ME.test = j.test || null; ME.schule = j.schule || null; applySrc(j.src);
-  ME.goOk = j.goOk || null; ME.go = !!j.go;
+  ME.goOk = j.goOk || null; ME.go = !!j.go; ME.sms = !!j.sms;
   if (!ME.goOk && j.user && store.get('goOk')?.v === GO_OK_VER) setGoOk();   // ohne Empfang bestätigt: jetzt nachtragen
   if (j.terms?.due) termsPrompt(j.terms.v);
   store.set('me', { user: ME.user, profile: ME.profile, stats: ME.stats, go: ME.go });
@@ -34,7 +34,7 @@ function termsPrompt(v) {
   for (const d of document.querySelectorAll('dialog[open]')) d.close();   // nichts liegt über der Annahme
   showGate('terms', { v });
 }
-const prefsLocal = () => ({ fav: [...S.fav], level: S.level, levelManual: !!store.get('levelManual'), pilot: store.get('pilot', null) });
+const prefsLocal = () => ({ fav: [...S.fav], level: S.level, levelManual: !!store.get('levelManual'), pilot: store.get('pilot', null), lang: store.get('lang') || window.AFCI18N?.lang || 'de' });
 let prefT = null;
 store.changed = () => {
   if (!ME.user || ME.applying) return;
@@ -52,6 +52,8 @@ function applyServerPrefs(j) {
     if (p.levelManual) store.set('levelManual', true); else store.del('levelManual');
     if (p.level) { S.level = p.level; store.set('level', p.level); }
   } finally { ME.applying = false; }
+  // Sprache aus dem Konto (auf einem anderen Gerät gewählt): übernehmen und neu laden
+  if (p.lang && window.AFCI18N && p.lang !== AFCI18N.lang && !store.get('lang')) { store.set('lang', p.lang); AFCI18N.setLang(p.lang); }
 }
 /** Beim Start: angemeldet? Einladung im Link? Ohne Verbindung mit dem gespeicherten Stand weiter. */
 async function authInit() {
@@ -120,6 +122,8 @@ function showGate(mode, o = {}) {
   if (!g) { g = document.createElement('div'); g.id = 'gate'; g.className = 'gate'; document.body.append(g); }
   ME.gate = mode; document.body.classList.add('gated');
   g.innerHTML = gateHtml(mode, o);
+  // Sprache gleich beim Anmelden wählbar (für Piloten aus der Romandie und dem Tessin)
+  if (window.AFCI18N) g.insertAdjacentHTML('beforeend', `<div class="gate-lang" translate="no">${Object.entries(AFCI18N.sprachen).map(([k, n]) => `<button type="button" data-act="langset" data-v="${k}" aria-pressed="${AFCI18N.lang === k}">${n}</button>`).join('')}</div>`);
   setTimeout(() => g.querySelector('input')?.focus(), 50);
 }
 function closeGate() { $('#gate')?.remove(); ME.gate = null; document.body.classList.remove('gated'); }
@@ -313,7 +317,7 @@ function profileEdit() {
         <div class="fld-pair">${n('maxWind', 'Wind höchstens (km/h)', p.maxWind, 'min="5" max="60" placeholder="z.B. 20"')}${n('maxGust', 'Böen höchstens (km/h)', p.maxGust, 'min="5" max="70" placeholder="z.B. 28"')}</div>
       </fieldset>
       <fieldset><legend>Notfall</legend>
-        <p class="fine lb-wide" style="margin:0">Nur für dich und Lars sichtbar. Passiert im Flug etwas, schickt AFC Go diesen Personen eine SMS mit deiner Position und dem Link zu deiner Live-Seite. Hat eine dieser Personen selbst AFC mit dieser Nummer im Profil, bekommt sie zusätzlich eine Mitteilung. Sag ihnen Bescheid, dass sie im Notfall eine SMS von «AFC Notfall» bekommen.</p>
+        <p class="fine lb-wide" style="margin:0">${ME.sms ? 'Nur für dich und Lars sichtbar. Passiert im Flug etwas, schickt AFC Go diesen Personen eine SMS mit deiner Position und dem Link zu deiner Live-Seite. Hat eine dieser Personen selbst AFC mit dieser Nummer im Profil, bekommt sie zusätzlich eine Mitteilung. Sag ihnen Bescheid, dass sie im Notfall eine SMS von «AFC Notfall» bekommen.' : 'Nur für dich und Lars sichtbar. Passiert im Flug etwas, bereitet AFC Go eine SMS an diese Personen vor, die du selbst abschickst. Hat eine dieser Personen selbst AFC mit dieser Nummer im Profil, bekommt sie sofort eine Mitteilung.'}</p>
         ${f('emergName', 'Kontaktperson', p.emergName, 'text', 'maxlength="60" autocomplete="off"')}
         ${f('emergPhone', 'Telefon der Kontaktperson', p.emergPhone, 'tel', 'maxlength="30" autocomplete="off"')}
         ${f('emerg2Name', 'Zweite Kontaktperson (freiwillig)', p.emerg2Name, 'text', 'maxlength="60" autocomplete="off"')}

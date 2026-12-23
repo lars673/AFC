@@ -121,6 +121,7 @@ test('Routen 2.0: Dreieck Abschnitt für Abschnitt, Uhrzeit und Höhe laufen wei
   for (let i = 1; i < r.profile.length; i++) assert.ok(r.profile[i].km >= r.profile[i - 1].km, 'Profil-km steigen');
   assert.ok(Math.abs(r.profile[r.profile.length - 1].km - r.distKm) < 1.5, `${r.profile[r.profile.length - 1].km} vs ${r.distKm}`);
   assert.ok(dist(r.path[r.path.length - 1], task.pts[0]) < 800, 'endet beim Start');
+  assert.deepEqual(r.end, r.path[r.path.length - 1]);
 });
 
 test('Routen 2.0: Ring um den Wendepunkt kürzt den Weg', () => {

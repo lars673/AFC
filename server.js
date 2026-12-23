@@ -84,7 +84,9 @@ import { sosText, REASON_TEXT } from './lib/notfall.js';
 import { smsConfig, sendSms, smsBlocked, alarmSms, clearSms, smsCredits } from './lib/sms.js';
 import { parseIgc } from './lib/igc.js';
 import { hashPassword, verifyPassword, passwordProblem, newToken, tokenHash, newCode, newId, parseCookies, cleanEmail, cleanName, cleanProfile, cleanUserPrefs, cleanPhoto, cleanFeedback, cleanClientError, wingLoading, FEEDBACK_KINDS, NOFLY_REASONS, LICENSES, STYLES } from './lib/auth.js';
+import { serverT, istSprache } from './lib/i18n.js';
 import { normTask } from './lib/task.js';
+import { createOev } from './lib/oev.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // Version: eine Quelle (package.json); test/version.test.js prüft, dass App und Service Worker dieselbe tragen
@@ -321,6 +323,10 @@ const ingest = {
   sonde: { ok: false, at: null, error: null, time: null },
   bahnen: { ok: false, at: null, error: null, live: 0 }
 };
+/* ÖV-Reiseplaner (OJP 2.0): kostenloser Schlüssel von opentransportdata.swiss in AFC_OJP_KEY, sonst nur Schätzungen */
+const OEV = createOev({ key: process.env.AFC_OJP_KEY || '', url: process.env.AFC_OJP_URL || 'https://api.opentransportdata.swiss/ojp20' });
+if (OEV.on && !process.env.AFC_TEST) { setTimeout(() => OEV.selfTest().catch(() => {}), 20000).unref?.(); setInterval(() => OEV.selfTest().catch(() => {}), 6 * 3600000).unref?.(); }
+
 const state = {
   raw: null, windgrid: null, obs: {}, slf: {}, slfStations: SLF_STATIONS, foehnIndex: {}, regional: null, trend: null,
   stationMeta: {}, stationList: {}, mapStations: {}, version: 0, model: null, modelAt: 0, payloads: new Map(), quality: null, qualityAt: 0
@@ -1703,7 +1709,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
   "img-src 'self' data: blob: https://wmts.geo.admin.ch https://*.tile.openstreetmap.org" + (SRC.kk7 ? " https://thermal.kk7.ch" : ""),
-  "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/ https://wmts.geo.admin.ch", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
+  "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/ https://api3.geo.admin.ch https://wmts.geo.admin.ch", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
 ].join('; ');
 const SEC = { ...(HOSTED ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), ...(STAGING ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()' };
 const corsHeaders = req => {
@@ -2093,7 +2099,7 @@ function meResponse(u) {
   // Abschluss-Umfrage: sobald der Admin sie freischaltet, bis der Pilot sie beantwortet hat
   const survey = !!kvGet('survey') && !dbGet("SELECT 1 x FROM feedback WHERE uid=? AND kind='survey'", [u.id]);
   const tm = termsOf(u);
-  return { ok: true, auth: true, terms: { v: TERMS_VER, ok: tm?.v === TERMS_VER, due: TERMS_PROMPT && u.role !== 'admin' && tm?.v !== TERMS_VER }, goOk: goOkOf(u), go: GO_ALL() || u.role === 'admin', twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
+  return { ok: true, auth: true, terms: { v: TERMS_VER, ok: tm?.v === TERMS_VER, due: TERMS_PROMPT && u.role !== 'admin' && tm?.v !== TERMS_VER }, goOk: goOkOf(u), go: GO_ALL() || u.role === 'admin', sms: !!smsConfig(), twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
 }
 /* ------------------------------------------------------------------ Flugschul-Modus (lib/schule.js) */
 function dropClass(id) {
@@ -2309,9 +2315,14 @@ async function schoolRoute(req, res, p, u, me, body) {
   return J(404, { error: 'unbekannt' });
 }
 function deleteUserData(uid) {
+  const email = dbGet('SELECT email FROM users WHERE id=?', [uid])?.email;
   db.exec('BEGIN');
   try {
-    for (const sql of ['DELETE FROM logbook WHERE uid=?', 'DELETE FROM igc_files WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM widget_keys WHERE uid=?', 'DELETE FROM routen WHERE uid=?', 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
+    // Eintrag auf der Warteliste mit derselben Adresse gehört auch zur Person
+    if (email) dbRun('DELETE FROM waitlist WHERE lower(email)=lower(?)', [email]);
+    // Briefings in Klassen, die weiterbestehen, bleiben für die Schüler, aber ohne Verweis auf die Person
+    dbRun("UPDATE briefs SET uid='' WHERE uid=?", [uid]); dbRun("UPDATE classes SET owner='' WHERE owner=?", [uid]);
+    for (const sql of ['DELETE FROM flight_wx WHERE uid=?', 'DELETE FROM wl_codes WHERE uid=?', 'DELETE FROM logbook WHERE uid=?', 'DELETE FROM igc_files WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM widget_keys WHERE uid=?', 'DELETE FROM routen WHERE uid=?', "UPDATE invites SET uid='' WHERE uid=?", "UPDATE invites SET used_by='geloescht' WHERE used_by=?", "UPDATE teachers SET by_uid='' WHERE by_uid=?", 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
     // Klassen ohne Fluglehrer gibt es nicht: mit dem letzten Fluglehrer verschwinden sie samt Briefings
     for (const c of dbAll("SELECT id FROM classes WHERE id NOT IN (SELECT class_id FROM class_members WHERE role='teacher')")) dropClass(c.id);
     for (const r of dbAll('SELECT endpoint FROM push_subs WHERE uid=?', [uid])) { dbRun('DELETE FROM push_sent WHERE endpoint=?', [r.endpoint]); dbRun('DELETE FROM push_subs WHERE endpoint=?', [r.endpoint]); }
@@ -2818,12 +2829,14 @@ function clientErrorRoute(req, res, body) {
 /* ------------------------------------------------------------------ Statische Dateien */
 const STATIC = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']], ['/index.html', ['index.html', 'text/html; charset=utf-8']],
-  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/app-entscheid.js', ['app-entscheid.js', 'text/javascript; charset=utf-8']], ['/app-flugbuch.js', ['app-flugbuch.js', 'text/javascript; charset=utf-8']], ['/app-dialoge.js', ['app-dialoge.js', 'text/javascript; charset=utf-8']], ['/app-karte.js', ['app-karte.js', 'text/javascript; charset=utf-8']], ['/app-routen.js', ['app-routen.js', 'text/javascript; charset=utf-8']], ['/app-plaetze.js', ['app-plaetze.js', 'text/javascript; charset=utf-8']], ['/app-aktionen.js', ['app-aktionen.js', 'text/javascript; charset=utf-8']], ['/app-konto.js', ['app-konto.js', 'text/javascript; charset=utf-8']], ['/app-3d.js', ['app-3d.js', 'text/javascript; charset=utf-8']], ['/app-filme.js', ['app-filme.js', 'text/javascript; charset=utf-8']], ['/app-gruppe.js', ['app-gruppe.js', 'text/javascript; charset=utf-8']], ['/app-start.js', ['app-start.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/welt.js', ['welt.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/app-entscheid.js', ['app-entscheid.js', 'text/javascript; charset=utf-8']], ['/app-flugbuch.js', ['app-flugbuch.js', 'text/javascript; charset=utf-8']], ['/app-dialoge.js', ['app-dialoge.js', 'text/javascript; charset=utf-8']], ['/app-karte.js', ['app-karte.js', 'text/javascript; charset=utf-8']], ['/app-routen.js', ['app-routen.js', 'text/javascript; charset=utf-8']], ['/app-flugtag.js', ['app-flugtag.js', 'text/javascript; charset=utf-8']], ['/app-plaetze.js', ['app-plaetze.js', 'text/javascript; charset=utf-8']], ['/app-aktionen.js', ['app-aktionen.js', 'text/javascript; charset=utf-8']], ['/app-konto.js', ['app-konto.js', 'text/javascript; charset=utf-8']], ['/app-3d.js', ['app-3d.js', 'text/javascript; charset=utf-8']], ['/app-filme.js', ['app-filme.js', 'text/javascript; charset=utf-8']], ['/app-gruppe.js', ['app-gruppe.js', 'text/javascript; charset=utf-8']], ['/app-start.js', ['app-start.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/welt.js', ['welt.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8', true]], ['/sw_7.2.js', ['sw.js', 'text/javascript; charset=utf-8', true]],
   ['/manifest.json', ['manifest.json', 'application/manifest+json; charset=utf-8']],
   ['/seite.css', ['seite.css', 'text/css; charset=utf-8']],
   ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/nutzung', ['nutzung.html', 'text/html; charset=utf-8']], ['/impressum', ['impressum.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
   ['/pilot.js', ['lib/pilot.js', 'text/javascript; charset=utf-8']],
+  // Sprachen (lib/i18n.js): Übersetzer und Wörterbücher für Französisch und Italienisch
+  ['/i18n.js', ['lib/i18n.js', 'text/javascript; charset=utf-8']], ...['fr', 'it', 'en', 'fr-lernen', 'it-lernen', 'en-lernen'].map(f => ['/i18n/' + f + '.json', ['i18n/' + f + '.json', 'application/json; charset=utf-8']]),
   ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']], ['/task.js', ['lib/task.js', 'text/javascript; charset=utf-8']], ['/go-task.js', ['lib/go-task.js', 'text/javascript; charset=utf-8']],
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']], ['/luftstatus.js', ['lib/luftstatus.js', 'text/javascript; charset=utf-8']],
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],
@@ -2974,7 +2987,7 @@ const server = http.createServer(async (req, res) => {
       if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       const st = currentStatus();
       // für den Uptime-Wächter auf GitHub: Zustand und Stand des Vergleichs MeteoSchweiz direkt gegen Open-Meteo (nur Summen)
-      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], sms: { on: !!smsConfig(), credits: SMS_CREDITS.n, at: SMS_CREDITS.at }, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
+      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], sms: { on: !!smsConfig(), credits: SMS_CREDITS.n, at: SMS_CREDITS.at }, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), oev: { on: OEV.on, heute: OEV.used(), letzte: OEV.last(), selbsttest: OEV.selbsttest() }, scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...SEC });
       return res.end(Buffer.from(statusHtml(st)));
     }
@@ -3185,6 +3198,16 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'public, max-age=86400', Vary: 'Accept-Encoding', 'Content-Length': body.length, ...(gz ? { 'Content-Encoding': 'gzip' } : {}), ...SEC });
         return res.end(body);
       }
+      /* Anreise und Heimweg mit dem ÖV (lib/oev.js, Reiseplaner OJP 2.0). ?von=lat,lon&nach=lat,lon&t=ISO[&ankunft=1][&vonName=][&nachName=] */
+      if (req.method === 'GET' && p === '/api/oev') {
+        if (!OEV.on) return sendJson(req, res, 200, { ok: false, reason: 'kein Schlüssel', trips: [] });
+        if (limited(req, 'oev', 60)) return sendJson(req, res, 429, { error: 'Zu viele Anfragen, bitte kurz warten' });
+        const pt = (k, n) => { const [la, lo] = String(u.searchParams.get(k) || '').split(',').map(Number); return Number.isFinite(la) && Number.isFinite(lo) && la > 45 && la < 48.5 && lo > 5 && lo < 11 ? { lat: la, lon: lo, name: String(u.searchParams.get(n) || '').slice(0, 60) } : null; };
+        const von = pt('von', 'vonName'), nach = pt('nach', 'nachName'), t = String(u.searchParams.get('t') || '');
+        if (!von || !nach || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?(\.\d+)?Z$/.test(t)) return sendJson(req, res, 400, { error: 'von, nach (Schweiz) und t (ISO, UTC) nötig' });
+        const r = await OEV.trips(von, nach, t.replace(/\.\d+Z$/, 'Z'), u.searchParams.get('ankunft') === '1');
+        return sendJson(req, res, 200, { ok: !r.error, reason: r.error || null, trips: r.trips, src: 'opentransportdata.swiss (OJP)' });
+      }
       if (req.method === 'GET' && p === '/api/obstacles') {
         if (!state.obstacles) return sendJson(req, res, 202, { warming: true, error: ingest.obstacles.error });
         const { at, dataAt } = LUFT.obstacles, near = u.searchParams.get('near');
@@ -3352,7 +3375,10 @@ const server = http.createServer(async (req, res) => {
           dbRun('INSERT INTO push_subs(endpoint,keys,prefs,created,uid) VALUES(?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET keys=excluded.keys, prefs=excluded.prefs, uid=excluded.uid', [sub.endpoint, JSON.stringify(sub.keys), JSON.stringify(prefs), nowIso(), uidOf(req)]);
           return sendJson(req, res, 200, { ok: true, prefs });
         }
-        const row = dbGet('SELECT * FROM push_subs WHERE endpoint=?', [String(b.endpoint || '')]);
+        // Das Abo gehört dem Konto, das es eingeschaltet hat: ein anderes Konto auf demselben Gerät sieht dessen Einstellungen nicht.
+        // Abmelden darf, wer die Geräteadresse kennt (das ist das Gerät selbst); Einschalten übernimmt das Abo für das neue Konto.
+        const found = dbGet('SELECT * FROM push_subs WHERE endpoint=?', [String(b.endpoint || '')]);
+        const row = found && (!found.uid || found.uid === uidOf(req)) ? found : null;
         if (p === '/api/push/unsubscribe') {
           dbRun('DELETE FROM push_subs WHERE endpoint=?', [String(b.endpoint || '')]);
           dbRun('DELETE FROM push_sent WHERE endpoint=?', [String(b.endpoint || '')]);
@@ -3585,8 +3611,15 @@ let vapidKeys = null;
 const vapid = () => (vapidKeys ||= loadVapid(path.join(dataDir, 'vapid.json')));
 // Nur für die Tests: Push-Dienst durch einen lokalen Empfänger ersetzen
 const pushFetch = process.env.AFC_PUSH_TEST_URL ? (u, o) => fetch(process.env.AFC_PUSH_TEST_URL + new URL(u).pathname, o) : undefined;
+/** Sprache des Piloten (Profil › Sprache) für Mitteilungen; ohne Konto oder Wahl: Deutsch. */
+function langOf(uid) {
+  if (!uid) return 'de';
+  try { const l = JSON.parse(dbGet('SELECT prefs FROM users WHERE id=?', [uid])?.prefs || '{}').lang; return istSprache(l) ? l : 'de'; } catch { return 'de'; }
+}
 async function pushTo(row, msg) {
   if (STAGING && row.uid !== adminUid()) return { ok: false, skipped: 'staging' };   // Testserver: nur der Admin bekommt Mitteilungen
+  const lang = langOf(row.uid);
+  if (lang !== 'de') { const t = await serverT(lang, path.join(ROOT, 'i18n')), tt = v => (typeof v === 'string' ? v.split('\n').map(t).join('\n') : v); msg = { ...msg, title: tt(msg.title), body: tt(msg.body) }; }
   const r = await sendPush({ endpoint: row.endpoint, keys: JSON.parse(row.keys) }, msg, vapid(), pushFetch ? { fetchImpl: pushFetch } : {});
   if (r.gone) { dbRun('DELETE FROM push_subs WHERE endpoint=?', [row.endpoint]); dbRun('DELETE FROM push_sent WHERE endpoint=?', [row.endpoint]); }
   else dbRun('UPDATE push_subs SET last_ok=COALESCE(?,last_ok), last_error=? WHERE endpoint=?', [r.ok ? nowIso() : null, r.ok ? null : `${nowIso()} ${r.status || r.error}`, row.endpoint]);
@@ -4046,7 +4079,7 @@ function healthProblems(now = Date.now()) {
   let bc = null; try { bc = JSON.parse(kvGet('backup-check') || 'null'); } catch {}
   if (bc && !bc.ok) out.push({ id: 'backupcheck', title: 'AFC: Sicherung fehlerhaft', body: `Die Prüfung der letzten Sicherung (${bc.at?.slice(0, 16).replace('T', ' ')}) hat nicht gepasst${bc.error ? ': ' + String(bc.error).slice(0, 80) : ''}. Bitte Claude Bescheid geben.` });
   if (disk.total && disk.free / disk.total < 0.15) out.push({ id: 'disk', title: 'AFC: Speicher fast voll', body: `Auf dem Server sind nur noch ${Math.round(disk.free / 1e6)} von ${Math.round(disk.total / 1e6)} MB frei. Bitte Claude Bescheid geben, bevor AFC nichts mehr speichern kann.` });
-  if (storageProblem.degraded) out.push({ id: 'storage', title: 'AFC: Speicher nicht beschreibbar', body: 'AFC speichert gerade nur vorübergehend. Bitte auf dem Mac «AFC neu starten» doppelklicken.' });
+  if (storageProblem.degraded) out.push({ id: 'storage', title: 'AFC: Speicher nicht beschreibbar', body: process.platform === 'darwin' ? 'AFC speichert gerade nur vorübergehend. Bitte auf dem Mac «AFC neu starten» doppelklicken.' : 'AFC speichert gerade nur vorübergehend. Bitte den Speicher (Volume) des Servers prüfen und den Server neu starten.' });
   // Das Kontingent teilt AFC selber über den Tag ein (lib/budget.js). Melden muss es sich nur, wenn Open-Meteo trotzdem sperrt.
   const blk = openMeteoBlocked(now);
   if (blk) out.push({ id: 'quota', title: 'AFC: Wetterdienst sperrt kurz', body: `Open-Meteo nimmt bis ${new Date(blk).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' })} Uhr keine Abfragen an. AFC zeigt so lange die Prognose von ${state.raw ? new Date(state.raw.fetchedAt).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' }) : '–'} Uhr.` });
@@ -4151,7 +4184,7 @@ function backupLogbookSoon() {
   lbBackupT = setTimeout(() => backupLogbook().catch(e => console.warn('Flugbuch-Sicherung', errMsg(e))), Number(process.env.AFC_LB_BACKUP_DELAY_MS ?? 120000));
   lbBackupT.unref?.();
 }
-const lbBackupStatus = () => ({ at: lbBackup.at, flights: lbBackup.flights, cloud: lbBackup.cloud, cloudDir: lbBackup.cloudDir ? lbBackup.cloudDir.replace(ICLOUD, 'iCloud Drive').replace(os.homedir(), '~') : null, cloudError: lbBackup.cloudError });
+const lbBackupStatus = () => ({ at: lbBackup.at, flights: lbBackup.flights, cloud: lbBackup.cloud, cloudDir: lbBackup.cloudDir ? lbBackup.cloudDir.replace(ICLOUD, 'iCloud Drive').replace(os.homedir(), '~') : null, cloudError: lbBackup.cloudError, mac: process.platform === 'darwin' });
 
 async function maintenance() {
   try {

@@ -317,7 +317,8 @@
   // sonst springen Animationen, die 3D-Szene startet neu und beantwortete Quizfragen wären weg.
   // Die Inhalte (gut 200 KB) laden erst, wenn sie gebraucht werden oder die App beim Öffnen fertig ist: so bremsen sie den Start nicht.
   let dataP = null;
-  const loadData = () => dataP || (dataP = import('/lernen.js').catch(e => { dataP = null; throw e; }));
+  // Die Übersetzungen der Lerninhalte (FR/IT, gut 380 KB) kommen zusammen mit den Inhalten, nie beim Start.
+  const loadData = () => dataP || (dataP = Promise.all([import('/lernen.js'), window.AFCI18N?.extra('lernen')]).then(([m]) => m).catch(e => { dataP = null; throw e; }));
   const idle = window.requestIdleCallback ? (f, o) => window.requestIdleCallback(f, o) : f => setTimeout(f, 1500);
   window.addEventListener?.('load', () => setTimeout(() => idle(() => loadData().catch(() => {}), { timeout: 4000 }), 2500), { once: true });
 

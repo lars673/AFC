@@ -85,7 +85,10 @@ async function introFlight() {
   myLoad(); useInit();
   if (goPlugin()) { setTimeout(goAutoUpload, 2500); document.addEventListener('visibilitychange', () => { if (!document.hidden) goAutoUpload(); }); }   // AFC Go: Flüge vom iPhone ins Flugbuch
   if (new URLSearchParams(location.search).has('anflug')) INTRO3D.want = true;   // zum Ansehen: /?anflug=1 zeigt den Anflug jedes Mal
-  if ((store.get('intro') ?? 0) < INTRO_VER) { INTRO3D.after = INTRO3D.want; INTRO3D.want = false; setTimeout(() => { if (!$('#msgDlg').open && !$('#siteDlg').open) showIntro(0, INTRO_FIRST); }, Math.max(600, openerUntil - performance.now() + 150)); }
+  // Zuerst einmal die Sprache, dann die Einführung
+  const introDue = (store.get('intro') ?? 0) < INTRO_VER;
+  if (introDue) { INTRO3D.after = INTRO3D.want; INTRO3D.want = false; }
+  setTimeout(() => askLang(() => { if (introDue && !$('#msgDlg').open && !$('#siteDlg').open) showIntro(0, INTRO_FIRST); }), Math.max(600, openerUntil - performance.now() + 150));
   setInterval(() => { if (!document.hidden) { loadPlan(); loadWatch(); } }, 5 * 60000);
   setTimeout(() => groupLoad().catch(() => {}), 2500); setInterval(() => { if (!document.hidden && ME.user) groupLoad().catch(() => {}); }, 10 * 60000);
   if ('serviceWorker' in navigator) {
