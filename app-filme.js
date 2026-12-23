@@ -118,7 +118,7 @@ function briefDraw(dt) {
   const ph = (a, b) => Math.min(1, Math.max(0, (t - a) / (b - a))), eo = v => 1 - Math.pow(1 - v, 3);
   const NUM = '"Barlow Condensed", "Barlow", system-ui, sans-serif', TXT = '"Barlow", system-ui, -apple-system, sans-serif';
   const col = { go: cssVar('--go'), ready: cssVar('--ready'), check: cssVar('--check'), wait: cssVar('--wait'), no: cssVar('--no'), none: '#6b7a70' };
-  const text = (s, px, py, font, fill, align = 'left', a = 1) => { x.globalAlpha = a; x.font = font; x.fillStyle = fill; x.textAlign = align; x.fillText(s, px, py); x.globalAlpha = 1; };
+  const text = (s, px, py, font, fill, align = 'left', a = 1) => { x.globalAlpha = a; x.font = font; x.fillStyle = fill; x.textAlign = align; x.fillText(tl(String(s)), px, py); x.globalAlpha = 1; };
   const fit = (s, max) => { if (x.measureText(s).width <= max) return s; let n = s.length; while (n > 3 && x.measureText(s.slice(0, n) + '…').width > max) n--; return s.slice(0, n).trimEnd() + '…'; };
   const box = (px, py, w, h, r, fill) => { x.beginPath(); if (x.roundRect) x.roundRect(px, py, w, h, r); else x.rect(px, py, w, h); x.fillStyle = fill; x.fill(); };
   x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.textBaseline = 'alphabetic';
@@ -327,7 +327,7 @@ function dayClipDraw(dt) {
   const ph = (a, b) => Math.min(1, Math.max(0, (t - a) / (b - a))), eo = v => 1 - Math.pow(1 - v, 3);
   const NUM = '"Barlow Condensed", "Barlow", system-ui, sans-serif', TXT = '"Barlow", system-ui, -apple-system, sans-serif', SKY = '#6cc3e2', SOFT = '#c9d6cc';
   const col = { go: cssVar('--go'), ready: cssVar('--ready'), check: cssVar('--check'), wait: cssVar('--wait'), no: cssVar('--no'), none: '#6b7a70' };
-  const text = (s, px, py, font, fill, align = 'left', a = 1) => { if (a <= 0) return; x.globalAlpha = Math.min(1, a); x.font = font; x.fillStyle = fill; x.textAlign = align; x.fillText(s, px, py); x.globalAlpha = 1; };
+  const text = (s, px, py, font, fill, align = 'left', a = 1) => { if (a <= 0) return; x.globalAlpha = Math.min(1, a); x.font = font; x.fillStyle = fill; x.textAlign = align; x.fillText(tl(String(s)), px, py); x.globalAlpha = 1; };
   const fit = (s, max, font) => { x.font = font; if (x.measureText(s).width <= max) return s; let n = s.length; while (n > 3 && x.measureText(s.slice(0, n) + '…').width > max) n--; return s.slice(0, n).trimEnd() + '…'; };
   const box = (px, py, w, h, r, fill) => { x.beginPath(); if (x.roundRect) x.roundRect(px, py, w, h, r); else x.rect(px, py, w, h); x.fillStyle = fill; x.fill(); };
   const hh = dcHour(t), hi = Math.round(hh);
@@ -486,7 +486,7 @@ function recapDraw(dt) {
   const ph = (a, b) => Math.min(1, Math.max(0, (t - a) / (b - a))), eo = v => 1 - Math.pow(1 - v, 3);
   const win = (a, b) => eo(ph(a, a + 0.6)) * (1 - ph(b - 0.45, b));
   const NUM = '"Barlow Condensed", "Barlow", system-ui, sans-serif', TXT = '"Barlow", system-ui, -apple-system, sans-serif', SKY = '#6cc3e2', SOFT = '#c9d6cc', GOLD = '#ffcc52';
-  const text = (s, px, py, font, fill, align = 'left', a = 1) => { if (a <= 0) return; x.globalAlpha = Math.min(1, a); x.font = font; x.fillStyle = fill; x.textAlign = align; x.fillText(s, px, py); x.globalAlpha = 1; };
+  const text = (s, px, py, font, fill, align = 'left', a = 1) => { if (a <= 0) return; x.globalAlpha = Math.min(1, a); x.font = font; x.fillStyle = fill; x.textAlign = align; x.fillText(tl(String(s)), px, py); x.globalAlpha = 1; };
   const fit = (s, max, font) => { x.font = font; if (x.measureText(s).width <= max) return s; let n = s.length; while (n > 3 && x.measureText(s.slice(0, n) + '…').width > max) n--; return s.slice(0, n).trimEnd() + '…'; };
   const box = (px, py, w, h, r, fill) => { x.beginPath(); if (x.roundRect) x.roundRect(px, py, w, h, r); else x.rect(px, py, w, h); x.fillStyle = fill; x.fill(); };
   const fl = n => (n === 1 ? 'Flug' : 'Flüge'), dateLong = d => new Date(d + 'T12:00').toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long' });

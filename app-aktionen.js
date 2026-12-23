@@ -180,7 +180,7 @@ document.addEventListener('click', async e => {
     case 'invcopy': try { await navigator.clipboard.writeText(ADM.share.text); toast(ADM.share.toast || 'Kopiert. Jetzt in WhatsApp einfügen.'); } catch { prompt('Kopieren:', ADM.share.text); } break;
     case 'day': goDay(Number(b.dataset.i)); if (b.classList.contains('hl-next')) window.scrollTo({ top: 0, behavior: noMotion() ? 'auto' : 'smooth' }); break;
     case 'reload': loadPlan(true); break;
-    case 'sources': setTab('profile'); setTimeout(() => $$('#v-profile .panel h3').find(h => h.textContent === 'Datenquellen')?.scrollIntoView({ behavior: 'smooth' }), 80); break;
+    case 'sources': setTab('profile'); setTimeout(() => $$('#v-profile .panel h3').find(h => h.textContent === tl('Datenquellen'))?.scrollIntoView({ behavior: 'smooth' }), 80); break;
     case 'toggle': S.open.has(id) ? S.open.delete(id) : S.open.add(id); store.set('open', [...S.open]); S.justOpen = S.open.has(id) ? id : null; renderDecide(); S.justOpen = null; break;
     case 'site': $('#mapSheet').hidden = true; openSite(id); break;
     case 'closesite': closeDlg($('#siteDlg')); break;
@@ -209,6 +209,14 @@ document.addEventListener('click', async e => {
     case 'hour': S.hour = Number(b.dataset.h); if (S.detailData) renderSite(); break;
     case 'level': if (S.level !== b.dataset.v) { S.level = b.dataset.v; store.set('level', S.level); store.set('levelManual', true); S.detail.clear(); render(); loadPlan(); } break;
     case 'theme': S.theme = b.dataset.v; store.set('theme', S.theme); render(); break;
+    case 'langset': {   // Sprache: merken (auch im Konto, für Push-Meldungen), dann neu laden
+      const l = b.dataset.v;
+      if (!window.AFCI18N || l === AFCI18N.lang) break;
+      store.set('lang', l); haptic('ok');
+      const done = () => AFCI18N.setLang(l);
+      if (ME.user) { clearTimeout(prefT); jsonPost('/api/me', { prefs: prefsLocal() }, 'PUT').catch(() => {}).finally(done); } else done();
+      break;
+    }
     case 'layoutset': store.set('layout', b.dataset.v); haptic('ok'); render(); break;
     case 'hapticset': store.set('haptic', b.dataset.v === 'on'); if (b.dataset.v === 'on') haptic('ok'); render(); break;
     case 'persset': {

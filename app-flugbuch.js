@@ -484,6 +484,9 @@ function renderProfile() {
     <div class="panel"><h3>Benachrichtigungen</h3><div id="pushPanel">${pushHtml()}</div></div>
     ${ME.user ? `<div class="panel"><h3>iPhone-Widget</h3><div id="wgPanel">${widgetHtml()}</div></div>` : ''}
     <div class="panel"><h3>AFC und Updates</h3><div id="statusPanel">${statusHtml()}</div></div>
+    <div class="panel"><h3>Sprache</h3>
+      <div class="seg" role="group" aria-label="Sprache">${Object.entries(window.AFCI18N?.sprachen || { de: 'Deutsch' }).map(([k, n]) => `<button type="button" translate="no" data-act="langset" data-v="${k}" aria-pressed="${(window.AFCI18N?.lang || 'de') === k}">${n}</button>`).join('')}</div>
+      <p class="fine">Texte der App in Deutsch, Französisch oder Italienisch. Namen von Orten und Startplätzen bleiben, wie sie sind.</p></div>
     <div class="panel"><h3>Darstellung</h3>
       <div class="seg" role="group" aria-label="Ansicht">${[['list', 'Listenansicht'], ['pilot', 'Pilotenansicht']].map(([k, n]) => `<button type="button" data-act="layoutset" data-v="${k}" aria-pressed="${(k === 'pilot') === RUHIG()}">${n}</button>`).join('')}</div>
       <p class="fine" style="margin-bottom:10px">«Listenansicht»: Gebiete als Liste, Karte im eigenen Reiter. «Pilotenansicht»: die Karte ist die Startseite, Score und Wetter schweben oben, die Liste lässt sich hochziehen. Mit eigener Schrift und ruhigeren Farben.</p>

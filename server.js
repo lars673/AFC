@@ -79,6 +79,7 @@ import { encryptFile, publicKeyOk } from './lib/backupcrypt.js';
 import { cleanClass, cleanBrief, briefSnapshot, studentVerdict, quizFor, quizPublic, gradeQuiz, readStatus, briefNotice, CLASS_MAX } from './lib/schule.js';
 import { applyPendingImport, umzugCodeOk, UMZUG_FILE, UMZUG_MAX } from './lib/umzug.js';
 import { hashPassword, verifyPassword, passwordProblem, newToken, tokenHash, newCode, newId, parseCookies, cleanEmail, cleanName, cleanProfile, cleanUserPrefs, cleanPhoto, cleanFeedback, cleanClientError, wingLoading, FEEDBACK_KINDS, NOFLY_REASONS, LICENSES, STYLES } from './lib/auth.js';
+import { serverT, istSprache } from './lib/i18n.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // Version: eine Quelle (package.json); test/version.test.js prüft, dass App und Service Worker dieselbe tragen
@@ -2804,6 +2805,8 @@ const STATIC = new Map([
   ['/seite.css', ['seite.css', 'text/css; charset=utf-8']],
   ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/nutzung', ['nutzung.html', 'text/html; charset=utf-8']], ['/impressum', ['impressum.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
   ['/pilot.js', ['lib/pilot.js', 'text/javascript; charset=utf-8']],
+  // Sprachen (lib/i18n.js): Übersetzer und Wörterbücher für Französisch und Italienisch
+  ['/i18n.js', ['lib/i18n.js', 'text/javascript; charset=utf-8']], ...['fr', 'it', 'fr-lernen', 'it-lernen'].map(f => ['/i18n/' + f + '.json', ['i18n/' + f + '.json', 'application/json; charset=utf-8']]),
   ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']],
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']], ['/luftstatus.js', ['lib/luftstatus.js', 'text/javascript; charset=utf-8']],
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],
@@ -3560,8 +3563,15 @@ let vapidKeys = null;
 const vapid = () => (vapidKeys ||= loadVapid(path.join(dataDir, 'vapid.json')));
 // Nur für die Tests: Push-Dienst durch einen lokalen Empfänger ersetzen
 const pushFetch = process.env.AFC_PUSH_TEST_URL ? (u, o) => fetch(process.env.AFC_PUSH_TEST_URL + new URL(u).pathname, o) : undefined;
+/** Sprache des Piloten (Profil › Sprache) für Mitteilungen; ohne Konto oder Wahl: Deutsch. */
+function langOf(uid) {
+  if (!uid) return 'de';
+  try { const l = JSON.parse(dbGet('SELECT prefs FROM users WHERE id=?', [uid])?.prefs || '{}').lang; return istSprache(l) ? l : 'de'; } catch { return 'de'; }
+}
 async function pushTo(row, msg) {
   if (STAGING && row.uid !== adminUid()) return { ok: false, skipped: 'staging' };   // Testserver: nur der Admin bekommt Mitteilungen
+  const lang = langOf(row.uid);
+  if (lang !== 'de') { const t = await serverT(lang, path.join(ROOT, 'i18n')), tt = v => (typeof v === 'string' ? v.split('\n').map(t).join('\n') : v); msg = { ...msg, title: tt(msg.title), body: tt(msg.body) }; }
   const r = await sendPush({ endpoint: row.endpoint, keys: JSON.parse(row.keys) }, msg, vapid(), pushFetch ? { fetchImpl: pushFetch } : {});
   if (r.gone) { dbRun('DELETE FROM push_subs WHERE endpoint=?', [row.endpoint]); dbRun('DELETE FROM push_sent WHERE endpoint=?', [row.endpoint]); }
   else dbRun('UPDATE push_subs SET last_ok=COALESCE(?,last_ok), last_error=? WHERE endpoint=?', [r.ok ? nowIso() : null, r.ok ? null : `${nowIso()} ${r.status || r.error}`, row.endpoint]);
