@@ -86,7 +86,7 @@ async function rtObstRaster(F, pts) {
       }
     }
   }
-  const out = { top, more: !!j.more };
+  const out = { top, more: !!j.more, items: j.items || [] };
   RT.obst.set(key, out); if (RT.obst.size > 6) RT.obst.delete(RT.obst.keys().next().value);
   return out;
 }
@@ -122,6 +122,7 @@ async function computeRoute() {
     if (req !== RT.req) return;
     const res = window.AFCRoute.planTask(F, t, { mode: RT.mode, startAlt: num(p0.alt) ? p0.alt : g.elev[ga] ?? null, glide: perf.glide, airspeed: perf.airspeed, later, air, obst: ob?.top || null, startHour: W.hour });
     res.perf = perf; res.laterHours = later.length; res.airOk = !!air; res.airSt = airState(); res.obstOk = !!ob; res.obstMore = !!ob?.more;
+    res.startHour = W.hour; res.feld = { la0: F.la0, lo0: F.lo0, dla: F.dla, dlo: F.dlo, nx: F.nx, ny: F.ny };
     res.task = t; res.opt = AT().optimizedDistance(t); res.fai = t.kind === 'fai' || t.kind === 'dreieck' ? AT().faiCheck(t) : null;
     RT.res = res; RT.calc = false; RT.heim = null; mapMsg(''); drawRoute(); mapSheet('route'); syncWindBar();
     if (res.ok && typeof rtHeimweg === 'function') rtHeimweg(res).then(h => { if (req !== RT.req || RT.res !== res) return; RT.heim = h; const sh = $('#mapSheet'); if (!sh.hidden && sh.querySelector('.rt-kv')) { const y = sh.scrollTop; mapSheet('route'); sh.scrollTop = y; } }).catch(() => {});
@@ -259,6 +260,7 @@ function routeSheetHtml() {
       <div><b>${hhmm(res.landHour)}</b><span>Ankunft am Ziel</span></div>
       <div><b>${res.climbs ? res.climbs + '×' : 'Gleitflug'}</b><span>${res.climbs ? 'Thermik nötig' : 'ohne Thermik möglich'}</span></div></div>
     ${rtProfileSvg(res.profile)}
+    <button class="btn sec rt-sn" type="button" data-act="rtschnitt">Seitenansicht: Wind, Lee und Wolken</button>
     ${rtLegs(res)}
     ${typeof rtHeimHtml === 'function' ? rtHeimHtml(RT.heim, res) : ''}
     ${res.issues.length ? `<h3 class="why-h">Darauf achten</h3><ol class="rt-issues">${res.issues.map(i => `<li style="--c:${ISSUE_COL[i.kind] || '#555'}">${esc(i.text)}</li>`).join('')}</ol>` : '<p>Keine kritischen Stellen: Thermik, Arbeitshöhe, Wind, Kabel und Landeplätze passen auf der ganzen Strecke.</p>'}
