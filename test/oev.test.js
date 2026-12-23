@@ -68,3 +68,17 @@ test('OJP: ohne Schlüssel nichts, mit Schlüssel Zwischenspeicher, Fehler und T
   assert.match((await down.trips(BERN, FIRST, '2026-12-24T08:00:00Z')).error, /nicht erreichbar/);
   assert.ok(autoMin(BERN, FIRST) > 60 && autoMin(BERN, FIRST) < 120, String(autoMin(BERN, FIRST)));
 });
+
+test('OJP: Haltestellen-Nummer statt Koordinate und Selbsttest ohne Pilotendaten', async () => {
+  const { tripRequestXml, createOev } = await import('../lib/oev.js');
+  const x = tripRequestXml({ from: { ref: '8507000', name: 'Bern' }, to: { lat: 46.75, lon: 7.63 }, at: '2026-12-24T09:00:00Z' });
+  assert.match(x, /<StopPlaceRef>8507000<\/StopPlaceRef>/);
+  assert.match(x, /<siri:Latitude>46\.750000<\/siri:Latitude>/);
+  assert.ok(x.indexOf('<UseRealtimeData>') < x.indexOf('<IncludeTrackSections>'));
+  const bodies = [];
+  const oev = createOev({ key: 'k', fetchImpl: async (u, o) => { bodies.push(o.body); return { ok: true, status: 200, text: async () => '<OJP><ErrorCondition><TripProblemType>TRIP_NOTRIPFOUND</TripProblemType></ErrorCondition></OJP>' }; } });
+  const r = await oev.selfTest();
+  assert.equal(bodies.length, 3);
+  assert.equal(r.bernThunNummer.error, 'TRIP_NOTRIPFOUND');
+  assert.deepEqual(oev.selbsttest(), r);
+});

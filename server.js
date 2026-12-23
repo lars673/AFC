@@ -320,6 +320,7 @@ const ingest = {
 };
 /* ÖV-Reiseplaner (OJP 2.0): kostenloser Schlüssel von opentransportdata.swiss in AFC_OJP_KEY, sonst nur Schätzungen */
 const OEV = createOev({ key: process.env.AFC_OJP_KEY || '', url: process.env.AFC_OJP_URL || 'https://api.opentransportdata.swiss/ojp20' });
+if (OEV.on && !process.env.AFC_TEST) { setTimeout(() => OEV.selfTest().catch(() => {}), 20000).unref?.(); setInterval(() => OEV.selfTest().catch(() => {}), 6 * 3600000).unref?.(); }
 
 const state = {
   raw: null, windgrid: null, obs: {}, slf: {}, slfStations: SLF_STATIONS, foehnIndex: {}, regional: null, trend: null,
@@ -2979,7 +2980,7 @@ const server = http.createServer(async (req, res) => {
       if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       const st = currentStatus();
       // für den Uptime-Wächter auf GitHub: Zustand und Stand des Vergleichs MeteoSchweiz direkt gegen Open-Meteo (nur Summen)
-      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), oev: { on: OEV.on, heute: OEV.used(), letzte: OEV.last() }, scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
+      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), oev: { on: OEV.on, heute: OEV.used(), letzte: OEV.last(), selbsttest: OEV.selbsttest() }, scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...SEC });
       return res.end(Buffer.from(statusHtml(st)));
     }
