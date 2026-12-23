@@ -28,7 +28,7 @@ import { biseLevel } from '../lib/scoring.js';
 import { zoneById, zonenPlaetze, regionalFuerZone } from '../lib/wetterzonen.js';
 import { parsePlaetze, zuordnen } from '../lib/shvplaetze.js';
 import { PL_VARS } from '../lib/openmeteo.js';
-import { stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS } from '../lib/learn.js';
+import { stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS, boeDerStunde } from '../lib/learn.js';
 import { existsSync } from 'node:fs';
 import { omTimeToMs, zurichParts, haversineKm, isNum, repairGusts } from '../lib/util.js';
 
@@ -299,7 +299,7 @@ const own = await (async () => {
     const db = new DatabaseSync(file, { readOnly: true });
     const q = (sql, p = []) => { try { return db.prepare(sql).all(...p); } catch { return []; } };
     const since = new Date(from - PRESSURE_DAYS * DAY).toISOString();
-    const st = q('SELECT p.code, p.target, p.wind pw, p.gust pg, p.dir pd, o.wind ow, o.gust og FROM fc_pred p JOIN observations o ON o.code=p.code AND o.time=p.target WHERE p.target>=?', [since]).map(r => { const ms = Date.parse(r.target); return { ...r, ms, hour: zurichParts(ms).hour }; });
+    const st = q(`SELECT p.code, p.target, p.wind pw, p.gust pg, p.dir pd, o.wind ow, ${boeDerStunde('p.code', 'p.target')} og FROM fc_pred p JOIN observations o ON o.code=p.code AND o.time=p.target WHERE p.target>=?`, [since]).map(r => { const ms = Date.parse(r.target); return { ...r, ms, hour: zurichParts(ms).hour }; });
     const reg = q('SELECT f.target, f.fdp, f.bdp, o.odp, o.obdp, o.foehn foehnObs, o.bise biseObs FROM reg_fc f JOIN reg_obs o ON o.time=f.target WHERE f.target>=?', [since]).map(r => ({ ...r, ms: Date.parse(r.target) }));
     // Stationsliste für Talstationen und den Modellvergleich (nächste Station je Gebiet)
     let meta = {};
@@ -307,7 +307,7 @@ const own = await (async () => {
     const mod = [];
     for (const a of areas) {
       const near = Object.entries(meta).filter(([, m]) => isNum(m.lat)).map(([code, m]) => ({ code, d: haversineKm(a.lat, a.lon, m.lat, m.lon) })).filter(x => x.d <= 15).sort((x, y) => x.d - y.d)[0];
-      if (near) for (const r of q('SELECT m.target, m.ig, m.eg, o.gust og FROM model_fc m JOIN observations o ON o.code=? AND o.time=m.target WHERE m.area=? AND m.target>=?', [near.code, a.id, since])) mod.push({ ...r, area: a.id, code: near.code, ms: Date.parse(r.target) });
+      if (near) for (const r of q(`SELECT m.target, m.ig, m.eg, ${boeDerStunde('o.code', 'm.target')} og FROM model_fc m JOIN observations o ON o.code=? AND o.time=m.target WHERE m.area=? AND m.target>=?`, [near.code, a.id, since])) mod.push({ ...r, area: a.id, code: near.code, ms: Date.parse(r.target) });
     }
     db.close();
     const ownMeta = Object.fromEntries(Object.entries(meta).map(([c, m]) => [c, { name: m.name, lat: m.lat, lon: m.lon, alt: m.alt }]));

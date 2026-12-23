@@ -137,3 +137,19 @@ test('Prognose-Sicherheit je Tag: Vorlauf und Uneinigkeit der Modelle', async ()
   assert.equal(u.level, 'unsicher'); assert.ok(u.why.some(x => /Regen/.test(x)));
   assert.ok(dayConfidence({ lead: 1 }).why.includes('kein Vergleichsmodell'));
 });
+
+test('Gemessene Böe: die stärkste der ganzen Stunde, nicht nur der letzten 10 Minuten', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { boeDerStunde } = await import('../lib/learn.js');
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE observations(code TEXT, time TEXT, wind REAL, gust REAL); CREATE TABLE p(code TEXT, target TEXT)');
+  const t0 = Date.parse('2026-12-23T12:00:00Z'), ins = db.prepare('INSERT INTO observations VALUES(?,?,?,?)'), iso = m => new Date(t0 + m * 60000).toISOString();
+  // 11:00 gehört zur Stunde davor, 12:10 zur nächsten; beide dürfen nicht zählen
+  for (const [m, g] of [[-60, 90], [-50, 20], [-40, 44], [-30, 25], [-20, 22], [-10, 21], [0, 18], [10, 80]]) ins.run('GUE', iso(m), 10, g);
+  for (const m of [-20, -10, 0]) ins.run('PIL', iso(m), 10, 30);
+  ins.run('JUN', iso(0), 10, 99);
+  for (const c of ['GUE', 'PIL']) db.prepare('INSERT INTO p VALUES(?,?)').run(c, iso(0));
+  const r = db.prepare(`SELECT p.code, o.wind ow, ${boeDerStunde('p.code', 'p.target')} og FROM p JOIN observations o ON o.code=p.code AND o.time=p.target ORDER BY p.code`).all();
+  assert.deepEqual(r.map(x => x.og), [44, null]);   // zu wenig Werte: die Stunde zählt nicht
+  db.close();
+});
