@@ -92,7 +92,7 @@ test('OJP: ohne Verbindung auf die nächste Haltestelle legen und Fussweg einrec
   const seen = [];
   const oev = createOev({ key: 'k', fetchImpl: async (u, o) => {
     const b = o.body; seen.push(b.includes('LocationInformation') ? 'lir' : b.includes('StopPlaceRef') ? 'trip-halt' : 'trip-geo');
-    const txt = b.includes('LocationInformation') ? (b.includes('46.700900') ? stop : far) : b.includes('StopPlaceRef') ? trip : none;
+    const txt = b.includes('LocationInformation') ? (b.includes('<siri:Longitude>7.75') ? stop : far) : b.includes('StopPlaceRef') ? trip : none;
     return { ok: true, status: 200, text: async () => txt };
   } });
   const r = await oev.trips({ lat: 46.7009, lon: 7.8196, name: 'Amisbühl' }, { lat: 46.6907, lon: 7.8692, name: 'Interlaken' }, '2026-12-24T09:00:00Z', false);
