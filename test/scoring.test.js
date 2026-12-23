@@ -624,3 +624,14 @@ test('feuchte, nicht gesättigte Luft (50-95 %) behält die bisherige Regel aus 
   assert.ok(!res.hard.some(x => /Wolke/.test(x)));
   assert.ok(res.reasons.some(x => /Reserve/.test(x)));
 });
+
+test('Fehlende Wind- oder Böendaten: höchstens 79, mit Begründung (keine Windstille annehmen)', () => {
+  const ok = assessHour(site, good());
+  assert.ok(ok.score >= 80, 'Ausgangslage ' + ok.score);
+  const ohneWind = assessHour(site, good({ speed: null, gust: null }));
+  assert.ok(ohneWind.score <= 79, 'ohne Wind ' + ohneWind.score);
+  assert.ok(ohneWind.reasons.some(r => r.startsWith('Keine Winddaten')));
+  const ohneBoeen = assessHour(site, good({ gust: undefined }));
+  assert.ok(ohneBoeen.score <= 79, 'ohne Böen ' + ohneBoeen.score);
+  assert.ok(ohneBoeen.reasons.some(r => r.startsWith('Keine Böendaten')));
+});
