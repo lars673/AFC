@@ -99,14 +99,16 @@ class GoMap {
     const end = m === 'native' ? '<button type="button" class="gox-end" data-a="end" aria-label="Aufnahme beenden, lange drücken"><span>Beenden</span><small>lange drücken</small><i aria-hidden="true"></i></button>'
       : m === 'demo' ? '<button type="button" class="gox-b gox-speed" data-a="speed" aria-label="Tempo des Demo-Flugs">10×</button>' : '';
     r.innerHTML = `<div class="gox-map"></div>
-      <div class="gox-tops"><header class="gox-top">
+      <div class="gox-tops"><header class="gox-top" aria-label="Flugdaten">
         <div class="gox-nums">
-          <div class="gox-n" data-k="alt"><b>–</b><small>m ü. M.</small></div>
-          <div class="gox-n gox-vz" data-k="vz"><b>–</b><small>m/s</small></div>
-          <div class="gox-n" data-k="gs"><b>–</b><small>km/h</small></div>
+          <div class="gox-n" data-k="dur"><small>Flugzeit</small><span><b>0:00</b><u>h</u></span></div>
+          <div class="gox-n" data-k="dist"><small>Distanz</small><span><b>0,0</b><u>km</u></span></div>
+          <div class="gox-n gox-big" data-k="alt"><small>Höhe</small><span><b>–</b><u>m</u></span></div>
+          <div class="gox-n" data-k="gs"><small>Tempo</small><span><b>–</b><u>km/h</u></span></div>
+          <div class="gox-n gox-big gox-vz" data-k="vz"><small>Steigen</small><span><b>–</b><u>m/s</u></span></div>
         </div>
         <div class="gox-row">
-          <span data-k="agl"><b>–</b> m über Grund</span><span data-k="dur"><b>0:00</b> Flugzeit</span><span data-k="clock"></span><span data-k="batt" hidden></span><span data-k="net" class="gox-net" hidden></span><span class="gox-state" data-k="state"></span>
+          <span data-k="agl"><b>–</b> m über Grund</span><span data-k="clock"></span><span data-k="batt" hidden></span><span data-k="net" class="gox-net" hidden></span><span class="gox-state" data-k="state"></span>
         </div>
       </header>
       <div class="gox-warns" aria-live="assertive"></div></div>
@@ -155,7 +157,7 @@ class GoMap {
     this.rTask = L.svg({ pane: 'goTask', padding: 0.6 });
     this.gAir = L.layerGroup().addTo(m); this.gObst = L.layerGroup().addTo(m); this.gTrack = L.layerGroup().addTo(m);
     this.gSt = L.layerGroup().addTo(m); this.gGw = L.layerGroup().addTo(m); this.gLive = L.layerGroup().addTo(m); this.gLand = L.layerGroup().addTo(m); this.gTask = L.layerGroup().addTo(m);
-    this.me = L.marker([46.69, 7.86], { pane: 'goMe', interactive: false, keyboard: false, icon: L.divIcon({ className: 'gox-me', html: '<i class="gox-me-c"></i><i class="gox-me-d"></i>', iconSize: [72, 72], iconAnchor: [36, 36] }) });
+    this.me = L.marker([46.69, 7.86], { pane: 'goMe', interactive: false, keyboard: false, icon: L.divIcon({ className: 'gox-me', html: `<i class="gox-me-c"></i><i class="gox-me-d"></i>${this.who() ? `<span class="gox-me-n">${esc(this.who())}</span>` : ''}`, iconSize: [72, 72], iconAnchor: [36, 36] }) });
     this.view([46.69, 7.86], 11);
   }
   bind() {
@@ -440,6 +442,16 @@ class GoMap {
     for (const s of trackSegments(this.fx)) this.seg = { bin: s.bin, line: L.polyline(s.pts, { renderer: this.rTrack, color: VARIO_COLORS[s.bin], weight: 5, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(this.gTrack) };
   }
 
+  /** Vorname aus dem Profil (für das Schild am Punkt). */
+  who() { return String(this.liveCfg?.name || this.h.pilot?.()?.name || '').trim().split(/\s+/)[0].slice(0, 16); }
+  /** Wo der Flug begann: erster Punkt ab dem Start. */
+  startPos() {
+    if (!this.takeoffAt) return (this.t0p = null);
+    if (this.t0p?.at === this.takeoffAt) return this.t0p;
+    const f = this.fx.find(x => x.t >= this.takeoffAt);
+    return (this.t0p = f ? { at: this.takeoffAt, lat: f.lat, lon: f.lon } : null);
+  }
+
   /* ---- Zahlen */
   set(k, v, cls) {
     const el = this.k[k]; if (!el) return;
@@ -454,7 +466,13 @@ class GoMap {
     const g = this.grid && f.alt != null ? elevAt(this.grid, f.lat, f.lon) : null;
     this.set('agl', g == null ? '–' : fmtAlt(Math.max(0, f.alt - g)));
     this.set('clock', clock(f.t));
+    const s0 = this.startPos();
+    const km = s0 ? distM(s0, f) / 1000 : 0;
+    this.set('dist', dec(km, km >= 99.95 ? 0 : 1));
     this.row(f);
+    // lange Werte (10 h, 128 km, −12,3 m/s): die Einheiten weichen, damit die Leiste auf jedes Handy passt
+    const n = ['dur', 'dist', 'alt', 'gs', 'vz'].reduce((a, k) => a + this.k[k].querySelector('b').textContent.length, 0);
+    this.k.alt.parentElement.classList.toggle('is-long', n >= 19);
   }
   row(f = this.fx.at(-1)) {
     const t0 = this.takeoffAt, t1 = this.landedAt || f?.t || Date.now();

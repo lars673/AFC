@@ -108,6 +108,7 @@ test('Live-Link: anlegen, senden mit Schlüssel, öffentliche Seite, Landung mit
     let v = (await s.json('GET', `/api/l/${token}`)).json;
     assert.equal(v.state, 'flying'); assert.equal(v.name, 'Lars'); assert.equal(v.batt, 81);
     assert.equal(v.target.name, 'Interlaken Höhematte');
+    assert.ok(Math.abs(v.start.lat - fx[0][1]) < 1e-5 && Math.abs(v.start.lon - fx[0][2]) < 1e-5, 'Startpunkt für die Distanz');
     assert.ok(v.track.length > 10 && v.track.length <= 601);
     r = await s.json('POST', '/api/go/live/pos', { fx: fx.slice(half), phase: 'landed', landedAt: fx.at(-1)[0] }, null, H);
     v = (await s.json('GET', `/api/l/${token}`)).json;

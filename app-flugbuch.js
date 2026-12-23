@@ -55,6 +55,20 @@ function goNear() {
   const ti = S.plan.dates.indexOf(todayKey());
   return { s, d, st, best: ti >= 0 ? s.days?.[ti]?.best || null : null };
 }
+const GO_PLAY = '<svg class="go-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>';
+/** Vorname des Piloten als Schild (wie am Punkt auf der Flugkarte). */
+function goPilotTag() { const n = String(ME.user?.name || '').trim().split(/\s+/)[0]; return n ? `<span class="go-tag">${esc(n.slice(0, 16))}</span>` : ''; }
+/** Die Leiste der Flugkarte: mit dem letzten Flug aus dem Flugbuch, sonst leer und bereit. */
+function goInstrHtml() {
+  const f = (LB.data?.flights || []).filter(x => x.durMin > 0).sort((a, b) => (b.date + (b.start || '')).localeCompare(a.date + (a.start || '')))[0];
+  const c = (k, v, u, big) => `<div class="go-i${big ? ' go-i-big' : ''}"><small>${k}</small><span><b>${v}</b><u>${u}</u></span></div>`;
+  const hm = m => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`;
+  const cells = f
+    ? c('Flugzeit', hm(f.durMin), 'h', true) + c('Distanz', num(f.km) ? String(f.km).replace('.', ',') : '–', 'km', true) + c('Max. Höhe', num(f.maxAlt) ? Math.round(f.maxAlt) : '–', 'm', true)
+    : c('Flugzeit', '0:00', 'h') + c('Distanz', '0,0', 'km') + c('Höhe', '–', 'm', true) + c('Tempo', '–', 'km/h') + c('Steigen', '–', 'm/s', true);
+  return `<div class="go-instr${f ? ' is-last' : ''}" id="goInstr"><div class="go-instr-n">${cells}</div>
+    <small class="go-instr-c">${f ? `Letzter Flug: ${f.siteName ? esc(f.siteName) + ', ' : ''}${ddmm(f.date)}` : 'Im Flug siehst du diese Werte live'}</small></div>`;
+}
 function goSiteHtml(n) {
   if (!n) return `<button type="button" class="go-site go-site-empty" data-act="golocate"${S.locating ? ' disabled' : ''}><span>${S.locating ? 'Standort wird gesucht …' : 'Startplatz in der Nähe zeigen'}</span></button>`;
   const { s, d, st, best } = n, w = num(st?.wind) ? Math.round(st.wind) : null, g = num(st?.gust) ? Math.round(st.gust) : null, age = st ? ageTxt(ageMin(st.time, st.age)) : '';
@@ -99,9 +113,12 @@ function renderGo() {
   // ohne AFC Go: wie bisher «Flugtag» (Messwerte, Startcheck, Prognose-Güte), ohne Flugkarte und ohne Standort
   el.innerHTML = on ? `
     <div class="panel go-hero">
-      <div class="go-hero-h">${GO_SVG}<div><h2>AFC Go</h2><p class="fine">${P ? 'Zeichnet deinen Flug auf, auch mit dunklem Bildschirm. Nach der Landung ist er im Flugbuch.' : 'Die Karte für den Flug: Spur, Steigen, Landeplätze mit Gleitzahl, Lufträume und Kabel.'}</p></div></div>
+      <div class="go-hero-h">${GO_SVG}<div><small class="go-kick">Deine Flug-App</small><h2>AFC Go</h2></div>${goPilotTag()}</div>
+      ${goInstrHtml()}
+      <p class="go-hero-t">${P ? 'AFC Go zeichnet deinen Flug auf, auch mit dunklem Bildschirm. Nach der Landung ist er im Flugbuch.' : 'Die Karte für den Flug: Spur mit Steigen, Landeplätze mit Gleitzahl, Lufträume, Kabel und Notfallknopf.'}</p>
+      <ul class="go-feat" aria-label="Im Flug">${['Vario', 'Lufträume', 'Kabel', 'Landeplätze', 'Notfall', 'Live-Link'].map(x => `<li>${x}</li>`).join('')}</ul>
       ${goSiteHtml(goNear())}
-      <button type="button" class="btn go-big" data-act="goopen">${P ? 'Flug aufzeichnen' : 'Flugkarte öffnen'}</button>
+      <button type="button" class="btn go-big" data-act="goopen">${GO_PLAY}${P ? 'Flug starten' : 'Flugkarte öffnen'}</button>
       <p class="fine go-sub">${P ? '' : 'Aufzeichnen geht in der iPhone-App, auch mit dunklem Bildschirm. Im Browser zeigt die Karte nur, wo du bist. '}<button type="button" class="linkbtn" data-act="godemo">So sieht es im Flug aus</button></p>
     </div>
     <div id="goPending">${goPendingHtml()}</div>
@@ -117,6 +134,7 @@ function renderGo() {
     </div>`;
   if (P) goPendingLoad();
   if (on) goOffInit();
+  if (on && !LB.data && ME.user) lbLoad().then(() => { const el = $('#goInstr'); if (el && S.tab === 'go') el.outerHTML = goInstrHtml(); }).catch(() => {});
 }
 function goLocate() {
   if (!navigator.geolocation) { toast('Dieses Gerät gibt keinen Standort an.'); return; }
