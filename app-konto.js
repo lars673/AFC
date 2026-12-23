@@ -313,9 +313,11 @@ function profileEdit() {
         <div class="fld-pair">${n('maxWind', 'Wind höchstens (km/h)', p.maxWind, 'min="5" max="60" placeholder="z.B. 20"')}${n('maxGust', 'Böen höchstens (km/h)', p.maxGust, 'min="5" max="70" placeholder="z.B. 28"')}</div>
       </fieldset>
       <fieldset><legend>Notfall</legend>
-        <p class="fine lb-wide" style="margin:0">Nur für dich und Lars sichtbar, falls nach einem Flug etwas ist.</p>
+        <p class="fine lb-wide" style="margin:0">Nur für dich und Lars sichtbar. Passiert im Flug etwas, meldet AFC Go diesen Personen deine Position. Hat eine dieser Personen selbst AFC mit dieser Nummer im Profil, bekommt sie sofort eine Mitteilung.</p>
         ${f('emergName', 'Kontaktperson', p.emergName, 'text', 'maxlength="60" autocomplete="off"')}
         ${f('emergPhone', 'Telefon der Kontaktperson', p.emergPhone, 'tel', 'maxlength="30" autocomplete="off"')}
+        ${f('emerg2Name', 'Zweite Kontaktperson (freiwillig)', p.emerg2Name, 'text', 'maxlength="60" autocomplete="off"')}
+        ${f('emerg2Phone', 'Telefon der zweiten Person', p.emerg2Phone, 'tel', 'maxlength="30" autocomplete="off"')}
         ${f('phone', 'Meine Handynummer (freiwillig)', p.phone, 'tel', 'maxlength="30" autocomplete="tel"')}
       </fieldset>
       <fieldset><legend>Kurz über mich (freiwillig)</legend>
@@ -330,7 +332,7 @@ function profileEdit() {
 }
 function profFormData(form) {
   const fd = new FormData(form), o = {};
-  for (const k of ['license', 'since', 'birthYear', 'club', 'wing', 'wingSize', 'wingArea', 'wingMin', 'wingMax', 'weight', 'harness', 'reserve', 'maxWind', 'maxGust', 'emergName', 'emergPhone', 'phone', 'bio']) o[k] = (fd.get(k) ?? '').toString().trim() || null;
+  for (const k of ['license', 'since', 'birthYear', 'club', 'wing', 'wingSize', 'wingArea', 'wingMin', 'wingMax', 'weight', 'harness', 'reserve', 'maxWind', 'maxGust', 'emergName', 'emergPhone', 'emerg2Name', 'emerg2Phone', 'phone', 'bio']) o[k] = (fd.get(k) ?? '').toString().trim() || null;
   for (const k of ['since', 'birthYear', 'wingArea', 'wingMin', 'wingMax', 'weight', 'maxWind', 'maxGust']) o[k] = o[k] == null ? null : Number(o[k]);
   o.shv = fd.has('shv'); o.styles = fd.getAll('styles'); o.homes = fd.getAll('homes').slice(0, 6);
   return o;

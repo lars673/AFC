@@ -162,3 +162,52 @@ html.gox-open, html.gox-open body { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .gox, .gox *, .gox *::before { animation: none !important; transition: none !important; }
 }
+
+/* ---- Notfall: SOS-Knopf, «Alles ok?», Meldung (13.6) */
+.gox-sos { background: var(--g-no); color: #fff; border-color: transparent; font: 750 17px/1 var(--f-body); letter-spacing: .04em; }
+.gox-lv { padding: 0 4px; align-content: center; gap: 5px; font: 650 13.5px/1 var(--f-body); }
+.gox-lv i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--g-muted); transition: background .3s, border-color .3s; }
+.gox-lv[data-on="1"] i { background: var(--g-ok); border-color: var(--g-ok); animation: gox-pulse 1.8s ease-in-out infinite; }
+@keyframes gox-pulse { 50% { opacity: .35; } }
+a.gox-b { text-decoration: none; }
+.gox-sos-b { display: grid; gap: 0; }
+.gox-call { background: var(--g-no); color: #fff; border-color: transparent; }
+.gox-hold { position: relative; overflow: hidden; height: 62px; align-content: center; gap: 2px; border: 2px solid var(--g-no); color: var(--g-no); touch-action: none; -webkit-touch-callout: none; }
+.gox-hold small { font: 500 12px var(--f-body); opacity: .85; }
+.gox-hold span, .gox-hold small { position: relative; z-index: 1; }
+.gox-hold i { position: absolute; inset: 0 auto 0 0; width: 0; background: color-mix(in srgb, var(--g-no) 22%, transparent); }
+.gox-hold.is-press i { width: 100%; transition: width 1.5s linear; }
+.gox-coord { display: grid; gap: 2px; margin: 12px 0 2px; padding: 12px 14px; border-radius: 18px; background: color-mix(in srgb, var(--g-no) 8%, var(--g-solid)); border: 1px solid color-mix(in srgb, var(--g-no) 30%, transparent); }
+.gox-coord b { font: 650 30px/1.1 var(--f-num); font-stretch: 85%; font-variant-numeric: tabular-nums; letter-spacing: .01em; -webkit-user-select: all; user-select: all; }
+.gox-coord small { font-size: 13px; color: var(--g-muted); }
+.gox-sent h2 { color: var(--g-no); }
+.gox-sent-s { margin: 8px 2px 0; font-size: 15px; line-height: 1.4; }
+.gox-ask { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--g-no) 30%, rgba(8, 14, 24, .55)); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); animation: gox-in var(--t2, .28s) var(--g-ease); }
+.gox-ask-in { width: min(440px, 100%); display: grid; justify-items: center; gap: 4px; padding: 22px 18px 16px; border-radius: 28px; background: var(--g-solid); color: var(--g-ink); box-shadow: var(--g-shadow); text-align: center; }
+.gox-ask-in h2 { margin: 6px 0 2px; font: 700 34px/1.1 var(--f-body); }
+.gox-ask-in p { margin: 0 4px 6px; font-size: 15.5px; line-height: 1.4; color: var(--g-muted); }
+.gox-ask-ring { position: relative; width: 112px; height: 112px; display: grid; place-items: center; }
+.gox-ask-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.gox-ask-ring circle { fill: none; stroke-width: 8; }
+.gox-ask-bg { stroke: color-mix(in srgb, var(--g-no) 16%, transparent); }
+.gox-ask-fg { stroke: var(--g-no); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 0; transition: stroke-dashoffset .25s linear; }
+.gox-ask-ring b { font: 650 40px/1 var(--f-num); font-variant-numeric: tabular-nums; }
+.gox-emok { height: 68px; background: var(--g-ok); color: #fff; border-color: transparent; font-size: 21px; }
+.gox-emhelp { background: transparent; border: 2px solid var(--g-no); color: var(--g-no); box-shadow: none; }
+
+/* ---- Live-Link und Wetterstation */
+.gox-tg { display: flex; align-items: flex-start; gap: 12px; margin-top: 12px; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--g-line); cursor: pointer; }
+.gox-tg input { flex: none; width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--g-acc); }
+.gox-tg span { display: grid; gap: 2px; }
+.gox-tg b { font-size: 17px; font-weight: 650; }
+.gox-tg small { font-size: 13.5px; color: var(--g-muted); line-height: 1.35; }
+.gox-lnk { display: grid; gap: 2px; margin-top: 8px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--g-acc) 8%, transparent); }
+.gox-lnk code { font: 600 14px var(--f-body); word-break: break-all; -webkit-user-select: all; user-select: all; }
+.gox-lnk small { font-size: 12.5px; color: var(--g-muted); }
+.gox-net { color: #b36b00; font-weight: 650; }
+/* Bärte anderer AFC-Piloten (ohne Namen): grüner Ring mit Steigen, Obergrenze, Alter; Pfeil = Wind oben */
+.gox-ob { display: flex; align-items: center; gap: 3px; white-space: nowrap; transform: translate(-9px, -9px); }
+.gox-ob i { width: 18px; height: 18px; border-radius: 50%; border: 3px solid #22a95b; background: rgba(255, 255, 255, .85); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+.gox-ob span { padding: 2px 6px; border-radius: 8px; background: rgba(255, 255, 255, .9); color: #0d3d22; font: 650 12.5px var(--f-num); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+.gox-ob svg { width: 16px; height: 16px; fill: #0d3d22; }
+@media (prefers-reduced-motion: reduce) { .gox-lv[data-on="1"] i, .gox-ask { animation: none !important; } .gox-ask-fg { transition: none; } }

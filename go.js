@@ -8,8 +8,9 @@ import { estimateWind } from '/igc.js';
 import { luftZustand, giltZwischen } from '/luftstatus.js';
 import { uploadPending } from '/go-upload.js';
 import { stormNear, stormText, stormLevelNow } from '/gewitter-lib.js';
+import { EmergencyWatch, lv95, fmtLv95, fmtWgs, sosText, REASON_TEXT } from '/notfall.js';
+import { offlineTiles, offFetch, savedInfo, covers } from '/go-offline.js';
 
-const TILES = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-grau/default/current/3857/{z}/{x}/{y}.jpeg';
 const Z_CIRCLE = 15, Z_GLIDE = 13, Z_GROUND = 15;
 const AIR_COL = { block: '#c62828', warn: '#ef6c00', wild: '#2e7d32' };
 const DIR8 = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
@@ -41,7 +42,7 @@ async function loadGrid(host, p = null) {
 async function loadAir() {
   if (AIR) return AIR;
   try {
-    const r = await fetch('/api/airspace');
+    const r = await offFetch('/api/airspace');   // ohne Empfang: was vor dem Flug gespeichert wurde (go-offline.js)
     if (r.status === 200) {
       const j = await r.json(), heute = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
       if (j.items?.length) { AIR = j.items.filter(a => giltZwischen(a.v, heute)); AIR_META = { at: j.at, dataAt: j.dataAt }; }
@@ -76,6 +77,9 @@ class GoMap {
     this.storms = null; this.stormsAt = 0; this.stormsTry = 0; this.stormSaid = 0;
     this.phase = mode === 'native' ? 'ground' : 'view'; this.takeoffAt = null; this.landedAt = null;
     this.batt = null; this.timers = []; this.subs = []; this.closed = false; this.sumShown = false;
+    // Notfall: im Browser und im Demo-Flug prüft go.js selbst, in der iPhone-App die App (auch mit dunklem Bildschirm)
+    this.em = mode === 'native' ? null : new EmergencyWatch(host.landings?.() || []);
+    this.emState = null; this.liveSentT = 0; this.liveBusy = false; this.obsAt = 0;
     this.build(); this.initMap(); this.bind();
     this.raf = requestAnimationFrame(t => this.frame(t));
     this.lock();
@@ -97,11 +101,13 @@ class GoMap {
           <div class="gox-n" data-k="gs"><b>–</b><small>km/h</small></div>
         </div>
         <div class="gox-row">
-          <span data-k="agl"><b>–</b> m über Grund</span><span data-k="dur"><b>0:00</b> Flugzeit</span><span data-k="clock"></span><span data-k="batt" hidden></span><span class="gox-state" data-k="state"></span>
+          <span data-k="agl"><b>–</b> m über Grund</span><span data-k="dur"><b>0:00</b> Flugzeit</span><span data-k="clock"></span><span data-k="batt" hidden></span><span data-k="net" class="gox-net" hidden></span><span class="gox-state" data-k="state"></span>
         </div>
       </header>
       <div class="gox-warns" aria-live="assertive"></div></div>
       <div class="gox-side">
+        <button type="button" class="gox-b gox-sos" data-a="sos" aria-label="Notfall">SOS</button>
+        ${m === 'demo' ? '' : '<button type="button" class="gox-b gox-lv" data-a="live" aria-label="Live-Link"><i aria-hidden="true"></i>Live</button>'}
         <button type="button" class="gox-b" data-a="zin" aria-label="Näher">+</button>
         <button type="button" class="gox-b" data-a="zout" aria-label="Weiter weg">−</button>
         <button type="button" class="gox-b gox-ctr" data-a="ctr" aria-label="Zum Schirm" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
@@ -119,7 +125,8 @@ class GoMap {
         <button type="button" class="gox-b gox-goal" data-a="goal">Ziel</button>
         ${end}
       </footer>
-      <div class="gox-sheet" hidden></div>`;
+      <div class="gox-sheet" hidden></div>
+      <div class="gox-ask" hidden role="alertdialog" aria-modal="true" aria-labelledby="goxAskT"></div>`;
     document.body.append(r);
     document.documentElement.classList.add('gox-open');
     this.$ = s => r.querySelector(s);
@@ -131,7 +138,7 @@ class GoMap {
     const L = window.L;
     const m = this.map = L.map(this.$('.gox-map'), { zoomControl: false, minZoom: 8, maxZoom: 17, zoomSnap: 0.5, keyboard: false, bounceAtZoomLimits: false, worldCopyJump: false });
     m.attributionControl.setPrefix(false);
-    L.tileLayer(TILES, { maxZoom: 17, keepBuffer: 4, attribution: '© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">swisstopo</a>, BAZL, SHV' }).addTo(m);
+    offlineTiles(L, { maxZoom: 17, keepBuffer: 4, attribution: '© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">swisstopo</a>, BAZL, SHV' }).addTo(m);
     for (const [n, z] of [['goAir', 405], ['goObst', 415], ['goTrack', 425], ['goLine', 435], ['goMe', 660]]) {
       const p = m.createPane(n); p.style.zIndex = z; if (n !== 'goMe') p.style.pointerEvents = 'none';
     }
@@ -150,6 +157,9 @@ class GoMap {
     m.on('zoomstart', () => { if (!this.autoZ) this.zoomHold = performance.now() + 60000; });
     m.on('zoomend', () => { this.autoZ = false; });
     this.root.addEventListener('click', e => this.click(e));
+    // «lange drücken» (Notfall melden): 1,5 s halten, damit es nicht aus Versehen passiert
+    this.root.addEventListener('pointerdown', e => { const h = e.target.closest('[data-hold]'); if (h) { e.preventDefault(); this.press(h, () => { if (h.dataset.hold === 'sosnow') this.sosNow(); }); } });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerout']) this.root.addEventListener(ev, e => { const h = e.target.closest?.('[data-hold]'); if (h && !(ev === 'pointerout' && h.contains(e.relatedTarget))) this.unpress(h); });
     const end = this.$('[data-a="end"]');
     if (end) {
       end.addEventListener('pointerdown', e => { e.preventDefault(); this.press(end); });
@@ -157,7 +167,7 @@ class GoMap {
       end.addEventListener('contextmenu', e => e.preventDefault());
     }
     this.onVis = () => { if (document.visibilityState === 'visible') { this.lock(); this.catchUp(); } };
-    this.onKey = e => { if (e.key === 'Escape') { if (!this.$('.gox-sheet').hidden && !this.sumShown) this.sheet(null); else this.close(); } };
+    this.onKey = e => { if (e.key === 'Escape' && !this.root.classList.contains('gox-asking')) { if (!this.$('.gox-sheet').hidden && !this.sumShown) this.sheet(null); else this.close(); } };
     this.onSize = () => this.map.invalidateSize({ pan: false });
     document.addEventListener('visibilitychange', this.onVis);
     document.addEventListener('keydown', this.onKey);
@@ -177,7 +187,9 @@ class GoMap {
     if (this.mode === 'demo') return this.startDemo();
     this.every(30000, () => this.live());
     this.every(5000, () => this.gpsCheck());
-    if (this.mode === 'web') return this.startWeb();
+    this.every(60000, () => this.obsLoad());
+    this.liveInit();
+    if (this.mode === 'web') { this.every(15000, () => this.livePush()); return this.startWeb(); }
     return this.startNative();
   }
   every(ms, fn) { this.timers.push(setInterval(() => { if (!this.closed) fn(); }, ms)); }
@@ -204,6 +216,7 @@ class GoMap {
   demoTick() {
     const d = this.demo;
     if (this.closed || !d) return;
+    if (d.paused) return;   // «Alles ok?» ist offen
     if (d.i >= d.fx.length) { this.summary(); return; }
     this.onFix({ ...d.fx[d.i++] });
     d.timer = setTimeout(() => this.demoTick(), 1000 / d.speed);
@@ -247,6 +260,9 @@ class GoMap {
     await on('battery', e => { this.batt = num(e?.level) ? e.level : null; this.row(); });
     if (num(st?.battery)) this.batt = st.battery;
     await on('vario', v => this.varioSet(v));
+    await on('emergency', e => this.emShow(e));   // die App fragt «Alles ok?» und meldet den Notfall selbst
+    this.nativeConfig();
+    P.emergencyStatus?.().then(e => this.emShow(e)).catch(() => {});
     P.varioStatus().then(v => this.varioSet(v)).catch(() => {});   // ältere App: kein Knopf
     await this.catchUp();
   }
@@ -323,6 +339,9 @@ class GoMap {
   gpsCheck() {
     const l = this.fx.at(-1);
     if (this.mode === 'demo' || this.sumShown) return;
+    // ohne Netz: sagen, ob das Gebiet gespeichert ist (dann sind Karte, Lufträume und Kabel da)
+    const off = navigator.onLine === false, n = this.k.net;
+    if (n) { n.hidden = !off; if (off) n.textContent = l && covers(savedInfo(), l) ? 'Ohne Netz · Gebiet gespeichert' : 'Ohne Netz · Gebiet nicht gespeichert'; }
     const old = !l || performance.now() - this.lastFixWall > 10000;   // lastFixWall ist performance.now()
     this.root.classList.toggle('gox-nogps', old && this.lastFixWall > 0);
     if (old && this.lastFixWall > 0) this.state('Kein GPS', 'warn');
@@ -395,6 +414,7 @@ class GoMap {
     this.obstLoad(f);
     this.warn(f);
     this.tgtCard();
+    if (!bulk) this.emCheck(f);
   }
 
   /* ---- Spur */
@@ -596,7 +616,7 @@ class GoMap {
     this.obstBusy = true;
     const box = [f.lat - 0.12, f.lon - 0.18, f.lat + 0.12, f.lon + 0.18].map(v => Math.round(v * 100) / 100);
     try {
-      const r = await fetch('/api/obstacles?b=' + box.map(v => v.toFixed(2)).join(','));
+      const r = await offFetch('/api/obstacles?b=' + box.map(v => v.toFixed(2)).join(','), '/api/obstacles', { keep: false });   // gespeichert wird nur das ganze Gebiet
       if (r.status === 200 && !this.closed) {
         const j = await r.json();
         this.obst = (j.items || []).filter(it => it.k !== 'pt' && Array.isArray(it.g));
@@ -740,12 +760,239 @@ class GoMap {
     }
   }
 
+  /* ---- Notfall: Knopf, «Alles ok?», Meldung (lib/notfall.js; in der iPhone-App prüft und meldet die App selbst) */
+  emCheck(f) {
+    if (!this.em || this.sumShown && this.mode !== 'demo') return;
+    for (const e of this.em.update({ ...f, g: null, flying: !!this.takeoffAt && !this.landedAt })) this.emEvent(e);
+  }
+  emEvent(e) {
+    if (!e || this.closed) return;
+    if (e.kind === 'ask') { this.emState = { state: 'ask', reason: e.reason, until: Date.now() + (e.deadline - e.at), total: e.deadline - e.at }; this.askOpen(); }
+    else if (e.kind === 'send') { if (this.emState?.state === 'sent') return; this.emState = { state: 'sent', reason: e.reason, pos: e.pos, at: Date.now() }; this.askClose(); this.sosSend(); }
+    else if (e.kind === 'clear') { this.emState = null; this.askClose(); }
+  }
+  /** Zustand aus der iPhone-App: { state: 'watch'|'ask'|'sent', reason, deadline (ms), pos, delivered } */
+  emShow(e) {
+    if (!e || this.closed) return;
+    if (e.state === 'ask') { const was = this.emState?.state === 'ask'; this.emState = { state: 'ask', reason: e.reason, until: e.deadline, total: e.total || (e.reason === 'still' ? 180000 : 90000) }; if (!was) this.askOpen(); }
+    else if (e.state === 'sent') { const was = this.emState?.state === 'sent'; this.emState = { state: 'sent', reason: e.reason, pos: e.pos, at: e.at || Date.now(), delivered: !!e.delivered, text: e.text || null }; this.askClose(); if (!was || !this.$('.gox-sent')) this.sentSheet(); else this.sentStatus(); }
+    else { const had = this.emState; this.emState = null; this.askClose(); if (had && this.$('.gox-sent')) this.sheet(null); }
+  }
+  askOpen() {
+    const el = this.$('.gox-ask'), st = this.emState, demo = this.mode === 'demo';
+    if (!el || !st) return;
+    if (this.demo) this.demo.paused = true;
+    el.innerHTML = `<div class="gox-ask-in">
+      <div class="gox-ask-ring" aria-hidden="true"><svg viewBox="0 0 100 100"><circle class="gox-ask-bg" cx="50" cy="50" r="44"/><circle class="gox-ask-fg" cx="50" cy="50" r="44" pathLength="100"/></svg><b></b></div>
+      <h2 id="goxAskT">Alles ok?</h2>
+      <p>${esc(REASON_TEXT[st.reason] || 'Ungewöhnlicher Stillstand')}. Antwortest du nicht, meldet AFC Go einen Notfall mit deiner Position${this.contacts().length ? ' an ' + esc(this.contacts().map(c => c.name || c.phone).join(' und ')) : ''}.${demo ? ' <b>Übung im Demo-Flug: es geht nichts raus.</b>' : ''}</p>
+      <button type="button" class="gox-b gox-wide gox-emok" data-a="emok">Mir geht es gut</button>
+      <button type="button" class="gox-b gox-wide gox-emhelp" data-a="emhelp">Hilfe holen</button>
+    </div>`;
+    el.hidden = false;
+    this.root.classList.add('gox-asking');
+    this.h.haptic?.('warn');
+    this.say('Alles in Ordnung? Tippe auf: Mir geht es gut.'); this.askSaid = Date.now();
+    clearInterval(this.askT);
+    this.askT = setInterval(() => this.askTick(), 250);
+    this.askTick();
+    el.querySelector('[data-a="emok"]')?.focus();
+  }
+  askTick() {
+    const st = this.emState, el = this.$('.gox-ask');
+    if (!st || st.state !== 'ask' || !el || el.hidden) { clearInterval(this.askT); return; }
+    const left = Math.max(0, st.until - Date.now()), sec = Math.ceil(left / 1000);
+    const b = el.querySelector('.gox-ask-ring b'), fg = el.querySelector('.gox-ask-fg');
+    if (b && b.textContent !== String(sec)) { b.textContent = sec; if (sec <= 10 || sec % 15 === 0) this.h.haptic?.('warn'); }
+    if (fg) fg.style.strokeDashoffset = String(100 - Math.round(left / st.total * 1000) / 10);
+    if (Date.now() - (this.askSaid || 0) > 20000) { this.askSaid = Date.now(); this.say('Alles in Ordnung?'); }
+    if (left <= 0 && !this.P) this.emFire();   // in der App läuft die Uhr dort (auch mit dunklem Bildschirm)
+  }
+  askClose() {
+    clearInterval(this.askT);
+    const el = this.$('.gox-ask'); if (el) { el.hidden = true; el.innerHTML = ''; }
+    this.root.classList.remove('gox-asking');
+    if (this.demo?.paused) { this.demo.paused = false; if (!this.sumShown) this.demoTick(); }
+  }
+  emFire() { if (this.em) for (const e of this.em.answer(false, Date.now())) this.emEvent(e); }
+  async emOk() {
+    const was = this.emState?.state;
+    this.emState = null; this.askClose();
+    if (this.P) { try { await this.P.emergencyAnswer({ ok: true }); } catch { /* ältere App */ } }
+    else if (this.em) this.em.answer(true, Date.now());
+    if (was === 'sent' && !this.P && this.liveCfg && this.mode !== 'demo') { try { await this.livePost('/api/go/live/ok', {}); } catch { /* ohne Netz: die Kontakte sehen die Meldung, bis du anrufst */ } }
+    if (this.$('.gox-sent')) this.sheet(null);
+    this.h.toast?.(was === 'sent' ? 'Entwarnung gesendet. Ruf deine Kontakte trotzdem kurz an.' : 'Gut. AFC Go meldet nichts.');
+  }
+  emHelp() {
+    if (this.P) { this.P.emergencyAnswer({ ok: false }).then(e => this.emShow(e)).catch(() => this.h.toast?.('Melden hat nicht geklappt. Ruf die Rega an: 1414.')); return; }
+    this.emFire();
+  }
+  /** Notfallknopf (lange drücken im Notfall-Blatt): sofort melden */
+  sosNow() {
+    this.h.haptic?.('ok');
+    if (this.P) { this.P.sos?.().then(e => this.emShow(e)).catch(() => this.h.toast?.('Melden hat nicht geklappt. Ruf die Rega an: 1414.')); return; }
+    const e = this.em.sos(Date.now(), this.posNow());
+    this.emEvent(e);
+  }
+  posNow() { const f = this.fx.at(-1); return f ? { lat: f.lat, lon: f.lon, alt: f.alt } : null; }
+  contacts() { return (this.liveCfg?.contacts || this.h.contacts?.() || []).filter(c => c?.phone); }
+  smsUrl(text) {
+    const nums = this.contacts().map(c => c.phone.replace(/[^\d+]/g, '')), body = encodeURIComponent(text);
+    if (!nums.length) return null;
+    return /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? `sms:/open?addresses=${nums.join(',')}&body=${body}` : `sms:${nums.join(',')}?body=${body}`;
+  }
+  /** Meldung an den Server (Live-Seite, Mitteilung an Kontakte mit AFC). Ohne Netz: nochmals alle 30 s. */
+  async sosSend() {
+    const st = this.emState;
+    if (!st || st.state !== 'sent') return;
+    if (this.mode === 'demo') { st.delivered = false; st.demo = true; this.sentSheet(); return; }
+    this.sentSheet();
+    if (!this.liveCfg) { try { this.liveCfg = await this.h.liveStart?.({ keep: true }); } catch { this.liveCfg = null; } }
+    if (!this.liveCfg) { st.delivered = false; st.why = this.h.canSave?.() ? 'net' : 'login'; this.sentStatus(); this.sosRetry(); return; }
+    try {
+      const p = st.pos || this.posNow() || {};
+      const j = await this.livePost('/api/go/live/sos', { reason: st.reason, lat: p.lat, lon: p.lon, alt: p.alt, t: st.at });
+      st.delivered = true; st.text = j.text; st.link = j.link; st.notified = j.notified;
+    } catch { st.delivered = false; st.why = 'net'; this.sosRetry(); }
+    this.sentStatus();
+  }
+  sosRetry() { clearTimeout(this.sosT); this.sosT = setTimeout(() => { if (this.emState?.state === 'sent' && !this.emState.delivered && !this.closed) this.sosSend(); }, 30000); }
+  coordHtml(p) {
+    const c = p ? lv95(p.lat, p.lon) : null;
+    return c ? `<div class="gox-coord"><small>Koordinaten für die Rega (LV95)</small><b>${fmtLv95(c)}</b><small>${esc(fmtWgs(p.lat, p.lon))}${num(p.alt) ? ` · ${Math.round(p.alt)} m ü. M.` : ''}</small></div>`
+      : '<p class="gox-empty">Noch keine Position. Sag der Rega, wo du gestartet bist und wohin du geflogen bist.</p>';
+  }
+  sosSheet() {
+    const p = this.posNow(), cs = this.contacts(), f = this.fx.at(-1);
+    this.sheet(`<div class="gox-sh-h"><h2>Notfall</h2><button type="button" class="gox-sh-x" data-a="shx" aria-label="Schliessen">✕</button></div>
+      ${this.coordHtml(p)}${f ? `<p class="gox-fine" style="margin-top:2px">Stand ${clock(f.t)}</p>` : ''}
+      <div class="gox-sos-b">
+        <a class="gox-b gox-wide gox-call" href="tel:1414">Rega 1414 anrufen</a>
+        <a class="gox-b gox-wide" href="tel:112">112 anrufen</a>
+        <button type="button" class="gox-b gox-wide gox-hold" data-hold="sosnow"><span>Notfall melden</span><small>lange drücken</small><i aria-hidden="true"></i></button>
+      </div>
+      <p class="gox-fine">${cs.length ? `Die Meldung geht mit deiner Position an ${esc(cs.map(c => c.name || c.phone).join(' und '))}${this.liveCfg ? ' und auf deinen Live-Link' : ''}.` : 'Du hast keine Notfallkontakte. Trag sie im Profil ein, dann bekommen sie die Meldung mit deiner Position.'}
+      ${this.mode === 'demo' ? ' Im Demo-Flug ist alles nur eine Übung.' : ' Ohne Empfang: ruf trotzdem an, 112 geht oft über jedes Netz. Die Meldung geht raus, sobald wieder Empfang da ist.'}</p>
+      ${this.mode === 'demo' ? '<button type="button" class="gox-b gox-wide" data-a="emdemo">Übung: so fragt AFC Go nach einem Unfall</button>' : ''}`);
+  }
+  sentSheet() {
+    const st = this.emState; if (!st) return;
+    const p = st.pos || this.posNow();
+    this.sheet(`<div class="gox-sent"><div class="gox-sh-h"><h2>${st.demo ? 'Übung: Notfall' : 'Notfall gemeldet'}</h2></div>
+      <p class="gox-sent-s" aria-live="polite"></p>
+      ${this.coordHtml(p)}
+      <div class="gox-sos-b">
+        <a class="gox-b gox-wide gox-call" href="tel:1414">Rega 1414 anrufen</a>
+        <a class="gox-b gox-wide gox-sms" hidden>SMS an Notfallkontakte</a>
+        <button type="button" class="gox-b gox-wide" data-a="emok">Fehlalarm: mir geht es gut</button>
+      </div></div>`, true);
+    this.sentStatus();
+  }
+  sentStatus() {
+    const st = this.emState, el = this.$('.gox-sent-s'); if (!st || !el) return;
+    const cs = this.contacts(), who = cs.map(c => c.name || c.phone).join(' und ');
+    el.textContent = st.demo ? 'Im Demo-Flug geht nichts raus. Im echten Flug bekäme ' + (who || 'dein Notfallkontakt') + ' jetzt deine Position.'
+      : st.delivered ? `Um ${clock(st.at)} gemeldet. ${st.notified ? `${st.notified === 1 ? 'Ein Kontakt hat' : st.notified + ' Kontakte haben'} eine Mitteilung bekommen. ` : ''}Schick zur Sicherheit auch die SMS.`
+        : st.why === 'login' ? 'Nicht angemeldet: die Meldung kann nicht über AFC raus. Schick die SMS oder ruf an.'
+          : 'Noch nicht gesendet (kein Empfang?). AFC Go versucht es alle 30 Sekunden. Schick die SMS oder ruf an.';
+    const sms = this.$('.gox-sms'), p = st.pos || this.posNow() || {};
+    const url = this.smsUrl(st.text || sosText({ name: this.liveCfg?.name || this.h.pilot?.()?.name?.split(' ')[0], reason: st.reason, ...p, t: st.at, link: st.link || this.liveCfg?.url }));
+    if (sms) { sms.hidden = !url || st.demo; if (url) sms.href = url; }
+  }
+
+  /* ---- Live-Link nach Hause und Wetterstation (lib/golive.js auf dem Server) */
+  liveInit() {
+    this.liveCfg = this.h.live?.() || null;
+    this.liveBtn();
+    if (!this.liveCfg && this.h.liveWanted?.()) this.h.liveStart?.({}).then(c => { if (this.closed) return; this.liveCfg = c; this.liveBtn(); this.nativeConfig(); }).catch(() => {});
+  }
+  liveBtn() {
+    const b = this.$('.gox-lv'); if (!b) return;
+    const on = !!this.liveCfg?.share;
+    b.dataset.on = on ? '1' : '';
+    b.setAttribute('aria-label', on ? `Live-Link an${this.liveViews ? `, ${this.liveViews} schauen zu` : ''}` : 'Live-Link');
+  }
+  async livePost(path, body) {
+    const c = this.liveCfg; if (!c) throw new Error('kein Live-Link');
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AFC-Live': c.header }, body: JSON.stringify(body) });
+    if (r.status === 403) { this.liveCfg = null; this.liveBtn(); }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+  /** Browser: neue Punkte alle 15 s (höchstens alle 2 s einer). In der App sendet die App selbst. */
+  async livePush() {
+    if (this.P || !this.liveCfg || this.liveBusy || navigator.onLine === false || document.visibilityState !== 'visible') return;
+    const out = [];
+    for (const f of this.fx) if (f.t > this.liveSentT && (!out.length || f.t - out.at(-1)[0] >= 2000)) out.push([f.t, f.lat, f.lon, f.alt, f.vz, f.gs]);
+    if (!out.length && Date.now() - (this.livePing || 0) < 60000) return;
+    this.liveBusy = true;
+    try {
+      const flying = !!this.takeoffAt && !this.landedAt;
+      const j = await this.livePost('/api/go/live/pos', { fx: out, phase: flying ? 'flying' : this.landedAt ? 'landed' : 'ground', takeoffAt: this.takeoffAt ?? null, landedAt: this.landedAt ?? null, target: this.target ? { name: this.target.name, lat: this.target.lat, lon: this.target.lon } : null });
+      if (out.length) this.liveSentT = out.at(-1)[0];
+      this.livePing = Date.now(); this.liveViews = j.views || 0; this.liveBtn();
+    } catch { /* nächster Versuch in 15 s */ }
+    this.liveBusy = false;
+  }
+  /** Der iPhone-App sagen, wohin sie sendet und wo die Landeplätze sind (für «Aussenlandung»). */
+  nativeConfig() {
+    if (!this.P?.configure) return;
+    const c = this.liveCfg, o = location.origin;
+    this.P.configure({
+      live: c ? { pos: o + c.post, sos: o + '/api/go/live/sos', ok: o + '/api/go/live/ok', header: c.header, url: c.url, name: c.name || '', contacts: c.contacts || [] } : null,
+      landings: (this.h.landings?.() || []).filter(l => num(l.lat) && num(l.lon)).map(l => [l.lat, l.lon])
+    }).catch(() => {});
+  }
+  liveSheet() {
+    const c = this.liveCfg, can = this.h.canSave?.(), st = this.h.station?.();
+    this.sheet(`<div class="gox-sh-h"><h2>Live-Link</h2><button type="button" class="gox-sh-x" data-a="shx" aria-label="Schliessen">✕</button></div>
+      ${!can ? '<p class="gox-empty">Melde dich in AFC an, dann kannst du deine Position mit einem Link teilen.</p>' : `
+      <label class="gox-tg"><input type="checkbox" data-a="lshare"${c?.share ? ' checked' : ''}><span><b>Position teilen</b><small>Wer den Link hat, sieht dich bis heute Abend, ohne App.</small></span></label>
+      ${c?.share ? `<div class="gox-lnk"><code>${esc(c.url)}</code><small>${this.liveViews ? `${this.liveViews === 1 ? 'Eine Person schaut' : this.liveViews + ' Personen schauen'} zu` : 'Noch niemand schaut zu'}</small></div>
+        <div class="gox-sos-b"><button type="button" class="gox-b gox-wide gox-pri" data-a="lsend">Link teilen</button>${this.smsUrl('x') ? `<a class="gox-b gox-wide" href="${esc(this.smsUrl(`Ich fliege. Hier siehst du live, wo ich bin: ${c.url}`))}">Per SMS an Notfallkontakte</a>` : ''}</div>` : ''}
+      <label class="gox-tg"><input type="checkbox" data-a="lobs"${st ? ' checked' : ''}><span><b>Wetterstation sein</b><small>Deine Kreise zeigen anderen Piloten ohne Namen, wo es steigt und wie der Wind oben weht.</small></span></label>`}
+      <p class="gox-fine">Im Notfall zeigt der Link die Koordinaten für die Rega, auch wenn du ihn nicht geteilt hast.</p>`);
+  }
+  async liveSet(share, obs) {
+    try {
+      this.liveCfg = await this.h.liveStart?.({ share, obs });
+      this.liveBtn(); this.nativeConfig();
+      if (!this.P) { this.liveSentT = 0; this.livePush(); }
+    } catch (e) { this.h.toast?.(this.h.errTxt?.(e) || 'Das hat nicht geklappt'); }
+    this.liveSheet();
+  }
+  async liveShare() {
+    const c = this.liveCfg; if (!c) return;
+    const text = 'Ich fliege. Hier siehst du live, wo ich bin:';
+    try { if (navigator.share) { await navigator.share({ title: 'AFC Live', text, url: c.url }); return; } } catch (e) { if (e?.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(c.url); this.h.toast?.('Link kopiert'); } catch { this.h.toast?.(c.url); }
+  }
+  /** Bärte anderer AFC-Piloten der letzten Stunde (ohne Namen) */
+  async obsLoad() {
+    const f = this.fx.at(-1);
+    if (!f || !this.h.canSave?.() || document.visibilityState !== 'visible' || navigator.onLine === false) return;
+    let j;
+    try { const r = await fetch(`/api/go/thermik?lat=${f.lat.toFixed(3)}&lon=${f.lon.toFixed(3)}`); if (!r.ok) return; j = await r.json(); } catch { return; }
+    if (this.closed) return;
+    const L = window.L;
+    this.gObs ||= L.layerGroup().addTo(this.map);
+    this.gObs.clearLayers();
+    for (const t of j.thermals || []) {
+      if (!(t.climb >= 0.5)) continue;
+      const w = t.wind && num(t.wind.dir) && t.wind.speed >= 3 ? `<svg viewBox="-10 -10 20 20" style="transform:rotate(${Math.round((t.wind.dir + 180) % 360)}deg)"><path d="M0 -8 L5 5 L0 2 L-5 5 Z"/></svg>` : '';
+      L.marker([t.lat, t.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'gox-ob', html: `<i></i><span>${fmtVz(t.climb)}${num(t.top) ? ' · ' + fmtAlt(t.top) : ''}${t.min ? ` · ${t.min}′` : ''}</span>${w}`, iconSize: null }) }).addTo(this.gObs);
+    }
+    this.obsN = (j.thermals || []).length;
+  }
+
   /* ---- Beenden, Landung, Zusammenfassung */
-  press(btn) {
+  press(btn, then = null) {
     if (this.pressT) return;
     btn.classList.add('is-press');
     this.pressT = setTimeout(async () => {
       this.pressT = null; btn.classList.remove('is-press');
+      if (then) { then(); return; }
       this.h.haptic?.('ok');
       let r = null;
       try { r = await this.P.stop(); } catch (e) { this.h.toast?.(this.h.errTxt?.(e) || 'Beenden hat nicht geklappt'); return; }
@@ -813,7 +1060,8 @@ class GoMap {
     this.fx = []; this.seg = null; this.casing = null; this.gTrack.clearLayers();
     this.takeoffAt = null; this.landedAt = null; this.phase = 'view'; this.circ = false; this.wind = null; this.windFix = 0;
     this.setTarget(null); this.anim = null; this.disp = null; this.recenter(); this.zoomHold = 0;
-    this.demo.i = 0;
+    this.demo.i = 0; this.demo.paused = false;
+    this.em = new EmergencyWatch(this.h.landings?.() || []); this.emState = null; this.askClose();
     this.demoTick();
   }
 
@@ -840,6 +1088,13 @@ class GoMap {
     else if (a === 'tgt') { this.setTarget(b.dataset.id || null); if (!this.sumShown) this.sheet(null); }
     else if (a === 'shx') { if (this.va?.state === 'scanning') this.varioDo('varioScanStop'); this.sheet(null); }
     else if (a === 'vario') this.varioSheet();
+    else if (a === 'sos') this.sosSheet();
+    else if (a === 'emok') this.emOk();
+    else if (a === 'emdemo') { this.sheet(null); const t = Date.now(); this.emEvent({ kind: 'ask', reason: 'aufprall', at: t, deadline: t + 90000 }); }
+    else if (a === 'emhelp') this.emHelp();
+    else if (a === 'live') this.liveSheet();
+    else if (a === 'lshare' || a === 'lobs') { const sh = this.$('[data-a="lshare"]'), ob = this.$('[data-a="lobs"]'); this.liveSet(!!sh?.checked, !!ob?.checked); }
+    else if (a === 'lsend') this.liveShare();
     else if (a === 'vscan') this.varioDo('varioScan');
     else if (a === 'vstop') this.varioDo('varioScanStop');
     else if (a === 'vdel') this.varioDo('varioForget');
@@ -855,7 +1110,7 @@ class GoMap {
     if (this.closed) return;
     this.closed = true; CUR = null;
     cancelAnimationFrame(this.raf);
-    clearTimeout(this.demo?.timer); clearTimeout(this.pressT);
+    clearTimeout(this.demo?.timer); clearTimeout(this.pressT); clearInterval(this.askT); clearTimeout(this.sosT);
     for (const t of this.timers) clearInterval(t);
     if (this.watch != null) navigator.geolocation.clearWatch(this.watch);
     for (const s of this.subs) { try { s?.remove?.(); } catch { /* schon weg */ } }

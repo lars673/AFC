@@ -236,6 +236,24 @@ document.addEventListener('click', async e => {
     case 'godemo': goOpen('demo'); break;
     case 'goupload': goUpload(); break;
     case 'golocate': goLocate(); break;
+    // Für den Flug (13.6): Gebiet ohne Empfang, Live-Link, Wetterstation
+    case 'gooff': goOffSave(); break;
+    case 'gooffstop': GO.offAbort?.abort(); break;
+    case 'golive': case 'gostation': {
+      const on = b.checked;
+      try {
+        await goLiveStart(a === 'golive' ? { share: on } : { obs: on });
+        toast(a === 'golive' ? (on ? 'Live-Link an. Teile ihn mit deinem Partner oder Rückholer.' : 'Live-Link aus') : (on ? 'Danke! Deine Kreise helfen anderen Piloten.' : 'Wetterstation aus'));
+      } catch (err) { b.checked = !on; toast(errTxt(err)); }
+      const box = $('#goPrep'); if (box) box.innerHTML = goPrepHtml();
+      break;
+    }
+    case 'golivesend': {
+      const c = goLiveCfg(); if (!c) break;
+      try { if (navigator.share) { await navigator.share({ title: 'AFC Live', text: 'Ich gehe fliegen. Hier siehst du live, wo ich bin:', url: c.url }); break; } } catch (err) { if (err?.name === 'AbortError') break; }
+      try { await navigator.clipboard.writeText(c.url); toast('Link kopiert'); } catch { toast(c.url); }
+      break;
+    }
     case 'igcdl': {
       try {
         const r = await lbFetch('/api/logbook/igc/' + encodeURIComponent(id));
