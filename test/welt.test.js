@@ -20,12 +20,12 @@ const AW = loadClient();
 function makeH(h, kids = 0, flags = 0) {
   const NB = AW.NB, head = Buffer.alloc(16);
   head.write('AFH1', 0, 'latin1'); head[4] = kids; head[5] = flags;
-  let lo = Infinity, hi = -Infinity; for (const v of h) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  let lo = Infinity, hi = -Infinity; h.forEach((v, k) => { const i = k % NB, j = Math.floor(k / NB); if (i && j && i < NB - 1 && j < NB - 1) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });   // ohne Rand
   head.writeFloatLE(lo, 8); head.writeFloatLE(hi, 12);
   const d = new Int16Array(NB * NB), q = h.map(v => Math.round(v * 10));
   for (let j = 0; j < NB; j++) for (let i = 0; i < NB; i++) {
     const k = j * NB + i;
-    d[k] = i === 0 ? (j === 0 ? q[k] : q[k] - q[(j - 1) * NB]) : q[k] - q[k - 1];
+    d[k] = i === 0 ? (j === 0 ? Math.min(q[k], 32767) : q[k] - q[(j - 1) * NB]) : q[k] - q[k - 1];
   }
   return zlib.gzipSync(Buffer.concat([head, Buffer.from(d.buffer)]));
 }
@@ -43,6 +43,14 @@ test('Höhenkachel entschlüsseln: Kinder, Zusätze, Höhen genau auf 10 cm', ()
   const d = AW.decodeH(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
   assert.equal(d.kids, 0b1010); assert.equal(d.flags, 3);
   for (const k of [0, 1, NB, NB * NB - 1, 1234]) assert.ok(Math.abs(d.h[k] - h[k]) <= 0.051, `${k}: ${d.h[k]} vs ${h[k]}`);
+});
+
+test('Höhenkachel über 3276,7 m: der abgeschnittene erste Wert wird aus dem Kopf ergänzt', () => {
+  const NB = AW.NB, h = Array.from({ length: NB * NB }, (_, k) => 4240 - (k % NB) * 9.3 - Math.floor(k / NB) * 4.1);
+  const raw = zlib.gunzipSync(makeH(h));
+  assert.equal(raw.readInt16LE(16), 32767, 'wie in den Dateien abgeschnitten');
+  const d = AW.decodeH(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+  for (const k of [0, 1, NB, NB * NB - 1, 1234]) assert.ok(Math.abs(d.h[k] - h[k]) <= 0.11, `${k}: ${d.h[k]} vs ${h[k]}`);
 });
 
 test('Häuser (.b) und Bäume (.t) entschlüsseln und in die Szene legen', () => {

@@ -58,6 +58,14 @@
       let v = row; h[j * NB] = v / 10;
       for (let i = 1; i < NB; i++) { v += d[j * NB + i]; h[j * NB + i] = v / 10; }
     }
+    // Über 3276,7 m passt der erste Wert nicht in die Datei und ist dort abgeschnitten: Die ganze Kachel läge zu tief.
+    // Der tiefste Punkt steht im Kopf genau, daraus ergibt sich die fehlende Höhe.
+    if (d[0] === 32767) {
+      let lo = Infinity;
+      for (let j = 1; j < NB - 1; j++) for (let i = 1; i < NB - 1; i++) lo = Math.min(lo, h[j * NB + i]);
+      const fehlt = Math.round((min - lo) * 10) / 10;
+      if (fehlt > 0) for (let k = 0; k < h.length; k++) h[k] += fehlt;
+    }
     return { kids, flags, min, max, h };
   }
   /** Häuser (.b): Punkte (int16 dm ab Kachelecke, Höhe ab Grundhöhe), Farben, Dreiecke. */

@@ -218,6 +218,7 @@ def schreibe_h(path, h, kinder):
     Format .h (gzip): 'AFH1', u8 Kinder-Maske (Bit 0 SW, 1 SO, 2 NW, 3 NO), u8 0, u16 0,
     f32 min, f32 max (m), dann 67*67 int16: erster Wert dm absolut, sonst Differenz in dm zum linken Nachbarn
     (am Zeilenanfang zum Punkt darüber). Zeile 0 ist Norden.
+    Über 3276,7 m passt der erste Wert nicht in int16 und bleibt auf 32767: decodeH in welt.js stellt ihn aus min im Kopf wieder her.
     """
     q = np.round(h * 10).astype(np.int64)
     dlt = np.empty_like(q)
@@ -307,7 +308,9 @@ def gesamt(daten, cache):
 def grob(daten, out, cache, K):
     bild, hoehe = gesamt(daten, cache)
     nk = int(S0 // 1000) + 1
-    top = N0 + nk * 1000            # Nordkante des Gesamtbildes
+    # Das Gesamtbild beginnt auf dem vollen Kilometer westlich und südlich vom Ursprung des Blattes (siehe gesamt())
+    links = E0 // 1000 * 1000
+    top = N0 // 1000 * 1000 + nk * 1000            # Nordkante des Gesamtbildes
     PAD = 64   # Rand (Randkacheln reichen einen halben Pixel über das Gesamtbild hinaus)
     full = Image.fromarray(np.pad(np.moveaxis(np.asarray(bild), 0, 2), ((PAD, PAD), (PAD, PAD), (0, 0)), mode='edge'))
     for z in range(0, 6):
@@ -315,11 +318,11 @@ def grob(daten, out, cache, K):
             e0, n0, e1, n1 = bounds(z, x, y)
             d = (e1 - e0) / NV
             i = np.arange(-1, NV + 2)
-            R, C = np.meshgrid((top - (n1 - i * d)) / GRES_H - 0.5, (e0 + i * d - E0) / GRES_H - 0.5, indexing='ij')
+            R, C = np.meshgrid((top - (n1 - i * d)) / GRES_H - 0.5, (e0 + i * d - links) / GRES_H - 0.5, indexing='ij')
             h = map_coordinates(hoehe, [R, C], order=1, mode='nearest').astype(np.float32)
             schreibe_h(ziel(out, z, x, y, 'h'), h, kinder_maske(K, z, x, y))
             p = (e1 - e0) / (IMG - 1)
-            box = ((e0 - p / 2 - E0) / GRES_I + PAD, (top - (n1 + p / 2)) / GRES_I + PAD, (e1 + p / 2 - E0) / GRES_I + PAD, (top - (n0 - p / 2)) / GRES_I + PAD)
+            box = ((e0 - p / 2 - links) / GRES_I + PAD, (top - (n1 + p / 2)) / GRES_I + PAD, (e1 + p / 2 - links) / GRES_I + PAD, (top - (n0 - p / 2)) / GRES_I + PAD)
             speichern(full.resize((IMG, IMG), Image.LANCZOS, box=box), daten, z, x, y, ziel(out, z, x, y, 'webp'))
 
 

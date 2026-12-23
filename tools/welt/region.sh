@@ -2,6 +2,7 @@
 # Eine Region der echten 3D-Welt ganz bauen: Quelldaten holen, Kacheln, Häuser, Bäume, Pakete.
 # Aufruf: AFC_WELT_BLATT=zentral sh tools/welt/region.sh <daten> <out> <pakete> [prozesse] [schritt]
 # AFC_WELT_TEIL=2/4 baut nur den zweiten von vier Teilen; die Pakete aller Teile zusammen ergeben das Blatt.
+# AFC_WELT_STUFEN=0-5 baut nur die groben Stufen (Paket «basis»).
 # Fertiges wird übersprungen: nach einem Abbruch einfach nochmals starten. Läuft auch bei GitHub (.github/workflows/welt.yml).
 set -eu
 : "${AFC_WELT_BLATT:?Region fehlt, z. B. AFC_WELT_BLATT=zentral}"
@@ -24,7 +25,7 @@ if schritt grundlagen; then
   python3 vektor.py "$D" "$D/v"
 fi
 if schritt hintergrund; then mehrmals python3 ausland.py "$D"; fi
-if schritt kacheln; then mehrmals python3 bauen.py "$REPO" "$D" "$O" --prozesse "$P"; fi
+if schritt kacheln; then mehrmals python3 bauen.py "$REPO" "$D" "$O" --prozesse "$P" --stufen "${AFC_WELT_STUFEN:-0-11}"; fi
 if schritt haeuser; then mehrmals python3 gebaeude.py "$REPO" "$D" "$O" --prozesse 4; fi
 if schritt baeume; then mehrmals python3 baeume.py "$REPO" "$D" "$O" --prozesse 6; fi
 if schritt pakete; then

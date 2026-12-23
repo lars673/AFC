@@ -1,0 +1,58 @@
+# Nur die groben Stufen 0 bis 5 der 3D-Welt neu bauen (Paket «basis» je Blatt). Startet nur, wenn tools/welt/grob.json ändert;
+# darin stehen die Blätter und der Lauf von «3D-Welt», dessen Quelldaten (Listen, Seen, Hintergrund) benützt werden.
+name: 3D-Welt grob
+on:
+  push:
+    paths: [tools/welt/grob.json]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  auftrag:
+    if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/feature/autostart-terrain-score'
+    runs-on: ubuntu-latest
+    outputs:
+      blaetter: ${{ steps.r.outputs.blaetter }}
+      lauf: ${{ steps.r.outputs.lauf }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: |
+          echo "blaetter=$(jq -c .blaetter tools/welt/grob.json)" >> "$GITHUB_OUTPUT"
+          echo "lauf=$(jq -r .lauf tools/welt/grob.json)" >> "$GITHUB_OUTPUT"
+  grob:
+    needs: auftrag
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        blatt: ${{ fromJSON(needs.auftrag.outputs.blaetter) }}
+    env:
+      AFC_WELT_BLATT: ${{ matrix.blatt }}
+      AFC_WELT_STUFEN: 0-5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -q numpy==2.5.3 pillow==13.0.0 rasterio==1.5.2 scipy==1.18.1 shapely==2.2.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: grund-${{ matrix.blatt }}
+          run-id: ${{ needs.auftrag.outputs.lauf }}
+          github-token: ${{ github.token }}
+          path: daten
+      - run: mv daten "$HOME/daten"
+      - name: kacheln
+        run: sh tools/welt/region.sh "$HOME/daten" "$HOME/out" "$HOME/pakete" 6 kacheln
+      - name: pakete
+        run: sh tools/welt/region.sh "$HOME/daten" "$HOME/out" "$HOME/pakete" 6 pakete
+      - name: ablegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          r="welt-grob-$AFC_WELT_BLATT-${{ github.run_id }}"; f="$HOME/grob-$AFC_WELT_BLATT.tar"; tar cf "$f" -C "$HOME/pakete" basis.afcp; ls -la "$f"
+          gh release view "$r" >/dev/null 2>&1 || gh release create "$r" --draft --title "3D-Welt $AFC_WELT_BLATT grob (Zwischenablage)" --notes "Paket für den Speicher der App. Daten: swisstopo, Copernicus."
+          for i in 1 2 3 4; do gh release upload "$r" "$f" --clobber && exit 0; sleep $((i * 20)); done; exit 1
