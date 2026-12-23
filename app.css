@@ -137,6 +137,10 @@ button.rc { color: inherit; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
 .seg button { min-height: 44px; padding: 0 14px; background: transparent; border: 0; border-right: 1px solid var(--line); font-weight: 500; }
 .seg button:last-child { border-right: 0; }
+/* Sprache: vier gleich breite Knöpfe, auf schmalen Handys zwei mal zwei */
+.seg-lang { display: grid; grid-template-columns: repeat(4, 1fr); max-width: 100%; }
+.seg-lang button { padding: 0 8px; }
+@media (max-width: 420px) { .seg-lang, :root:not([data-theme="sun"]) .seg.seg-lang { grid-template-columns: 1fr 1fr; border-radius: 14px; } .seg-lang button:nth-child(2) { border-right: 0; } .seg-lang button:nth-child(-n+2) { border-bottom: 1px solid var(--line); } }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 
 /* Gebietskarten */
@@ -895,6 +899,8 @@ body.gated { overflow: hidden; }
 body.gated > header, body.gated > nav, body.gated > main, body.gated > .banner { visibility: hidden; }
 .gate { position: fixed; inset: 0; z-index: 300; background: var(--bg); overflow-y: auto; padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
 .gate-in { max-width: 420px; margin: 0 auto; display: grid; gap: 14px; }
+.lang-ask-list { display: grid; gap: 8px; }
+.lang-ask-list .btn { width: 100%; justify-content: center; }
 .gate-lang { max-width: 420px; margin: 18px auto 0; display: flex; justify-content: center; gap: 6px; }
 .gate-lang button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
 .gate-lang button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: color-mix(in srgb, currentColor 10%, transparent); }

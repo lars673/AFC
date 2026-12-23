@@ -2830,7 +2830,7 @@ const STATIC = new Map([
   ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/nutzung', ['nutzung.html', 'text/html; charset=utf-8']], ['/impressum', ['impressum.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
   ['/pilot.js', ['lib/pilot.js', 'text/javascript; charset=utf-8']],
   // Sprachen (lib/i18n.js): Übersetzer und Wörterbücher für Französisch und Italienisch
-  ['/i18n.js', ['lib/i18n.js', 'text/javascript; charset=utf-8']], ...['fr', 'it', 'fr-lernen', 'it-lernen'].map(f => ['/i18n/' + f + '.json', ['i18n/' + f + '.json', 'application/json; charset=utf-8']]),
+  ['/i18n.js', ['lib/i18n.js', 'text/javascript; charset=utf-8']], ...['fr', 'it', 'en', 'fr-lernen', 'it-lernen', 'en-lernen'].map(f => ['/i18n/' + f + '.json', ['i18n/' + f + '.json', 'application/json; charset=utf-8']]),
   ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']], ['/task.js', ['lib/task.js', 'text/javascript; charset=utf-8']],
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']], ['/luftstatus.js', ['lib/luftstatus.js', 'text/javascript; charset=utf-8']],
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],

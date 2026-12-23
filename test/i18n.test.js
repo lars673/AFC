@@ -1,4 +1,4 @@
-// Französisch und Italienisch: Wörterbücher, Übersetzer (lib/i18n.js), Sprache im Konto und in den Push-Meldungen.
+// Französisch, Italienisch und Englisch: Wörterbücher, Übersetzer (lib/i18n.js), Sprache im Konto und in den Push-Meldungen.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ const DIR = path.join(import.meta.dirname, '..', 'i18n');
 const read = f => JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'));
 const ph = s => (s.match(/\{\d+\}/g) || []).sort().join(',');
 
-for (const lang of ['fr', 'it']) {
+for (const lang of ['fr', 'it', 'en']) {
   test(`i18n ${lang}: Wörterbücher gültig, Platzhalter gleich, keine leeren Werte`, () => {
     for (const f of [`${lang}.json`, `${lang}-lernen.json`]) {
       const d = read(f);
@@ -36,6 +36,11 @@ test('i18n: Windrichtungen (deutsch O = Ost, französisch und italienisch O = We
   assert.equal(fr('km/h SSW'), 'km/h SSO', 'Messwert mit Richtung');
   assert.equal(it('12 km/h SO'), '12 km/h SE');
   assert.equal(fr('Wind 12 km/h aus SO'), 'Vent 12 km/h du SE');
+  const en = uebersetzer(read('en.json'));
+  for (const [de, e] of [['SO', 'SE'], ['SW', 'SW'], ['O', 'E'], ['W', 'W'], ['NO', 'NE'], ['NNO', 'NNE'], ['OSO', 'ESE'], ['WSW', 'WSW']]) assert.equal(en(de), e, `en ${de}`);
+  assert.equal(en('SO/SSO/S'), 'SE/SSE/S');
+  assert.equal(en('12 km/h SO'), '12 km/h SE');
+  assert.equal(en('Wind 12 km/h aus SO'), 'Wind 12 km/h from SE');
 });
 
 test('i18n: Muster, Satzteile, Namen und Unbekanntes', () => {
@@ -58,10 +63,11 @@ test('i18n: Muster, Satzteile, Namen und Unbekanntes', () => {
 
 test('i18n: fast alle Texte der App, des Servers und von Lernen sind übersetzt', () => {
   const de = read('de.json');
-  for (const lang of ['fr', 'it']) {
+  for (const lang of ['fr', 'it', 'en']) {
     const t = uebersetzer(read(`${lang}.json`), read(`${lang}-lernen.json`));
     // Übrig bleiben Namen, Fachwörter, die gleich heissen, und technische Texte (Kopfzeilen, SQL)
-    for (const [g, min] of [['app', 95], ['server', 88], ['lernen', 97]]) {
+    // Englisch: viele Wörter heissen gleich (April, Tandem, Lee, Wind), darum zählt der Server dort ab 85 %
+    for (const [g, min] of [['app', 95], ['server', lang === 'en' ? 85 : 88], ['lernen', 97]]) {
       const ks = Object.keys(de[g]).filter(k => !/\{\d\}/.test(k));
       const ok = ks.filter(k => t(k) !== k).length;
       assert.ok(100 * ok / ks.length >= min, `${lang} ${g}: nur ${(100 * ok / ks.length).toFixed(1)} % übersetzt`);
@@ -72,8 +78,9 @@ test('i18n: fast alle Texte der App, des Servers und von Lernen sind übersetzt'
 test('i18n: Sprache aus dem Browser, im Konto gespeichert, für Push-Meldungen', async () => {
   assert.equal(spracheAus('fr-CH,fr;q=0.9,de;q=0.8'), 'fr');
   assert.equal(spracheAus('it-IT'), 'it');
-  assert.equal(spracheAus('en-US,en'), 'de');
-  assert.ok(istSprache('it')); assert.ok(!istSprache('en'));
+  assert.equal(spracheAus('en-US,en'), 'en');
+  assert.equal(spracheAus('es-ES,es'), 'de');
+  assert.ok(istSprache('it')); assert.ok(istSprache('en')); assert.ok(!istSprache('es'));
   assert.equal(cleanUserPrefs({ lang: 'fr' }).lang, 'fr');
   assert.equal(cleanUserPrefs({ lang: 'xx' }).lang, null);
   const t = await serverT('it', DIR);

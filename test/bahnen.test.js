@@ -101,7 +101,7 @@ test('Live heute geht vor dem Fahrplan, aber nur frisch; die Live-Perioden erset
 test('Texte und Sammelantwort', () => {
   assert.equal(dayText('2026-12-09', '2026-12-08'), 'morgen');
   assert.equal(dayText('2026-12-12', '2026-12-08'), 'Sa 12.12.');
-  assert.equal(dayText('2027-06-05', '2026-12-08'), '5. Juni');
+  assert.equal(dayText('2027-06-05', '2026-12-08'), '5.\u00a0Juni');
   const p = bahnPayload(createBahnen(DATA), ['2026-12-08'], '2026-12-08');
   assert.equal(p.ok, true);
   assert.equal(p.checked, DATA.meta.checked);

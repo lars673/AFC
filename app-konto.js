@@ -34,7 +34,7 @@ function termsPrompt(v) {
   for (const d of document.querySelectorAll('dialog[open]')) d.close();   // nichts liegt über der Annahme
   showGate('terms', { v });
 }
-const prefsLocal = () => ({ fav: [...S.fav], level: S.level, levelManual: !!store.get('levelManual'), pilot: store.get('pilot', null), lang: window.AFCI18N?.lang || 'de' });
+const prefsLocal = () => ({ fav: [...S.fav], level: S.level, levelManual: !!store.get('levelManual'), pilot: store.get('pilot', null), lang: store.get('lang') || window.AFCI18N?.lang || 'de' });
 let prefT = null;
 store.changed = () => {
   if (!ME.user || ME.applying) return;

@@ -127,9 +127,6 @@
   "{0} {1} aus Druck, Wind, Temperatur, Schauer": [
    "app-entscheid.js"
   ],
-  "{0} {1} beachten": [
-   "app-dialoge.js"
-  ],
   "{0} {1} die Einführung übersprungen.": [
    "app-gruppe.js"
   ],
@@ -398,6 +395,9 @@
   ],
   "{0} Punkte": [
    "app-flugbuch.js"
+  ],
+  "{0} Punkte beachten": [
+   "app-dialoge.js"
   ],
   "{0} Punkte geprüft, alles gut": [
    "app-dialoge.js"
@@ -727,6 +727,9 @@
   ],
   "0,7°: gute Thermik": [
    "lernen-ui.js"
+  ],
+  "1 Punkt beachten": [
+   "app-dialoge.js"
   ],
   "1 Tag": [
    "app-gruppe.js"
@@ -1354,7 +1357,19 @@
    "app-dialoge.js",
    "app-plaetze.js"
   ],
+  "auf der Nordseite": [
+   "app-dialoge.js"
+  ],
+  "auf der Ostseite": [
+   "app-dialoge.js"
+  ],
   "Auf der Seite der Bahn prüfen": [
+   "app-dialoge.js"
+  ],
+  "auf der Südseite": [
+   "app-dialoge.js"
+  ],
+  "auf der Westseite": [
    "app-dialoge.js"
   ],
   "Auf die Warteliste": [
@@ -2647,6 +2662,9 @@
   ],
   "Du hast schon {0} gebracht, danke!": [
    "app-gruppe.js"
+  ],
+  "Du kannst sie später im Profil ändern. · Modifiable plus tard dans le profil. · Modificabile più tardi nel profilo. · You can change it later in your profile.": [
+   "app-dialoge.js"
   ],
   "Du kommst erst spät im Fenster an. Früher fahren lohnt sich.": [
    "app-flugtag.js"
@@ -4954,12 +4972,6 @@
   "Krete: der Aufwind ist hier am stärksten": [
    "app-karte.js"
   ],
-  "Kriterien": [
-   "app-dialoge.js"
-  ],
-  "Kriterium": [
-   "app-dialoge.js"
-  ],
   "Kurz einrichten": [
    "app-dialoge.js",
    "app-konto.js"
@@ -6184,9 +6196,6 @@
    "app-dialoge.js",
    "app-karte.js"
   ],
-  "Nordseite": [
-   "app-dialoge.js"
-  ],
   "Nordwest": [
    "app-gruppe.js",
    "app-routen.js"
@@ -6374,9 +6383,6 @@
   "östlich": [
    "app-dialoge.js",
    "app-karte.js"
-  ],
-  "Ostseite": [
-   "app-dialoge.js"
   ],
   "Packen alle … Monate": [
    "app-flugbuch.js"
@@ -6599,7 +6605,6 @@
    "app-flugbuch.js"
   ],
   "Punkt": [
-   "app-dialoge.js",
    "app-routen.js",
    "lib/route.js"
   ],
@@ -6614,9 +6619,6 @@
   ],
   "Punkt hinzufügen": [
    "app-routen.js"
-  ],
-  "Punkte": [
-   "app-dialoge.js"
   ],
   "Punkte auf der Karte ziehen zum Verschieben.": [
    "app-routen.js"
@@ -7381,6 +7383,9 @@
   "Sprache": [
    "app-flugbuch.js"
   ],
+  "Sprache · Langue · Lingua · Language": [
+   "app-dialoge.js"
+  ],
   "Spur: rot steigt, blau sinkt.": [
    "app-3d.js"
   ],
@@ -7732,9 +7737,6 @@
   "südöstlich": [
    "app-dialoge.js",
    "app-karte.js"
-  ],
-  "Südseite": [
-   "app-dialoge.js"
   ],
   "Südwest": [
    "app-gruppe.js",
@@ -8377,10 +8379,10 @@
   "Volte {0}, Endanflug nach {1}": [
    "app-3d.js"
   ],
-  "Volte ändern": [
+  "Volte {0}, weg vom Kabel{1}.": [
    "app-dialoge.js"
   ],
-  "Volte auf der {0}, weg vom Kabel{1}.": [
+  "Volte ändern": [
    "app-dialoge.js"
   ],
   "Volte entfernt": [
@@ -8700,9 +8702,6 @@
   "Westen": [
    "app-karte.js",
    "lib/gewitter.js"
-  ],
-  "Westseite": [
-   "app-dialoge.js"
   ],
   "Wetter": [
    "app-dialoge.js"
@@ -11649,6 +11648,9 @@
   "Keine belastbare Prognose": [
    "lib/plan.js"
   ],
+  "Keine Böendaten am Startplatz: Böen vor Ort prüfen": [
+   "lib/scoring.js"
+  ],
   "keine Daten für diesen Tag": [
    "server.js"
   ],
@@ -11724,6 +11726,9 @@
    "lib/backupcrypt.js"
   ],
   "Keine Winddaten am Startplatz": [
+   "lib/scoring.js"
+  ],
+  "Keine Winddaten am Startplatz: Wind vor Ort prüfen": [
    "lib/scoring.js"
   ],
   "keine Winddaten für diese Zeit": [

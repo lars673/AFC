@@ -212,7 +212,7 @@ document.addEventListener('click', async e => {
     case 'langset': {   // Sprache: merken (auch im Konto, für Push-Meldungen), dann neu laden
       const l = b.dataset.v;
       if (!window.AFCI18N || l === AFCI18N.lang) break;
-      store.set('lang', l); haptic('ok');
+      store.set('lang', l); store.set('langAsked', true); haptic('ok');
       const done = () => AFCI18N.setLang(l);
       if (ME.user) { clearTimeout(prefT); jsonPost('/api/me', { prefs: prefsLocal() }, 'PUT').catch(() => {}).finally(done); } else done();
       break;
