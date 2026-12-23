@@ -33,7 +33,7 @@ private func flightTo(_ p: P, finalVz: Double = -1.2, g: Double? = nil, stillSec
     return a + b + flare + still
 }
 
-private func run(_ w: EmergencyWatch, _ fx: [EmergencySample]) -> [EmergencyEvent] {
+private func feed(_ w: EmergencyWatch, _ fx: [EmergencySample]) -> [EmergencyEvent] {
     var ev: [EmergencyEvent] = []
     for f in fx { ev += w.update(f) }
     return ev
@@ -69,7 +69,7 @@ final class EmergencyWatchTests: XCTestCase {
 
     func testNormalLandingNoQuestion() {
         let w = EmergencyWatch(landings: [land])
-        XCTAssertEqual(run(w, flightTo(P(lat: land.lat, lon: land.lon, alt: 600))), [])
+        XCTAssertEqual(feed(w, flightTo(P(lat: land.lat, lon: land.lon, alt: 600))), [])
         XCTAssertEqual(w.state, .watch)
     }
 
@@ -79,7 +79,7 @@ final class EmergencyWatchTests: XCTestCase {
         let res = leg(a.last!.t + 1000, pos(a.last!), 60, gs: 3, vz: -5.2)
         var ground = leg(res.last!.t + 1000, pos(res.last!), 200, gs: 0.1, vz: 0, dLat: 0)
         for i in ground.indices { ground[i].flying = i < 60 }
-        let ev = run(w, a + res + ground)
+        let ev = feed(w, a + res + ground)
         let ask = firstAsk(ev), send = firstSend(ev)
         XCTAssertEqual(ask?.reason, .aufprall)
         XCTAssertEqual((ask?.at ?? 0) - ground[0].t, EmergencyConfig.standard.stillMs)
@@ -88,7 +88,7 @@ final class EmergencyWatchTests: XCTestCase {
         XCTAssertLessThan(abs((send?.pos?.lat ?? 0) - ground[0].lat), 1e-4)
         XCTAssertEqual(w.state, .sent)
         let more = leg(ground.last!.t + 1000, pos(ground.last!), 30, gs: 0.1, vz: 0, flying: false, dLat: 0)
-        XCTAssertEqual(run(w, more), [])
+        XCTAssertEqual(feed(w, more), [])
     }
 
     func testImFineClears() {
@@ -100,7 +100,7 @@ final class EmergencyWatchTests: XCTestCase {
         }
         XCTAssertGreaterThan(i, 0)
         XCTAssertEqual(w.answer(ok: true, t: fx[i].t + 5000), [.clear])
-        XCTAssertEqual(run(w, Array(fx[(i + 1)...])), [])
+        XCTAssertEqual(feed(w, Array(fx[(i + 1)...])), [])
         XCTAssertEqual(w.state, .watch)
     }
 
@@ -112,7 +112,7 @@ final class EmergencyWatchTests: XCTestCase {
         let s = firstSend(w.answer(ok: false, t: 123))
         XCTAssertEqual(s?.reason, .aufprall)
         let w2 = EmergencyWatch(landings: [])
-        _ = run(w2, leg(0, P(lat: 46.7, lon: 7.8, alt: 2000), 10))
+        _ = feed(w2, leg(0, P(lat: 46.7, lon: 7.8, alt: 2000), 10))
         let k = firstSend([w2.sos(t: 5000)])
         XCTAssertEqual(k?.reason, .knopf)
         XCTAssertGreaterThan(k?.pos?.lat ?? 0, 46.7)
@@ -120,7 +120,7 @@ final class EmergencyWatchTests: XCTestCase {
 
     func testHardHit() {
         let w = EmergencyWatch(landings: [land])
-        XCTAssertEqual(firstAsk(run(w, flightTo(P(lat: land.lat, lon: land.lon, alt: 600), g: 7.5)))?.reason, .aufprall)
+        XCTAssertEqual(firstAsk(feed(w, flightTo(P(lat: land.lat, lon: land.lon, alt: 600), g: 7.5)))?.reason, .aufprall)
     }
 
     func testSpiralInAirNothing() {
@@ -131,7 +131,7 @@ final class EmergencyWatchTests: XCTestCase {
             x.t += 41_000
             return x
         }
-        XCTAssertEqual(run(w, sp + rest), [])
+        XCTAssertEqual(feed(w, sp + rest), [])
     }
 
     func testOutlandingLongStill() {
@@ -140,7 +140,7 @@ final class EmergencyWatchTests: XCTestCase {
         // Zusammenpacken: kleine Bewegungen am Ort zählen nicht als Weggehen
         var i = 400
         while i < 900 { fx[fx.count - 1800 + i].gs = 1.0; i += 37 }
-        let ev = run(w, fx)
+        let ev = feed(w, fx)
         let ask = firstAsk(ev), send = firstSend(ev)
         XCTAssertEqual(ask?.reason, .still)
         let stillAt = fx.firstIndex { ($0.gs ?? 9) < 1.5 }!
@@ -154,14 +154,14 @@ final class EmergencyWatchTests: XCTestCase {
         let fx = flightTo(P(lat: land.lat + 0.03, lon: land.lon, alt: 900), stillSec: 10 * 60)
         let walk = leg(fx.last!.t + 1000, pos(fx.last!), 120, gs: 1.3, vz: 0, flying: false, dLat: 1.3 / mLat)
         let stand = leg(walk.last!.t + 1000, pos(walk.last!), 30 * 60, gs: 0.1, vz: 0, flying: false, dLat: 0)
-        XCTAssertEqual(run(w, fx + walk + stand), [])
+        XCTAssertEqual(feed(w, fx + walk + stand), [])
     }
 
     func testCarNeverFlyingNothing() {
         let w = EmergencyWatch(landings: [land])
         let car = leg(0, P(lat: 46.6, lon: 7.8, alt: 1200), 60, gs: 25, vz: -3.5, flying: false)
         let stop = leg(car.last!.t + 1000, pos(car.last!), 300, gs: 0, vz: 0, flying: false, dLat: 0)
-        XCTAssertEqual(run(w, car + stop), [])
+        XCTAssertEqual(feed(w, car + stop), [])
     }
 
     func testWithoutVarioHeightLossCounts() {
@@ -171,15 +171,15 @@ final class EmergencyWatchTests: XCTestCase {
             x.vz = nil
             return x
         }
-        XCTAssertEqual(firstAsk(run(w, fx))?.reason, .aufprall)
+        XCTAssertEqual(firstAsk(feed(w, fx))?.reason, .aufprall)
     }
 
     func testBusyHoldsRecordingOnlyWhenNeeded() {
         let w = EmergencyWatch(landings: [land])
-        _ = run(w, flightTo(P(lat: land.lat, lon: land.lon, alt: 600)))
+        _ = feed(w, flightTo(P(lat: land.lat, lon: land.lon, alt: 600)))
         XCTAssertFalse(w.busy, "normale Landung: Aufnahme darf wie immer aufhören")
         let w2 = EmergencyWatch(landings: [land])
-        _ = run(w2, flightTo(P(lat: land.lat + 0.03, lon: land.lon, alt: 900), stillSec: 10 * 60))
+        _ = feed(w2, flightTo(P(lat: land.lat + 0.03, lon: land.lon, alt: 900), stillSec: 10 * 60))
         XCTAssertTrue(w2.busy, "Aussenlandung unter Beobachtung")
         _ = w2.answer(ok: true, t: 1e9)
         XCTAssertFalse(w2.busy)
