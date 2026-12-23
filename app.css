@@ -2471,3 +2471,34 @@ html.is-staging body::after{content:'Testserver';position:fixed;top:env(safe-are
 .rt-kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .rt-kinds::-webkit-scrollbar { display: none; }
 .rt-kinds button { white-space: nowrap; font-size: 14px; padding-inline: 10px; }
 html.pilotv #mapSheet:has(.rt-kv), html.pilotv #mapSheet:has(.rt-hint) { max-height: 50dvh; }
+
+/* Flugtag-Planer (app-flugtag.js) */
+.ft-card { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; margin: 10px 0; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: inherit; cursor: pointer; }
+.ft-card b { display: block; font-size: 16px; } .ft-card small { color: var(--muted); font-size: 13px; }
+.ft-card-i { width: 38px; height: 38px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; flex: none; }
+.ft-card-i svg { width: 22px; height: 22px; } .ft-card-go { margin-left: auto; font-size: 22px; color: var(--muted); }
+.ft-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 10px; }
+.ft-load { display: flex; gap: 10px; align-items: center; color: var(--muted); padding: 18px 0; }
+.ft-load .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: ft-spin .8s linear infinite; }
+@keyframes ft-spin { to { transform: rotate(360deg); } }
+.ft-plan { border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin: 10px 0; background: var(--panel); animation: ft-in .45s var(--ease, ease) both; }
+.ft-plan:nth-of-type(2) { animation-delay: .08s; } .ft-plan:nth-of-type(3) { animation-delay: .16s; }
+@keyframes ft-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .ft-plan { animation: none; } }
+.ft-plan.is-best { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.ft-plan header { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .ft-plan h3 { margin: 0; font-size: 17px; }
+.ft-steps { list-style: none; margin: 10px 0 6px; padding: 0; position: relative; }
+.ft-steps::before { content: ''; position: absolute; left: 50px; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+.ft-steps li { display: flex; gap: 14px; padding: 5px 0; position: relative; }
+.ft-steps li::after { content: ''; position: absolute; left: 46px; top: 11px; width: 10px; height: 10px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent); }
+.ft-steps li[data-ic="fly"]::after { background: var(--accent); }
+.ft-t { font: 700 15px/1.5 var(--f-num, inherit); min-width: 42px; }
+.ft-x { padding-left: 16px; } .ft-x b { display: block; font-weight: 600; } .ft-x small { display: block; color: var(--muted); font-size: 13px; }
+.ft-x .btn { margin-top: 6px; }
+.ft-est { color: #b45309; font-weight: 600; }
+.ft-warn { margin: 8px 0; padding: 8px 10px 8px 26px; border-radius: 10px; background: rgba(180,83,9,.1); color: #8a3c06; font-size: 14px; }
+.ft-row { justify-content: flex-start; flex-wrap: wrap; }
+.btn.sm { padding: 6px 12px; font-size: 14px; min-height: 0; }
+.ft-hits { display: grid; gap: 4px; margin: 6px 0; }
+.rt-heim { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: var(--panel2); } .rt-heim p { margin: 4px 0 0; }
+.rt-heim.is-late { background: rgba(180,83,9,.1); }

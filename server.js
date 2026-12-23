@@ -80,6 +80,7 @@ import { cleanClass, cleanBrief, briefSnapshot, studentVerdict, quizFor, quizPub
 import { applyPendingImport, umzugCodeOk, UMZUG_FILE, UMZUG_MAX } from './lib/umzug.js';
 import { hashPassword, verifyPassword, passwordProblem, newToken, tokenHash, newCode, newId, parseCookies, cleanEmail, cleanName, cleanProfile, cleanUserPrefs, cleanPhoto, cleanFeedback, cleanClientError, wingLoading, FEEDBACK_KINDS, NOFLY_REASONS, LICENSES, STYLES } from './lib/auth.js';
 import { normTask } from './lib/task.js';
+import { createOev } from './lib/oev.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // Version: eine Quelle (package.json); test/version.test.js prüft, dass App und Service Worker dieselbe tragen
@@ -316,6 +317,9 @@ const ingest = {
   sonde: { ok: false, at: null, error: null, time: null },
   bahnen: { ok: false, at: null, error: null, live: 0 }
 };
+/* ÖV-Reiseplaner (OJP 2.0): kostenloser Schlüssel von opentransportdata.swiss in AFC_OJP_KEY, sonst nur Schätzungen */
+const OEV = createOev({ key: process.env.AFC_OJP_KEY || '', url: process.env.AFC_OJP_URL || 'https://api.opentransportdata.swiss/ojp20' });
+
 const state = {
   raw: null, windgrid: null, obs: {}, slf: {}, slfStations: SLF_STATIONS, foehnIndex: {}, regional: null, trend: null,
   stationMeta: {}, stationList: {}, mapStations: {}, version: 0, model: null, modelAt: 0, payloads: new Map(), quality: null, qualityAt: 0
@@ -1698,7 +1702,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
   "img-src 'self' data: blob: https://wmts.geo.admin.ch https://*.tile.openstreetmap.org" + (SRC.kk7 ? " https://thermal.kk7.ch" : ""),
-  "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
+  "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/ https://api3.geo.admin.ch", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
 ].join('; ');
 const SEC = { ...(HOSTED ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), ...(STAGING ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()' };
 const corsHeaders = req => {
@@ -2813,7 +2817,7 @@ function clientErrorRoute(req, res, body) {
 /* ------------------------------------------------------------------ Statische Dateien */
 const STATIC = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']], ['/index.html', ['index.html', 'text/html; charset=utf-8']],
-  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/app-entscheid.js', ['app-entscheid.js', 'text/javascript; charset=utf-8']], ['/app-flugbuch.js', ['app-flugbuch.js', 'text/javascript; charset=utf-8']], ['/app-dialoge.js', ['app-dialoge.js', 'text/javascript; charset=utf-8']], ['/app-karte.js', ['app-karte.js', 'text/javascript; charset=utf-8']], ['/app-routen.js', ['app-routen.js', 'text/javascript; charset=utf-8']], ['/app-plaetze.js', ['app-plaetze.js', 'text/javascript; charset=utf-8']], ['/app-aktionen.js', ['app-aktionen.js', 'text/javascript; charset=utf-8']], ['/app-konto.js', ['app-konto.js', 'text/javascript; charset=utf-8']], ['/app-3d.js', ['app-3d.js', 'text/javascript; charset=utf-8']], ['/app-filme.js', ['app-filme.js', 'text/javascript; charset=utf-8']], ['/app-gruppe.js', ['app-gruppe.js', 'text/javascript; charset=utf-8']], ['/app-start.js', ['app-start.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/welt.js', ['welt.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/app-entscheid.js', ['app-entscheid.js', 'text/javascript; charset=utf-8']], ['/app-flugbuch.js', ['app-flugbuch.js', 'text/javascript; charset=utf-8']], ['/app-dialoge.js', ['app-dialoge.js', 'text/javascript; charset=utf-8']], ['/app-karte.js', ['app-karte.js', 'text/javascript; charset=utf-8']], ['/app-routen.js', ['app-routen.js', 'text/javascript; charset=utf-8']], ['/app-flugtag.js', ['app-flugtag.js', 'text/javascript; charset=utf-8']], ['/app-plaetze.js', ['app-plaetze.js', 'text/javascript; charset=utf-8']], ['/app-aktionen.js', ['app-aktionen.js', 'text/javascript; charset=utf-8']], ['/app-konto.js', ['app-konto.js', 'text/javascript; charset=utf-8']], ['/app-3d.js', ['app-3d.js', 'text/javascript; charset=utf-8']], ['/app-filme.js', ['app-filme.js', 'text/javascript; charset=utf-8']], ['/app-gruppe.js', ['app-gruppe.js', 'text/javascript; charset=utf-8']], ['/app-start.js', ['app-start.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/welt.js', ['welt.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8', true]], ['/sw_7.2.js', ['sw.js', 'text/javascript; charset=utf-8', true]],
   ['/manifest.json', ['manifest.json', 'application/manifest+json; charset=utf-8']],
   ['/seite.css', ['seite.css', 'text/css; charset=utf-8']],
@@ -3177,6 +3181,16 @@ const server = http.createServer(async (req, res) => {
         const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || ''), body = gz ? zlib.gzipSync(out) : out;
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'public, max-age=86400', Vary: 'Accept-Encoding', 'Content-Length': body.length, ...(gz ? { 'Content-Encoding': 'gzip' } : {}), ...SEC });
         return res.end(body);
+      }
+      /* Anreise und Heimweg mit dem ÖV (lib/oev.js, Reiseplaner OJP 2.0). ?von=lat,lon&nach=lat,lon&t=ISO[&ankunft=1][&vonName=][&nachName=] */
+      if (req.method === 'GET' && p === '/api/oev') {
+        if (!OEV.on) return sendJson(req, res, 200, { ok: false, reason: 'kein Schlüssel', trips: [] });
+        if (limited(req, 'oev', 60)) return sendJson(req, res, 429, { error: 'Zu viele Anfragen, bitte kurz warten' });
+        const pt = (k, n) => { const [la, lo] = String(u.searchParams.get(k) || '').split(',').map(Number); return Number.isFinite(la) && Number.isFinite(lo) && la > 45 && la < 48.5 && lo > 5 && lo < 11 ? { lat: la, lon: lo, name: String(u.searchParams.get(n) || '').slice(0, 60) } : null; };
+        const von = pt('von', 'vonName'), nach = pt('nach', 'nachName'), t = String(u.searchParams.get('t') || '');
+        if (!von || !nach || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?(\.\d+)?Z$/.test(t)) return sendJson(req, res, 400, { error: 'von, nach (Schweiz) und t (ISO, UTC) nötig' });
+        const r = await OEV.trips(von, nach, t.replace(/\.\d+Z$/, 'Z'), u.searchParams.get('ankunft') === '1');
+        return sendJson(req, res, 200, { ok: !r.error, reason: r.error || null, trips: r.trips, src: 'opentransportdata.swiss (OJP)' });
       }
       if (req.method === 'GET' && p === '/api/obstacles') {
         if (!state.obstacles) return sendJson(req, res, 202, { warming: true, error: ingest.obstacles.error });

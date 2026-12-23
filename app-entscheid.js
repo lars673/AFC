@@ -409,6 +409,7 @@ function renderDecide() {
     ${stormHomeHtml(h)}
     ${surveyCard()}
     ${RUHIG() ? '' : headlineHtml(h, p.days[S.day]?.conf, p.days[S.day]?.sky)}
+    ${typeof flugtagCardHtml === 'function' ? flugtagCardHtml() : ''}
     ${myAskHtml()}
     ${feedbackHtml() || flownAskHtml()}
     ${gearAlertHtml(gearAlerts().filter(x => x.level === 'due'))}
