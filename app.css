@@ -895,6 +895,9 @@ body.gated { overflow: hidden; }
 body.gated > header, body.gated > nav, body.gated > main, body.gated > .banner { visibility: hidden; }
 .gate { position: fixed; inset: 0; z-index: 300; background: var(--bg); overflow-y: auto; padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
 .gate-in { max-width: 420px; margin: 0 auto; display: grid; gap: 14px; }
+.gate-lang { max-width: 420px; margin: 18px auto 0; display: flex; justify-content: center; gap: 6px; }
+.gate-lang button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.gate-lang button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: color-mix(in srgb, currentColor 10%, transparent); }
 .gate-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .gate-brand img { border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
 .gate-brand b { display: block; font: 700 30px/1 var(--f-num); letter-spacing: .04em; }
@@ -2505,3 +2508,8 @@ html.pilotv #mapSheet:has(.rt-kv), html.pilotv #mapSheet:has(.rt-hint) { max-hei
 /* Routen-Blatt: nie höher als die Karte (Mac, Listenansicht), scrollbar, Profil in vernünftiger Grösse */
 #mapSheet { max-height: min(72%, 72dvh); overflow-y: auto; overscroll-behavior: contain; }
 .rt-prof svg { max-height: 220px; }
+.ft-wo { display: grid; gap: 4px; margin: 4px 0 10px; }
+.ft-wo span { font-weight: 600; font-size: 14px; }
+.ft-wo select { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: inherit; padding: 0 12px; font: inherit; }
+.ft-none { padding: 10px 12px; border-radius: 12px; background: var(--soft, rgba(0,0,0,.04)); }
+.ft-alt-h { margin: 14px 0 4px; font-size: 15px; color: var(--muted); }

@@ -34,7 +34,7 @@ function termsPrompt(v) {
   for (const d of document.querySelectorAll('dialog[open]')) d.close();   // nichts liegt über der Annahme
   showGate('terms', { v });
 }
-const prefsLocal = () => ({ fav: [...S.fav], level: S.level, levelManual: !!store.get('levelManual'), pilot: store.get('pilot', null) });
+const prefsLocal = () => ({ fav: [...S.fav], level: S.level, levelManual: !!store.get('levelManual'), pilot: store.get('pilot', null), lang: window.AFCI18N?.lang || 'de' });
 let prefT = null;
 store.changed = () => {
   if (!ME.user || ME.applying) return;
@@ -52,6 +52,8 @@ function applyServerPrefs(j) {
     if (p.levelManual) store.set('levelManual', true); else store.del('levelManual');
     if (p.level) { S.level = p.level; store.set('level', p.level); }
   } finally { ME.applying = false; }
+  // Sprache aus dem Konto (auf einem anderen Gerät gewählt): übernehmen und neu laden
+  if (p.lang && window.AFCI18N && p.lang !== AFCI18N.lang && !store.get('lang')) { store.set('lang', p.lang); AFCI18N.setLang(p.lang); }
 }
 /** Beim Start: angemeldet? Einladung im Link? Ohne Verbindung mit dem gespeicherten Stand weiter. */
 async function authInit() {
@@ -120,6 +122,8 @@ function showGate(mode, o = {}) {
   if (!g) { g = document.createElement('div'); g.id = 'gate'; g.className = 'gate'; document.body.append(g); }
   ME.gate = mode; document.body.classList.add('gated');
   g.innerHTML = gateHtml(mode, o);
+  // Sprache gleich beim Anmelden wählbar (für Piloten aus der Romandie und dem Tessin)
+  if (window.AFCI18N) g.insertAdjacentHTML('beforeend', `<div class="gate-lang" translate="no">${Object.entries(AFCI18N.sprachen).map(([k, n]) => `<button type="button" data-act="langset" data-v="${k}" aria-pressed="${AFCI18N.lang === k}">${n}</button>`).join('')}</div>`);
   setTimeout(() => g.querySelector('input')?.focus(), 50);
 }
 function closeGate() { $('#gate')?.remove(); ME.gate = null; document.body.classList.remove('gated'); }

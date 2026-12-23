@@ -8,14 +8,17 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => typeof v === 'number' && Number.isFinite(v);
 // Persönliche Einstellungen, die mit dem Konto auf dem Mac gespeichert werden (gleich auf jedem Gerät)
-const SYNC_KEYS = new Set(['fav', 'level', 'levelManual', 'pilot']);
+const SYNC_KEYS = new Set(['fav', 'level', 'levelManual', 'pilot', 'lang']);
+// Übersetzen (lib/i18n.js, als /i18n.js vor der App geladen): tl('deutscher Text') gibt den Text in der gewählten Sprache.
+// Nur nötig, wo Text nicht als Text im Bild landet (Zeichnen auf Canvas, Vergleiche); die Anzeige übersetzt sich selbst.
+const tl = s => (window.AFCI18N ? AFCI18N.T(s) : s);
 const store = {
   get(k, d) { try { const v = localStorage.getItem('afc.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('afc.' + k, JSON.stringify(v)); } catch { /* privat/voll */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   del(k) { try { localStorage.removeItem('afc.' + k); } catch { /* egal */ } if (SYNC_KEYS.has(k)) store.changed?.(); },
   changed: null
 };
-const APP_VER = '13.6';
+const APP_VER = '13.7.1';
 // Testphase: JavaScript-Fehler an den Mac melden (gleiche Meldung nur einmal, höchstens 8 pro Sitzung)
 const rawFetch = window.fetch.bind(window);
 const ERR = { n: 0, seen: new Set() };

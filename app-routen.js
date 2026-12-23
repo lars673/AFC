@@ -237,8 +237,8 @@ function routeSheetHtml() {
     const left = need ? need - pts.length : null;
     const hint = RT.drawing ? 'Zeichne jetzt mit dem Finger auf der Karte.'
       : !pts.length ? 'Tippe auf den Startplatz (oder irgendwo auf die Karte). Oder zeichne die ganze Route mit dem Finger.'
-      : left > 0 ? `Noch ${left} Punkt${left > 1 ? 'e' : ''} antippen${t.kind === 'hin' ? ' (Wendepunkt)' : ''}.` : 'Weitere Wendepunkte antippen, dann «Rechnen».';
-    return `<div class="sheet-top"><div><h3>Route planen</h3><p class="fine" style="margin:0">${dayName(S.day)}, Start ${W.hour} Uhr · Uhrzeit mit dem Regler unten ändern</p></div></div><button class="x-btn rt-x" type="button" data-act="routeoff" aria-label="Route schliessen">×</button></div>
+      : left > 1 ? `Noch ${left} Punkte antippen${t.kind === 'hin' ? ' (Wendepunkt)' : ''}.` : left === 1 ? `Noch 1 Punkt antippen${t.kind === 'hin' ? ' (Wendepunkt)' : ''}.` : 'Weitere Wendepunkte antippen, dann «Rechnen».';
+    return `<div class="sheet-top"><div><h3>Route planen</h3><p class="fine" style="margin:0">${dayName(S.day)}, Start ${W.hour} Uhr · Uhrzeit mit dem Regler unten ändern</p></div><button class="x-btn rt-x" type="button" data-act="routeoff" aria-label="Route schliessen">×</button></div>
       ${kinds}<p class="rt-hint">${esc(hint)}</p>${rtPointList()}
       <div class="sheet-act"><button class="btn" type="button" data-act="rtdraw" aria-pressed="${RT.drawing}">${RT.drawing ? 'Zeichnen abbrechen' : 'Mit dem Finger zeichnen'}</button>
       ${t?.kind === 'frei' && pts.length >= 2 ? '<button class="btn" type="button" data-act="rtcalc">Rechnen</button>' : ''}

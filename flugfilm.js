@@ -123,7 +123,7 @@ function drawOverlay(ctx, W, H, fr, info, plan) {
   const ov = fr.ov, u = W / 1080, font = info.font || 'Barlow, system-ui, sans-serif', cond = info.fontCond || `'Barlow Condensed', ${font}`;
   ctx.save(); ctx.textBaseline = 'alphabetic';
   const shade = (y0, y1, a) => { const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, `rgba(6,14,24,${a})`); g.addColorStop(1, 'rgba(6,14,24,0)'); ctx.fillStyle = g; ctx.fillRect(0, Math.min(y0, y1), W, Math.abs(y1 - y0)); };
-  const txt = (s, x, y, size, w = 600, a = 1, al = 'left', f = font) => { ctx.globalAlpha = a; ctx.font = `${w} ${size * u}px ${f}`; ctx.textAlign = al; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 10 * u; ctx.fillText(s, x, y); ctx.shadowBlur = 0; ctx.globalAlpha = 1; };
+  const txt = (s, x, y, size, w = 600, a = 1, al = 'left', f = font) => { ctx.globalAlpha = a; ctx.font = `${w} ${size * u}px ${f}`; ctx.textAlign = al; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 10 * u; ctx.fillText(window.AFCI18N ? window.AFCI18N.T(String(s)) : s, x, y); ctx.shadowBlur = 0; ctx.globalAlpha = 1; };
   // Titel
   if (ov.title > 0) {
     shade(0, 520 * u, 0.55 * ov.title);

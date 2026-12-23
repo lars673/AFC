@@ -2,7 +2,7 @@
    Wann (bestes Fenster), von wo (Startplatz nach Score und Anreise, Bahn fährt?), welche Route, wo landen, wie heim
    (ÖV-Verbindung, letzte Verbindung). ÖV kommt vom Reiseplaner OJP über /api/oev (lib/oev.js); ohne Schlüssel schätzt
    AFC und verlinkt den SBB-Fahrplan. Das Zuhause bleibt nur auf diesem Gerät (store 'home'). Zählt nie zum Score. */
-const FT = { req: 0, plans: null, mode: store.get('ftMode', 'oev'), search: null, heim: new Map() };
+const FT = { req: 0, plans: null, pick: null, mode: store.get('ftMode', 'oev'), search: null, heim: new Map() };
 const ftHome = () => store.get('home', null);
 const ftIso = (date, h) => new Date(`${date}T${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}:00`).toISOString().replace(/\.\d+Z$/, 'Z');
 const ftHour = iso => { const d = new Date(iso); return d.getHours() + d.getMinutes() / 60; };
@@ -20,13 +20,17 @@ async function ftOev(from, to, date, h, arrive) {
   try {
     const r = await fetch(`/api/oev?von=${from.lat.toFixed(5)},${from.lon.toFixed(5)}&nach=${to.lat.toFixed(5)},${to.lon.toFixed(5)}&t=${encodeURIComponent(ftIso(date, h))}${arrive ? '&ankunft=1' : ''}&vonName=${encodeURIComponent(from.name || '')}&nachName=${encodeURIComponent(to.name || '')}`);
     const j = await r.json();
+    if (!j.ok) FT.oevWhy = j.reason || null;
     return j.ok ? j.trips : null;
   } catch { return null; }
 }
 /** Hauptlandeplatz des Gebiets (sonst der nächste Landeplatz). */
 function ftLanding(site) {
-  const ls = (S.plan?.landings || []).filter(l => num(l.lat));
-  return ls.find(l => l.area === site.area && l.main) || ls.filter(l => l.area === site.area).sort((a, b) => ftKm(a, site) - ftKm(b, site))[0] || ls.sort((a, b) => ftKm(a, site) - ftKm(b, site))[0] || null;
+  // nächster Landeplatz unterhalb des Starts (mindestens 300 m tiefer, bis 15 km), Hauptlandeplätze leicht bevorzugt
+  const ls = (S.plan?.landings || []).filter(l => num(l.lat) && l.id !== site.id);
+  const below = ls.filter(l => (!num(l.alt) || !num(site.alt) || l.alt <= site.alt - 300) && ftKm(l, site) <= 15);
+  const rank = l => ftKm(l, site) - (l.main ? 1.5 : 0) - (l.area === site.area ? 0.5 : 0);
+  return below.sort((a, b) => rank(a) - rank(b))[0] || ls.sort((a, b) => ftKm(a, site) - ftKm(b, site))[0] || null;
 }
 
 /** Drehbuch für einen Startplatz rechnen. */
@@ -76,7 +80,22 @@ async function flugtagOpen() {
     const cur = byArea.get(s.area);
     if (!cur || b.score > cur.days[S.day].best.score) byArea.set(s.area, s);
   }
-  const pre = [...byArea.values()].map(s => ({ s, v: s.days[S.day].best.score - Math.max(0, autoMinC(home, s) - 60) / 8 })).sort((a, b) => b.v - a.v).slice(0, 4);
+  const picked = FT.pick ? siteById(FT.pick) : null;
+  const pre = [...byArea.values()].filter(s => !picked || (s.id !== picked.id && s.area !== picked.area)).map(s => ({ s, v: s.days[S.day].best.score - Math.max(0, autoMinC(home, s) - 60) / 8 })).sort((a, b) => b.v - a.v).slice(0, picked ? 3 : 4);
+  if (picked) {
+    // der Pilot hat gewählt: zuerst sein Plan, dann zwei Alternativen
+    const mine = picked.days[S.day]?.best && !picked.blocked ? await ftPlanFor(picked, home, date) : null;
+    if (req !== FT.req || !$('#msgDlg').open) return;
+    const alt = [];
+    for (const { s } of pre) { if (req !== FT.req) return; alt.push(await ftPlanFor(s, home, date)); }
+    if (req !== FT.req || !$('#msgDlg').open) return;
+    alt.sort((a, b) => b.value - a.value);
+    FT.plans = [...(mine ? [mine] : []), ...alt.slice(0, 2)];
+    const none = mine ? '' : `<p class="ft-none">${esc(nmFull(picked))}: ${picked.blocked ? 'heute gesperrt' : `${esc(dayName(S.day))} kein Flugfenster`}. Hier sind die besten Alternativen.</p>`;
+    const el = $('#msgDlg .ft-load');
+    if (el) el.outerHTML = none + FT.plans.map((p, i) => (i === (mine ? 1 : 0) && alt.length ? '<h3 class="ft-alt-h">Andere Möglichkeiten</h3>' : '') + ftPlanHtml(p, i, home, date, mine && i === 0 ? 'mine' : 'alt')).join('') + ftFine();
+    return;
+  }
   if (!pre.length) {
     $('#msgDlg .ft-load').outerHTML = `<p>${esc(dayName(S.day))} kommt kein Startplatz in Frage (Score unter 55 oder gesperrt). Schau in den Wochenblick oder plane einen anderen Tag.</p>`;
     return;
@@ -87,16 +106,27 @@ async function flugtagOpen() {
   plans.sort((a, b) => b.value - a.value);
   FT.plans = plans.slice(0, 3);
   const el = $('#msgDlg .ft-load');
-  if (el) el.outerHTML = `${FT.plans.map((p, i) => ftPlanHtml(p, i, home, date)).join('')}<p class="fine">Plan aus Score, Zeitfenster, Bahnbetrieb${FT.mode === 'oev' ? ' und Fahrplan (opentransportdata.swiss)' : ' und geschätzter Autofahrt'}. ${FT.plans.some(p => p.est) ? 'Mit «geschätzt» markierte Zeiten sind grob: vor der Abfahrt im Fahrplan prüfen. ' : ''}Der Plan ist eine Hilfe, keine Freigabe: am Start selbst entscheiden.</p>`;
+  if (el) el.outerHTML = FT.plans.map((p, i) => ftPlanHtml(p, i, home, date)).join('') + ftFine();
+}
+function ftFine() {
+  return `<p class="fine">Plan aus Score, Zeitfenster, Bahnbetrieb${FT.mode === 'oev' ? ' und Fahrplan (opentransportdata.swiss)' : ' und geschätzter Autofahrt'}. ${FT.plans.some(p => p.est) ? 'Mit «geschätzt» markierte Zeiten sind grob: vor der Abfahrt im Fahrplan prüfen. ' : ''}${FT.mode === 'oev' && FT.oevWhy && FT.plans.some(p => p.est) ? `Fahrplan gerade nicht abrufbar (${esc(FT.oevWhy)}). ` : ''}Der Plan ist eine Hilfe, keine Freigabe: am Start selbst entscheiden.</p>`;
+}
+function ftWoOptions() {
+  const sites = (S.plan?.sites || []).filter(x => num(x.lat)), sc = x => (x.blocked ? -1 : x.days[S.day]?.best?.score ?? -1);
+  const opt = x => `<option value="${esc(x.id)}"${FT.pick === x.id ? ' selected' : ''}>${esc(nmFull(x))}${sc(x) >= 0 ? ' · ' + sc(x) : ' · kein Fenster'}</option>`;
+  const fav = sites.filter(x => S.fav?.has(x.id)).sort((a, b) => sc(b) - sc(a));
+  const rest = sites.filter(x => !S.fav?.has(x.id)).sort((a, b) => sc(b) - sc(a) || a.name.localeCompare(b.name));
+  return `<option value=""${FT.pick ? '' : ' selected'}>AFC wählt den besten Platz</option>${fav.length ? `<optgroup label="Favoriten">${fav.map(opt).join('')}</optgroup>` : ''}<optgroup label="Alle Startplätze (nach Score)">${rest.map(opt).join('')}</optgroup>`;
 }
 function ftHeadRow(home) {
-  return `<div class="ft-head"><span>ab <b>${esc(home.name)}</b> <button type="button" class="linkish" data-act="fthome">ändern</button></span>
+  return `<label class="ft-wo"><span>Wo willst du fliegen?</span><select id="ftWo">${ftWoOptions()}</select></label>
+    <div class="ft-head"><span>ab <b>${esc(home.name)}</b> <button type="button" class="linkish" data-act="fthome">ändern</button></span>
     <div class="seg seg-sm" role="group" aria-label="Unterwegs mit"><button type="button" data-act="ftmode" data-v="oev" aria-pressed="${FT.mode === 'oev'}">Zug und Bahn</button><button type="button" data-act="ftmode" data-v="auto" aria-pressed="${FT.mode === 'auto'}">Auto</button></div></div>`;
 }
 function ftLegsTxt(legs) {
   return (legs || []).filter(l => l.kind === 'pt').map(l => `${esc(l.line || l.mode)}${l.from ? ' ab ' + esc(l.from) : ''}`).join(' · ');
 }
-function ftPlanHtml(p, i, home, date) {
+function ftPlanHtml(p, i, home, date, kind = i === 0 ? 'best' : 'alt') {
   const s = p.site, b = p.best, est = x => (x?.est ? ' <small class="ft-est">geschätzt</small>' : '');
   const steps = [
     { t: p.travel.dep, ic: 'go', h: `Abfahrt ${FT.mode === 'oev' ? '' : 'mit dem Auto '}ab ${esc(home.name)}${est(p.travel)}`, s: p.travel.legs ? ftLegsTxt(p.travel.legs) : `${Math.round(p.travel.min)} min${FT.mode === 'oev' ? ' inkl. Bahn hinauf' : ''}` },
@@ -107,7 +137,7 @@ function ftPlanHtml(p, i, home, date) {
   ].filter(Boolean);
   const warn = [p.bahnZu && 'Die Bahn fährt an diesem Tag nicht: nur zu Fuss oder mit Shuttle.', p.bahnLate && `Du kommst nach der letzten Bergfahrt (${esc(p.bahn.last)}) an.`, p.flyFrom > b.from + 1.5 && 'Du kommst erst spät im Fenster an. Früher fahren lohnt sich.'].filter(Boolean);
   const oevQ = FT.mode === 'oev' && p.est ? `<a class="btn sec sm" href="${esc(sbbLink(home, { name: s.name, lat: s.lat, lon: s.lon }, date, p.startH, true))}" target="_blank" rel="noopener">SBB-Fahrplan</a>` : '';
-  return `<article class="ft-plan${i === 0 ? ' is-best' : ''}"><header><h3>${i === 0 ? 'Bester Plan: ' : ''}${esc(nmFull(s))}</h3>${pill(b.score)}</header>
+  return `<article class="ft-plan${kind !== 'alt' ? ' is-best' : ''}"><header><h3>${kind === 'best' ? 'Bester Plan: ' : kind === 'mine' ? 'Dein Plan: ' : ''}${esc(nmFull(s))}</h3>${pill(b.score)}</header>
     ${warn.length ? `<ul class="ft-warn">${warn.map(w => `<li>${w}</li>`).join('')}</ul>` : ''}
     <ol class="ft-steps">${steps.map(x => `<li data-ic="${x.ic}"><span class="ft-t">${hhmm(x.t)}</span><span class="ft-x"><b>${x.h}</b><small>${x.s}</small>${x.act || ''}</span></li>`).join('')}</ol>
     <div class="btn-row ft-row">${oevQ}<button type="button" class="btn sec sm" data-act="ftics" data-i="${i}">In den Kalender</button><button type="button" class="btn sec sm" data-act="ftshare" data-i="${i}">Teilen</button></div></article>`;
@@ -207,3 +237,9 @@ function ftAction(a, b) {
     }
   }
 }
+
+document.addEventListener('change', e => {
+  if (e.target.id !== 'ftWo') return;
+  FT.pick = e.target.value || null;
+  flugtagOpen();
+});
