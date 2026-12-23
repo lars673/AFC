@@ -92,16 +92,17 @@ function normalize(d) {
   for (const k of Object.keys(h)) if (k !== 'time') out[k.replace(/_(meteoswiss_icon_seamless|icon_seamless)$/, '')] = h[k];
   return out;
 }
-async function history(points, vars, models) {
+async function history(art, points, vars, models) {
   const byId = {};
   const start = ymd(from - 2 * DAY), end = ymd(Math.min(to + 5 * DAY, today.getTime() - DAY));
   // Open-Meteo gewichtet Abrufe nach Orten, Variablen und Zeitraum und erlaubt rund 600 pro Minute.
   // Deshalb kleine Pakete mit Pause nach Gewicht und bei «HTTP 429» (zu viele Abrufe) warten und wiederholen.
   const SIZE = 5;
   const weight = SIZE * Math.max(1, vars.length / 10) * Math.max(1, (Date.parse(end) - Date.parse(start)) / DAY / 14);
-  // Zonen: nach jedem Paket sichern, damit ein Abbruch (langsames Archiv, Mac schläft) nichts kostet
-  const teilFile = ZONE ? path.join(OUT, `backtest-teil-${ZTAG}${start}-${end}-${vars.length}.json`) : null;
-  if (teilFile) try { Object.assign(byId, JSON.parse(await fs.readFile(teilFile, 'utf8'))); } catch { /* erster Lauf */ }
+  // art gehört in den Namen: Gebiet und Startplatz können gleich heissen (Niesen, Schilthorn).
+  // Nach jedem Paket sichern, damit ein Abbruch (langsames Archiv, Mac schläft) nichts kostet
+  const teilFile = path.join(OUT, `backtest-teil-${ZTAG}${start}-${end}-${art}.json`);
+  try { Object.assign(byId, JSON.parse(await fs.readFile(teilFile, 'utf8'))); } catch { /* erster Lauf */ }
   points = points.filter(p => !byId[p.id]);
   for (let i = 0; i < points.length; i += SIZE) {
     const chunk = points.slice(i, i + SIZE);
@@ -110,21 +111,21 @@ async function history(points, vars, models) {
       for (let attempt = 0; attempt < (TEMPO < 400 ? 70 : 6); attempt++) {
         try {
           const url = `${HIST}/v1/forecast?latitude=${chunk.map(p => p.lat.toFixed(4)).join(',')}&longitude=${chunk.map(p => p.lon.toFixed(4)).join(',')}&hourly=${vars.join(',')}&models=${model}&start_date=${start}&end_date=${end}&timezone=UTC&wind_speed_unit=kmh`;
-          const raw = await (await httpGet(url, { accept: 'application/json', timeoutMs: ZONE ? 180000 : 60000, retries: 0 })).json();
+          const raw = await (await httpGet(url, { accept: 'application/json', timeoutMs: 180000, retries: 0 })).json();
           const arr = Array.isArray(raw) ? raw : [raw];
           chunk.forEach((p, k) => { const n = normalize(arr[k]); if (n) byId[p.id] = n; });
           lastErr = null;
         } catch (e) {
           lastErr = e;
           if (/HTTP 429|Kontingent/.test(e.message)) { process.stdout.write(' (Open-Meteo bremst, warte 1 Minute) '); await new Promise(r => setTimeout(r, 65000)); continue; }
-          if (ZONE && attempt < 8 && /timeout|fetch failed|HTTP 5/i.test(e.message)) { process.stdout.write(' (Archiv antwortet nicht, nochmals) '); await new Promise(r => setTimeout(r, 20000)); continue; }
+          if (attempt < 8 && /timeout|Zeitüberschreitung|fetch failed|HTTP 5/i.test(e.message)) { process.stdout.write(' (Archiv antwortet nicht, nochmals) '); await new Promise(r => setTimeout(r, 20000)); continue; }
         }
         break;
       }
       if (!lastErr) break;
     }
     if (lastErr) throw new Error(`Prognose-Archiv (${vars.length} Variablen): ${lastErr.message}`);
-    if (teilFile) { await fs.mkdir(OUT, { recursive: true }); await fs.writeFile(teilFile, JSON.stringify(byId)); }
+    await fs.mkdir(OUT, { recursive: true }); await fs.writeFile(teilFile, JSON.stringify(byId));
     process.stdout.write('.');
     await new Promise(r => setTimeout(r, Math.min(TEMPO < 400 ? 300000 : 60000, weight / TEMPO * 60000)));
   }
@@ -174,12 +175,13 @@ else {
   process.stdout.write('Prognose-Archiv laden ');
   const sitePts = ranked.map(s => ({ id: s.id, lat: s.lat, lon: s.lon }));
   const areaPts = [...areas.map(a => ({ id: a.id, lat: a.lat, lon: a.lon })), REF];
-  sfcSites = await history(sitePts, SURFACE, ['meteoswiss_icon_seamless', 'icon_seamless', 'best_match']);
-  sfcAreas = await history(areaPts, SURFACE, ['meteoswiss_icon_seamless', 'icon_seamless', 'best_match']);
-  plAreas = await history(areaPts, PL, ['icon_seamless', 'best_match']);
+  sfcSites = await history('plaetze', sitePts, SURFACE, ['meteoswiss_icon_seamless', 'icon_seamless', 'best_match']);
+  sfcAreas = await history('gebiete', areaPts, SURFACE, ['meteoswiss_icon_seamless', 'icon_seamless', 'best_match']);
+  plAreas = await history('hoehe', areaPts, PL, ['icon_seamless', 'best_match']);
   console.log(' ok');
   await fs.mkdir(OUT, { recursive: true });
   await fs.writeFile(cacheFile, JSON.stringify({ sfcSites, sfcAreas, plAreas }));
+  for (const f of await fs.readdir(OUT)) if (f.startsWith(`backtest-teil-${ZTAG}${ymd(from - 2 * DAY)}-`)) await fs.rm(path.join(OUT, f), { force: true });   // alles beisammen, Zwischenstände weg
 }
 
 // Böen 0 bei Wind (Open-Meteo, seit 2.12.2026) ergänzen wie live; auch bei älteren Zwischenspeichern
@@ -348,7 +350,7 @@ for (let d = from; d <= to; d += DAY) {
   }
   // Föhn-/Bisedruck und Modellwahl nur im vollen Lauf (nicht --lernen-einfach, nicht --ohne-lernen)
   const full = own && !process.argv.includes('--ohne-lernen') && !process.argv.includes('--lernen-einfach');
-  const model = new PlanModel({ zone: ZONE, ohnePasswind: process.argv.includes('--ohne-passwind'), ohneNachlauf: process.argv.includes('--ohne-foehn-nachlauf'), bergAbklingen: Number(arg('berg-abklingen')) || null, now: nowMs, raw, obs: mObs, stationMeta: { ...allMeta, ...mMeta, ...(own ? own.ownMeta : {}) }, learned: learnedAt(d), regional, trend: null, sites, fetchedAt: d,
+  const model = new PlanModel({ zone: ZONE, ohnePasswind: process.argv.includes('--ohne-passwind'), ohneGleitend: process.argv.includes('--ohne-gleitend'), ohneNachlauf: process.argv.includes('--ohne-foehn-nachlauf'), bergAbklingen: Number(arg('berg-abklingen')) || null, now: nowMs, raw, obs: mObs, stationMeta: { ...allMeta, ...mMeta, ...(own ? own.ownMeta : {}) }, learned: learnedAt(d), regional, trend: null, sites, fetchedAt: d,
     pressureLearn: full ? pressureLearn(own.reg, d) : null, modelLearn: full ? modelLearn(own.mod, d) : null,
     wn: process.argv.includes('--wn') ? (lat, lon, dir) => WN.at(ROOT, lat, lon, dir) : null });
   if (!model.ok) continue;

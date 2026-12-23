@@ -7,7 +7,7 @@ import { createZonen, zoneDruckLernen, talStationen, rasterId } from '../lib/zon
 import { assessHour, levelOf } from '../lib/scoring.js';
 import { readFileSync } from 'node:fs';
 import { REGIONEN, eingetreten, merkmale, chance, lernen, auc, erkannt } from '../lib/wetterkette.js';
-import { TALWIND, talwindStation, talwindBei, passwindStation, passwindBei } from '../lib/talwind.js';
+import { TALWIND, talwindStation, talwindBei, gleitend, passwindStation, passwindBei } from '../lib/talwind.js';
 import { profilReihe } from '../lib/mswind.js';
 
 const H = 3600000;
@@ -137,6 +137,9 @@ test('Talwind: Glarus ist an Frühlingsnachmittagen windig, Interlaken nicht, un
   assert.ok(nm.stark && nm.p >= 40); assert.ok(fr && !fr.stark && fr.ab > 9, 'am Morgen: früh landen');
   assert.equal(talwindBei(g, 1, 14), null);
   assert.equal(talwindBei(i, 5, 14), null);
+  assert.equal(talwindBei(g, 9, 14), null, 'Mitte September ist die windige Zeit vorbei');
+  assert.ok(talwindBei(g, 9, 14, 3)?.tag > g.tag[8], 'Anfang September noch nicht');
+  assert.equal(talwindBei(g, 8, 14, 28).tag, g.tag[7], 'gleitend heisst nie weniger als der Monat selbst');
   assert.equal(talwindStation(46.68, 7.86, 2300), null, 'Talstation gilt nicht für den Berg');
   for (const s of Object.values(TALWIND)) assert.equal(s.tag.length, 12);
 });
@@ -165,6 +168,11 @@ test('Föhnsignal vom Vormittag: der Nachmittag bleibt höchstens «Prüfen»', 
   const ohne = assessHour(site, w, levelOf('normal')), mit = assessHour(site, { ...w, foehnVorher: { hour: 11, art: 'Nordföhn' } }, levelOf('normal'));
   assert.ok(ohne.score >= 80); assert.ok(mit.score <= 79);
   assert.ok(mit.reasons.some(r => r.startsWith('Nordföhnsignal bis 11 Uhr')));
+});
+
+test('Tabellenwerte gleiten über den Jahreswechsel und die Monatsmitte', () => {
+  const w = [10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30];
+  assert.equal(gleitend(w, 12, 31), 30); assert.equal(gleitend(w, 1, 1), 19); assert.equal(gleitend(w, 1, 15), 10); assert.equal(gleitend(w, 2, 1), 5);
 });
 
 test('Passwind: nur Station auf Starthöhe, nur in windigen Monaten, nur vorsichtiger', () => {
