@@ -1,6 +1,6 @@
 {
   "name": "afc",
-  "version": "13.10",
+  "version": "13.10.1",
   "private": true,
   "type": "module",
   "scripts": {
