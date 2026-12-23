@@ -80,6 +80,8 @@ import { cleanClass, cleanBrief, briefSnapshot, studentVerdict, quizFor, quizPub
 import { applyPendingImport, umzugCodeOk, UMZUG_FILE, UMZUG_MAX } from './lib/umzug.js';
 import { hashPassword, verifyPassword, passwordProblem, newToken, tokenHash, newCode, newId, parseCookies, cleanEmail, cleanName, cleanProfile, cleanUserPrefs, cleanPhoto, cleanFeedback, cleanClientError, wingLoading, FEEDBACK_KINDS, NOFLY_REASONS, LICENSES, STYLES } from './lib/auth.js';
 import { serverT, istSprache } from './lib/i18n.js';
+import { normTask } from './lib/task.js';
+import { createOev } from './lib/oev.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // Version: eine Quelle (package.json); test/version.test.js prüft, dass App und Service Worker dieselbe tragen
@@ -236,6 +238,7 @@ CREATE TABLE IF NOT EXISTS user_days (uid TEXT NOT NULL, day TEXT NOT NULL, PRIM
 CREATE TABLE IF NOT EXISTS waitlist (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT, area TEXT, ref TEXT, school INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS wl_codes (uid TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS widget_keys (hash TEXT PRIMARY KEY, uid TEXT NOT NULL UNIQUE, created TEXT NOT NULL, last_used TEXT);
+CREATE TABLE IF NOT EXISTS routen (uid TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(uid,id));
 CREATE TABLE IF NOT EXISTS igc_files (uid TEXT NOT NULL DEFAULT '', flight_id TEXT NOT NULL, name TEXT, size INTEGER NOT NULL, gz BLOB NOT NULL, created TEXT NOT NULL, PRIMARY KEY(uid, flight_id));
 CREATE TABLE IF NOT EXISTS luft_log (id INTEGER PRIMARY KEY, at TEXT NOT NULL, src TEXT NOT NULL, kind TEXT NOT NULL, count INTEGER, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS usage_ev (uid TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, secs INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(uid, day, kind, key));
@@ -315,6 +318,9 @@ const ingest = {
   sonde: { ok: false, at: null, error: null, time: null },
   bahnen: { ok: false, at: null, error: null, live: 0 }
 };
+/* ÖV-Reiseplaner (OJP 2.0): kostenloser Schlüssel von opentransportdata.swiss in AFC_OJP_KEY, sonst nur Schätzungen */
+const OEV = createOev({ key: process.env.AFC_OJP_KEY || '', url: process.env.AFC_OJP_URL || 'https://api.opentransportdata.swiss/ojp20' });
+
 const state = {
   raw: null, windgrid: null, obs: {}, slf: {}, slfStations: SLF_STATIONS, foehnIndex: {}, regional: null, trend: null,
   stationMeta: {}, stationList: {}, mapStations: {}, version: 0, model: null, modelAt: 0, payloads: new Map(), quality: null, qualityAt: 0
@@ -1697,7 +1703,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
   "img-src 'self' data: blob: https://wmts.geo.admin.ch https://*.tile.openstreetmap.org" + (SRC.kk7 ? " https://thermal.kk7.ch" : ""),
-  "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
+  "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/ https://api3.geo.admin.ch", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
 ].join('; ');
 const SEC = { ...(HOSTED ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), ...(STAGING ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()' };
 const corsHeaders = req => {
@@ -2310,7 +2316,7 @@ function deleteUserData(uid) {
     if (email) dbRun('DELETE FROM waitlist WHERE lower(email)=lower(?)', [email]);
     // Briefings in Klassen, die weiterbestehen, bleiben für die Schüler, aber ohne Verweis auf die Person
     dbRun("UPDATE briefs SET uid='' WHERE uid=?", [uid]); dbRun("UPDATE classes SET owner='' WHERE owner=?", [uid]);
-    for (const sql of ['DELETE FROM flight_wx WHERE uid=?', 'DELETE FROM wl_codes WHERE uid=?', 'DELETE FROM logbook WHERE uid=?', 'DELETE FROM igc_files WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM widget_keys WHERE uid=?', "UPDATE invites SET uid='' WHERE uid=?", "UPDATE invites SET used_by='geloescht' WHERE used_by=?", "UPDATE teachers SET by_uid='' WHERE by_uid=?", 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
+    for (const sql of ['DELETE FROM flight_wx WHERE uid=?', 'DELETE FROM wl_codes WHERE uid=?', 'DELETE FROM logbook WHERE uid=?', 'DELETE FROM igc_files WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM widget_keys WHERE uid=?', 'DELETE FROM routen WHERE uid=?', "UPDATE invites SET uid='' WHERE uid=?", "UPDATE invites SET used_by='geloescht' WHERE used_by=?", "UPDATE teachers SET by_uid='' WHERE by_uid=?", 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
     // Klassen ohne Fluglehrer gibt es nicht: mit dem letzten Fluglehrer verschwinden sie samt Briefings
     for (const c of dbAll("SELECT id FROM classes WHERE id NOT IN (SELECT class_id FROM class_members WHERE role='teacher')")) dropClass(c.id);
     for (const r of dbAll('SELECT endpoint FROM push_subs WHERE uid=?', [uid])) { dbRun('DELETE FROM push_sent WHERE endpoint=?', [r.endpoint]); dbRun('DELETE FROM push_subs WHERE endpoint=?', [r.endpoint]); }
@@ -2569,8 +2575,21 @@ async function accountRoute(req, res, p, u) {
     else for (const r of dbAll('SELECT token FROM sessions WHERE uid=?', [me.id])) if (sessionId(r.token) === sm[1]) dbRun('DELETE FROM sessions WHERE token=?', [r.token]);
     return sendJson(req, res, 200, { ok: true });
   }
+  /* Routen 2.0: eigene Routen (Aufgaben mit Wendepunkten, lib/task.js), höchstens 100 je Konto */
+  if (p === '/api/me/routen' && req.method === 'GET') return sendJson(req, res, 200, { items: dbAll('SELECT data FROM routen WHERE uid=? ORDER BY updated DESC', [me.id]).map(r => JSON.parse(r.data)) });
+  const rtM = p.match(/^\/api\/me\/routen\/([A-Za-z0-9_-]{6,40})$/);
+  if (rtM && req.method === 'PUT') {
+    const t = normTask({ ...(await body(32 * 1024)), id: rtM[1] });
+    if (!t) return sendJson(req, res, 400, { error: 'Route unvollständig: mindestens Start und Ziel' });
+    const n = dbGet('SELECT COUNT(*) n FROM routen WHERE uid=? AND id<>?', [me.id, rtM[1]]).n;
+    if (n >= 100) return sendJson(req, res, 409, { error: 'Du hast schon 100 Routen gespeichert. Lösche zuerst alte.' });
+    t.updated = nowIso();
+    dbRun('INSERT INTO routen (uid, id, data, updated) VALUES (?,?,?,?) ON CONFLICT(uid,id) DO UPDATE SET data=excluded.data, updated=excluded.updated', [me.id, rtM[1], JSON.stringify(t), t.updated]);
+    return sendJson(req, res, 200, t);
+  }
+  if (rtM && req.method === 'DELETE') { dbRun('DELETE FROM routen WHERE uid=? AND id=?', [me.id, rtM[1]]); return sendJson(req, res, 200, { ok: true }); }
   if (p === '/api/me/export' && req.method === 'GET') {
-    const data = { app: 'AFC', type: 'meine-daten', exportedAt: nowIso(), konto: { ...publicUser(me), lastSeen: me.last_seen, zweiterSchritt: has2fa(me) }, profil: cleanProfile(JSON.parse(me.profile || '{}')), einstellungen: cleanUserPrefs(JSON.parse(me.prefs || '{}')), flugbuch: logbookData(me.id), igcDateien: dbAll('SELECT flight_id flug, name, size, created FROM igc_files WHERE uid=?', [me.id]), hinweisAfcGo: goOkOf(me), waechter: dbAll('SELECT site_id, date, level FROM watch WHERE uid=?', [me.id]), rueckmeldungen: dbAll('SELECT at, kind, data FROM feedback WHERE uid=?', [me.id]).map(r => ({ at: r.at, kind: r.kind, ...JSON.parse(r.data) })), beitraege: dbAll('SELECT at, parent, data FROM posts WHERE uid=?', [me.id]).map(r => ({ at: r.at, antwortAuf: r.parent, ...JSON.parse(r.data) })), klassen: dbAll('SELECT c.name, c.school, m.role, m.joined FROM class_members m JOIN classes c ON c.id=m.class_id WHERE m.uid=?', [me.id]), briefings: dbAll('SELECT b.date, b.site_id, v.first_at, v.quiz FROM brief_views v JOIN briefs b ON b.id=v.brief_id WHERE v.uid=?', [me.id]).map(r => ({ tag: r.date, startplatz: siteNameOf(r.site_id), gesehen: r.first_at, quiz: r.quiz ? (({ right, total, at }) => ({ richtig: right, von: total, am: at }))(JSON.parse(r.quiz)) : null })), geraete: dbAll('SELECT created, expires, device FROM sessions WHERE uid=?', [me.id]) };
+    const data = { app: 'AFC', type: 'meine-daten', exportedAt: nowIso(), konto: { ...publicUser(me), lastSeen: me.last_seen, zweiterSchritt: has2fa(me) }, profil: cleanProfile(JSON.parse(me.profile || '{}')), einstellungen: cleanUserPrefs(JSON.parse(me.prefs || '{}')), flugbuch: logbookData(me.id), igcDateien: dbAll('SELECT flight_id flug, name, size, created FROM igc_files WHERE uid=?', [me.id]), hinweisAfcGo: goOkOf(me), waechter: dbAll('SELECT site_id, date, level FROM watch WHERE uid=?', [me.id]), rueckmeldungen: dbAll('SELECT at, kind, data FROM feedback WHERE uid=?', [me.id]).map(r => ({ at: r.at, kind: r.kind, ...JSON.parse(r.data) })), beitraege: dbAll('SELECT at, parent, data FROM posts WHERE uid=?', [me.id]).map(r => ({ at: r.at, antwortAuf: r.parent, ...JSON.parse(r.data) })), klassen: dbAll('SELECT c.name, c.school, m.role, m.joined FROM class_members m JOIN classes c ON c.id=m.class_id WHERE m.uid=?', [me.id]), briefings: dbAll('SELECT b.date, b.site_id, v.first_at, v.quiz FROM brief_views v JOIN briefs b ON b.id=v.brief_id WHERE v.uid=?', [me.id]).map(r => ({ tag: r.date, startplatz: siteNameOf(r.site_id), gesehen: r.first_at, quiz: r.quiz ? (({ right, total, at }) => ({ richtig: right, von: total, am: at }))(JSON.parse(r.quiz)) : null })), geraete: dbAll('SELECT created, expires, device FROM sessions WHERE uid=?', [me.id]), routen: dbAll('SELECT data FROM routen WHERE uid=? ORDER BY updated DESC', [me.id]).map(r => JSON.parse(r.data)) };
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="AFC-meine-Daten-${nowIso().slice(0, 10)}.json"`, 'Cache-Control': 'no-store', ...SEC });
     return res.end(JSON.stringify(data, null, 1));
   }
@@ -2804,7 +2823,7 @@ function clientErrorRoute(req, res, body) {
 /* ------------------------------------------------------------------ Statische Dateien */
 const STATIC = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']], ['/index.html', ['index.html', 'text/html; charset=utf-8']],
-  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/app-entscheid.js', ['app-entscheid.js', 'text/javascript; charset=utf-8']], ['/app-flugbuch.js', ['app-flugbuch.js', 'text/javascript; charset=utf-8']], ['/app-dialoge.js', ['app-dialoge.js', 'text/javascript; charset=utf-8']], ['/app-karte.js', ['app-karte.js', 'text/javascript; charset=utf-8']], ['/app-plaetze.js', ['app-plaetze.js', 'text/javascript; charset=utf-8']], ['/app-aktionen.js', ['app-aktionen.js', 'text/javascript; charset=utf-8']], ['/app-konto.js', ['app-konto.js', 'text/javascript; charset=utf-8']], ['/app-3d.js', ['app-3d.js', 'text/javascript; charset=utf-8']], ['/app-filme.js', ['app-filme.js', 'text/javascript; charset=utf-8']], ['/app-gruppe.js', ['app-gruppe.js', 'text/javascript; charset=utf-8']], ['/app-start.js', ['app-start.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/welt.js', ['welt.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/app-entscheid.js', ['app-entscheid.js', 'text/javascript; charset=utf-8']], ['/app-flugbuch.js', ['app-flugbuch.js', 'text/javascript; charset=utf-8']], ['/app-dialoge.js', ['app-dialoge.js', 'text/javascript; charset=utf-8']], ['/app-karte.js', ['app-karte.js', 'text/javascript; charset=utf-8']], ['/app-routen.js', ['app-routen.js', 'text/javascript; charset=utf-8']], ['/app-flugtag.js', ['app-flugtag.js', 'text/javascript; charset=utf-8']], ['/app-plaetze.js', ['app-plaetze.js', 'text/javascript; charset=utf-8']], ['/app-aktionen.js', ['app-aktionen.js', 'text/javascript; charset=utf-8']], ['/app-konto.js', ['app-konto.js', 'text/javascript; charset=utf-8']], ['/app-3d.js', ['app-3d.js', 'text/javascript; charset=utf-8']], ['/app-filme.js', ['app-filme.js', 'text/javascript; charset=utf-8']], ['/app-gruppe.js', ['app-gruppe.js', 'text/javascript; charset=utf-8']], ['/app-start.js', ['app-start.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/welt.js', ['welt.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8', true]], ['/sw_7.2.js', ['sw.js', 'text/javascript; charset=utf-8', true]],
   ['/manifest.json', ['manifest.json', 'application/manifest+json; charset=utf-8']],
   ['/seite.css', ['seite.css', 'text/css; charset=utf-8']],
@@ -2812,7 +2831,7 @@ const STATIC = new Map([
   ['/pilot.js', ['lib/pilot.js', 'text/javascript; charset=utf-8']],
   // Sprachen (lib/i18n.js): Übersetzer und Wörterbücher für Französisch und Italienisch
   ['/i18n.js', ['lib/i18n.js', 'text/javascript; charset=utf-8']], ...['fr', 'it', 'fr-lernen', 'it-lernen'].map(f => ['/i18n/' + f + '.json', ['i18n/' + f + '.json', 'application/json; charset=utf-8']]),
-  ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']],
+  ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']], ['/task.js', ['lib/task.js', 'text/javascript; charset=utf-8']],
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']], ['/luftstatus.js', ['lib/luftstatus.js', 'text/javascript; charset=utf-8']],
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],
   ['/igc.js', ['lib/igc.js', 'text/javascript; charset=utf-8']],
@@ -3170,6 +3189,16 @@ const server = http.createServer(async (req, res) => {
         const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || ''), body = gz ? zlib.gzipSync(out) : out;
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'public, max-age=86400', Vary: 'Accept-Encoding', 'Content-Length': body.length, ...(gz ? { 'Content-Encoding': 'gzip' } : {}), ...SEC });
         return res.end(body);
+      }
+      /* Anreise und Heimweg mit dem ÖV (lib/oev.js, Reiseplaner OJP 2.0). ?von=lat,lon&nach=lat,lon&t=ISO[&ankunft=1][&vonName=][&nachName=] */
+      if (req.method === 'GET' && p === '/api/oev') {
+        if (!OEV.on) return sendJson(req, res, 200, { ok: false, reason: 'kein Schlüssel', trips: [] });
+        if (limited(req, 'oev', 60)) return sendJson(req, res, 429, { error: 'Zu viele Anfragen, bitte kurz warten' });
+        const pt = (k, n) => { const [la, lo] = String(u.searchParams.get(k) || '').split(',').map(Number); return Number.isFinite(la) && Number.isFinite(lo) && la > 45 && la < 48.5 && lo > 5 && lo < 11 ? { lat: la, lon: lo, name: String(u.searchParams.get(n) || '').slice(0, 60) } : null; };
+        const von = pt('von', 'vonName'), nach = pt('nach', 'nachName'), t = String(u.searchParams.get('t') || '');
+        if (!von || !nach || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?(\.\d+)?Z$/.test(t)) return sendJson(req, res, 400, { error: 'von, nach (Schweiz) und t (ISO, UTC) nötig' });
+        const r = await OEV.trips(von, nach, t.replace(/\.\d+Z$/, 'Z'), u.searchParams.get('ankunft') === '1');
+        return sendJson(req, res, 200, { ok: !r.error, reason: r.error || null, trips: r.trips, src: 'opentransportdata.swiss (OJP)' });
       }
       if (req.method === 'GET' && p === '/api/obstacles') {
         if (!state.obstacles) return sendJson(req, res, 202, { warming: true, error: ingest.obstacles.error });

@@ -372,7 +372,7 @@ function airHere(lat, lon) {
 async function airRaster(F) {
   const list = await airData();
   if (!list || !window.AFCAir) return null;
-  const key = `${F.nx}x${F.ny}:${AIR.at}`;
+  const key = `${F.la0},${F.lo0},${F.nx}x${F.ny}:${AIR.at}`;   // Fenster samt Ursprung: Regionen können gleich gross sein
   if (AIR.rasterKey !== key) { AIR.raster = window.AFCAir.airspaceRaster(list, F); AIR.rasterKey = key; }
   return AIR.raster;
 }
@@ -1454,7 +1454,6 @@ async function thermalData(iso, id = REG.id) {
 }
 
 /* ---- XC-Routenplaner (lib/route.js): A und B auf der Karte antippen */
-const RT = { active: false, a: null, b: null, mode: 'safe', layer: null, res: null, req: 0, fields: new Map() };
 const LAND_RESERVE = 300;   // Reserve über dem Landeplatz
 // vorsichtige Gleitzahl und Trimmgeschwindigkeit je Schirmklasse (eher tiefer als Herstellerangaben, mit Kurbeln und Sinken)
 const GLIDER_PERF = { A: { glide: 6.5, airspeed: 34 }, B: { glide: 7, airspeed: 36 }, C: { glide: 7.5, airspeed: 38 }, D: { glide: 8, airspeed: 40 } };
@@ -1495,78 +1494,6 @@ function nearName(p) {
   for (const s of [...(S.plan?.sites || []), ...(S.plan?.landings || [])]) { const dd = haversineKm(p[0], p[1], s.lat, s.lon); if (dd < bd) { bd = dd; best = s.name; } }
   return best;
 }
-function routeStart() {
-  RT.active = true; RT.a = RT.b = RT.res = null; clearRoute();
-  $('#mapSheet').hidden = true;
-  mapMsg('Route: tippe auf den Startpunkt A');
-}
-function clearRoute() { if (RT.layer) { M.map.removeLayer(RT.layer); RT.layer = null; } }
-function routeClick(ll, alt) {
-  if (!RT.a) { RT.a = [ll.lat, ll.lng]; RT.alt = num(alt) ? alt : null; drawRoute(); mapMsg('Route: tippe auf das Ziel B'); return; }
-  RT.b = [ll.lat, ll.lng]; RT.active = false; mapMsg(''); computeRoute();
-}
-async function computeRoute() {
-  if (!RT.a || !RT.b) return;
-  const req = ++RT.req, iso = windTimeIso();
-  mapMsg('Route wird berechnet …');
-  try {
-    const g = await thermalGrid(), d = await thermalData(iso);
-    if (!d) throw new Error('Wetterdaten werden noch geladen, bitte in ein paar Minuten nochmals versuchen');
-    const perf = gliderPerf();
-    const field = (key, dd) => {
-      let F = RT.fields.get(key);
-      if (!F) { F = routeField(g, dd, perf.glide); RT.fields.set(key, F); if (RT.fields.size > 12) RT.fields.delete(RT.fields.keys().next().value); }
-      return F;
-    };
-    const F = field(iso + perf.key, d);
-    // folgende Stunden (bis 20 Uhr), damit sich das Wetter während des Flugs mitverändert
-    const date = S.plan?.dates?.[S.day], later = [];
-    for (let h = W.hour + 1; date && h <= Math.min(20, W.hour + 4); h++) {
-      const iso2 = new Date(`${date}T${String(h).padStart(2, '0')}:00:00`).toISOString();
-      const d2 = await thermalData(iso2).catch(() => null);
-      if (!d2) break;
-      later.push(field(iso2 + perf.key, d2));
-    }
-    if (req !== RT.req) return;
-    // Starthöhe: Startplatz oder Gelände am Punkt A
-    const ga = Math.round((RT.a[0] - g.la0) / g.dla) * g.nx + Math.round((RT.a[1] - g.lo0) / g.dlo);
-    const air = await airRaster(F);
-    if (req !== RT.req) return;
-    const res = window.AFCRoute.planRoute(F, RT.a, RT.b, { mode: RT.mode, startAlt: RT.alt ?? g.elev[ga] ?? null, glide: perf.glide, airspeed: perf.airspeed, later, air });
-    res.perf = perf; res.laterHours = later.length; res.airOk = !!air; res.airSt = airState();
-    if (req !== RT.req) return;
-    RT.res = res; mapMsg(''); drawRoute(); mapSheet('route'); syncWindBar();
-    if (res.ok) M.map.fitBounds(L.latLngBounds(res.path), { paddingTopLeft: [40, 40], paddingBottomRight: [40, Math.min(360, $('#mapSheet').offsetHeight + 40)] });
-  } catch (err) { if (req === RT.req) { mapMsg('Route: ' + errTxt(err)); setTimeout(() => mapMsg(''), 7000); } }
-}
-const ISSUE_COL = { weak: '#d97706', low: '#dc2626', head: '#7c3aed', land: '#b45309', air: '#c2185b' };
-function drawRoute() {
-  clearRoute();
-  const grp = L.layerGroup();
-  const pin = (p, t) => L.marker(p, { icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], html: `<div class="rt-pin">${t}</div>` }), keyboard: false }).addTo(grp);
-  if (RT.res?.ok) {
-    L.polyline(RT.res.path, { color: '#ffffff', weight: 8, opacity: 0.8 }).addTo(grp);
-    L.polyline(RT.res.path, { color: '#0b6e99', weight: 4 }).addTo(grp);
-    RT.res.issues.forEach((it, i) => L.marker(it.at, { icon: L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="rt-issue" style="--c:${ISSUE_COL[it.kind]}">${i + 1}</div>` }), title: it.text }).addTo(grp));
-  }
-  if (RT.a) pin(RT.a, 'A');
-  if (RT.b) pin(RT.b, 'B');
-  RT.layer = grp.addTo(M.map);
-}
-function routeSheetHtml() {
-  const r = RT.res;
-  const seg = `<div><div class="seg" role="group" aria-label="Routenart">${Object.entries(window.AFCRoute.ROUTE_MODES).map(([k, m]) => `<button type="button" data-act="rtmode" data-v="${k}" aria-pressed="${RT.mode === k}">${m.label}</button>`).join('')}</div></div>`;
-  const from = nearName(RT.a), to = nearName(RT.b);
-  const head = `<div class="sheet-top"><div><h3>Route ${esc(from || 'A')} → ${esc(to || 'B')}</h3><p class="fine" style="margin:0">${dayName(S.day)}, ${W.hour} Uhr · Uhrzeit mit dem Regler unten ändern</p></div></div>`;
-  if (!r?.ok) return `${head}<p>${esc(r?.reason || 'Keine Route gefunden')}</p>${seg}`;
-  const t = r.hours >= 1 ? `${Math.floor(r.hours)} h ${Math.round((r.hours % 1) * 60)} min` : `${Math.round(r.hours * 60)} min`;
-  return `${head}
-    <div class="kv"><div><b>${r.distKm} km</b><span>Strecke</span></div><div><b>${t}</b><span>Flugzeit (Schätzung)</span></div><div><b>${r.climbs ? r.climbs + '×' : 'Gleitflug'}</b><span>${r.climbs ? 'Thermik nötig' : 'ohne Thermik möglich'}</span></div><div><b>${r.arriveAgl} m</b><span>Ankunft über Grund</span></div></div>
-    ${seg}
-    ${r.issues.length ? `<h3 class="why-h">Kritische Stellen</h3><ol class="rt-issues">${r.issues.map(i => `<li style="--c:${ISSUE_COL[i.kind]}">${esc(i.text)}</li>`).join('')}</ol>` : '<p>Keine kritischen Stellen gefunden: Thermik, Arbeitshöhe, Wind und Landeplätze passen auf der ganzen Strecke.</p>'}
-    <p class="fine">${RT.mode === 'safe' ? 'Sicher: bleibt bei Thermik, genug Abstand zum Gelände und Landeplätzen im Gleitbereich (300 m Reserve).' : 'Schnell: kürzeste Flugzeit, nimmt schwächere Abschnitte in Kauf.'} Gerechnet mit ${esc(window.AFCPilot?.GLIDERS?.[r.perf.key] || 'EN-B')} (Gleitzahl ${r.perf.glide}, ${r.perf.airspeed} km/h)${store.get('pilot')?.glider ? '' : ', Schirm im Profil ändern'}. ${r.laterHours ? `Wetter ab Start bis ${W.hour + r.laterHours} Uhr berücksichtigt.` : 'Schätzung für eine Uhrzeit.'} ${r.airOk ? `${r.airSt.state === 'ok' ? 'Lufträume (SHV) sind berücksichtigt' : '<b>Lufträume (SHV) sind ' + esc(r.airSt.text) + '</b>'}. ${NICHT_ENTHALTEN()}` : '<b>Lufträume fehlen in dieser Route</b>: nicht als frei verstehen, vor dem Flug selbst prüfen.'} Kabel und Hindernisse rechnet die Route nicht ein.</p>`;
-}
-
 const thermalBounds = g => [[g.la0 - g.dla / 2, g.lo0 - g.dlo / 2], [g.la0 + (g.ny - 0.5) * g.dla, g.lo0 + (g.nx - 0.5) * g.dlo]];
 /** Ebenen anlegen oder entfernen, passend zu den gewählten Karten (Sonne zuunterst, Lee zuoberst). */
 function thermalLayers(g) {
@@ -1783,7 +1710,7 @@ function mapSheet(kind, id) {
     const l = S.plan.landings.find(x => x.id === id);
     h = `<div class="sheet-top"><div><h3>Landeplatz ${esc(l.name)}</h3><p class="fine" style="margin:0">${l.alt ?? '–'} m${l.status ? ' · ' + esc(l.status) : ''}</p></div></div><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   } else if (kind === 'route') {
-    h = routeSheetHtml() + `<div class="sheet-act"><button class="btn sec" type="button" data-act="route">Neue Route</button><button class="btn sec" type="button" data-act="routeoff">Schliessen</button></div>`;
+    h = routeSheetHtml();
   } else if (kind === 'air') {
     h = `<div class="sheet-top"><div><h3>Luftraum</h3><p class="fine" style="margin:0">Quelle SHV/FSVL, ${esc(airState().text)}</p></div></div>${airHere(id.lat, id.lng)}<p class="fine">${NICHT_ENTHALTEN()}</p><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   } else if (kind === 'thermal') {

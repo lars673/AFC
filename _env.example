@@ -9,3 +9,6 @@ PUBLIC_APP_URL=https://deine-domain.example
 AFC_OBS_MIN=10
 AFC_FORECAST_MIN=60
 AFC_FETCH_TIMEOUT_MS=20000
+
+# ÖV-Reiseplaner für Flugtag-Planer und Heimweg (kostenloser Schlüssel: api-manager.opentransportdata.swiss, Produkt «OJP 2.0»)
+AFC_OJP_KEY=
