@@ -151,7 +151,7 @@ test('Archiv: Prognosen 3 und 24 Stunden voraus mit Föhn- und Bisedruck', () =>
   const grad = { LUG: { t, pressure_msl: reihe(1020) }, KLO: { t, pressure_msl: reihe(1014) }, GVE: { t, pressure_msl: reihe(1013) } };
   const rows = archivZeilen(st, grad, () => ({ t, temperature_700hPa: reihe(-6), wind_speed_850hPa: reihe(30) }), now);
   assert.equal(rows.filter(r => r[2] === 3).length, 5);       // 1 bis 6 h voraus (volle Stunden)
-  assert.equal(rows.filter(r => r[2] === 24).length, 12);     // 18 bis 30 h voraus
+  assert.equal(rows.filter(r => r[2] === 24).length, 8);      // 18 bis 30 h voraus, nur 7 bis 20 Uhr Ortszeit
   const r = rows[0];
   assert.deepEqual([r[0], r[4], r[5], r[6], r[10], r[11], r[12], r[13]], ['INT', 10, 20, 250, 6, 1, -6, 30]);
   assert.equal(druckBei(grad, t[3]).foehn, 6);

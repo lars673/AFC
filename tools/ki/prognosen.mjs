@@ -4,6 +4,7 @@
 //   node tools/ki/prognosen.mjs                  höchstens 4000 Abrufe heute (UTC-Tag, wie Open-Meteo zählt)
 //   node tools/ki/prognosen.mjs --max 2500       anderes Tageslimit
 //   node tools/ki/prognosen.mjs --modell icon_d2 nur ein Modell
+//   node tools/ki/prognosen.mjs --warten         ist das Tageslimit erreicht, bis 01:05 Uhr warten und weiterladen
 //   node tools/ki/prognosen.mjs --stand          nur zeigen, wie viel schon da ist
 //
 // Reihenfolge: zuerst ICON-CH1 (1 km, das Modell, mit dem AFC rechnet, Archiv ab 29.7.2025), dann ICON-D2 (2 km, ab
@@ -48,6 +49,14 @@ console.log(`${auftraege.length - offen.length} von ${auftraege.length} Stücken
 if (STAND || !offen.length) process.exit(0);
 // Bis dahin braucht der Herbsttest das Kontingent des Macs (Open-Meteo zählt ab Mitternacht UTC)
 const FRUEHESTENS = Date.UTC(2026, 11, 25);
+const WARTEN = process.argv.includes('--warten');
+/** Bis zu einem Zeitpunkt warten; jede Minute nachsehen, damit es auch nach einem zugeklappten Mac stimmt. */
+async function warteBis(ms) {
+  console.log(`Warte bis ${new Date(ms).toLocaleString('de-CH', { timeZone: 'Europe/Zurich', dateStyle: 'short', timeStyle: 'short' })}. Fenster offen lassen.`);
+  while (Date.now() < ms) await new Promise(r => setTimeout(r, Math.min(60000, ms - Date.now())));
+}
+const morgen = () => (Math.floor(Date.now() / DAY) + 1) * DAY + 5 * 60000;
+if (Date.now() < FRUEHESTENS && WARTEN) await warteBis(FRUEHESTENS + 5 * 60000);
 if (Date.now() < FRUEHESTENS && !process.argv.includes('--jetzt')) { console.log('Noch nicht: Bis zum 25.12.2026, 01:00 Uhr braucht der Herbsttest das Kontingent. Danach wieder starten.'); process.exit(0); }
 
 const KF = path.join(KI, 'kontingent.json');
@@ -55,10 +64,15 @@ const heute = () => new Date().toISOString().slice(0, 10);
 let k = await jsonLesen(KF, {});
 if (k.tag !== heute()) k = { tag: heute(), abrufe: 0 };
 let minute = [], fertig = 0;
-for (const a of offen) {
-  const u = url(a), w = openMeteoWeight(u);
+const schlange = offen.slice();
+while (schlange.length) {
+  const a = schlange[0], u = url(a), w = openMeteoWeight(u);
   if (k.tag !== heute()) k = { tag: heute(), abrufe: 0 };
-  if (k.abrufe + w > MAX) { console.log(`Tageslimit ${MAX} erreicht. Morgen wieder starten (nach 01:00 Uhr).`); break; }
+  if (k.abrufe + w > MAX) {
+    console.log(`Tageslimit ${MAX} erreicht, noch offen: ${schlange.length} Stücke.${WARTEN ? '' : ' Morgen wieder starten (nach 01:00 Uhr).'}`);
+    if (!WARTEN) break;
+    await warteBis(morgen()); continue;
+  }
   // höchstens 300 pro Minute und 4500 pro Stunde (Open-Meteo erlaubt 600 und 5000)
   const now = Date.now();
   minute = minute.filter(x => now - x.t < 60000);
@@ -67,8 +81,9 @@ for (const a of offen) {
   if ((k.stunde?.h === Math.floor(Date.now() / 3600000) ? k.stunde.w : 0) + w > 4500) { console.log('Stundenlimit, warte bis zur vollen Stunde'); await new Promise(r => setTimeout(r, 3600000 - Date.now() % 3600000 + 5000)); }
   let r;
   try { r = await fetch(u, { signal: AbortSignal.timeout(120000) }); }
-  catch (e) { console.log(`  ${a.s.code} ${a.von}: ${e.message}, später nochmals`); await new Promise(r => setTimeout(r, 10000)); continue; }
-  if (r.status === 429) { const t = await r.text(); console.log(`Open-Meteo sagt: zu viel (${t.slice(0, 120)}). Für heute Schluss.`); break; }
+  catch (e) { console.log(`  ${a.s.code} ${a.von}: ${e.message}`); await new Promise(r => setTimeout(r, WARTEN ? 60000 : 10000)); if (!WARTEN) schlange.shift(); continue; }
+  if (r.status === 429) { const t = await r.text(); console.log(`Open-Meteo sagt: zu viel (${t.slice(0, 120)}). Für heute Schluss.`); if (!WARTEN) break; await warteBis(morgen()); continue; }
+  schlange.shift();
   const h = Math.floor(Date.now() / 3600000);
   k.abrufe = Math.round((k.abrufe + w) * 10) / 10; k.stunde = { h, w: (k.stunde?.h === h ? k.stunde.w : 0) + w };
   minute.push({ t: Date.now(), w });

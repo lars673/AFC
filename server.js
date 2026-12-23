@@ -1487,7 +1487,8 @@ function storePredictions(raw, now = Date.now()) {
 }
 
 /* ------------------------------------------------------------------ Wetter-KI (lib/ki*.js), versteckt, Score unverändert
- * 1. Archiv: Prognosen von MeteoSchweiz direkt an Stationen und Startplätzen dauerhaft speichern (lizenzfreie Lerndaten).
+ * 1. Archiv: Prognosen von MeteoSchweiz direkt an Stationen und Startplätzen dauerhaft speichern (lizenzfreie Lerndaten),
+ *    7 bis 20 Uhr. Die Plätze des SHV fehlen bewusst: dort misst niemand, und sie wären drei Viertel der Datenmenge.
  *    Ausschalten mit AFC_KI_ARCHIV=0. Wird nie gelöscht (rund 1 MB pro Tag).
  * 2. Mitlaufen: Mit lib/ki-modell.json (gelernt auf dem Mac, tools/ki/) rechnet AFC an den Stationen die KI mit und
  *    vergleicht täglich mit der Messung (kiStatus). Die KI ändert nichts in der App, bis Lars sie freigibt.
@@ -1513,7 +1514,7 @@ function kiHoehe(raw, code) {
 function kiArchivieren(punkte, grad, hoehe, now = Date.now(), sites = null) {
   if (!KI_ARCHIV_ON || !punkte) return;
   const up = db.prepare(`INSERT INTO ki_archiv(code,target,lc,lead,w,g,d,t2,sw,cl,fdp,bdp,t700,w850) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(code,target,lc) DO UPDATE SET lead=excluded.lead, w=excluded.w, g=excluded.g, d=excluded.d, t2=excluded.t2, sw=excluded.sw, cl=excluded.cl, fdp=excluded.fdp, bdp=excluded.bdp, t700=excluded.t700, w850=excluded.w850
+    ON CONFLICT(code,target,lc) DO UPDATE SET lead=excluded.lead, w=excluded.w, g=excluded.g, d=excluded.d, t2=excluded.t2, sw=excluded.sw, cl=excluded.cl, fdp=excluded.fdp, bdp=excluded.bdp, t700=coalesce(excluded.t700, ki_archiv.t700), w850=coalesce(excluded.w850, ki_archiv.w850)
     WHERE abs(excluded.lead - excluded.lc) < abs(ki_archiv.lead - ki_archiv.lc)`);
   const alle = { ...punkte, ...Object.fromEntries(Object.entries(sites || {}).map(([id, s]) => ['site:' + id, s])) };
   const rows = archivZeilen(alle, grad, c => hoehe?.(c.replace(/^site:/, '')), now);
@@ -1521,14 +1522,13 @@ function kiArchivieren(punkte, grad, hoehe, now = Date.now(), sites = null) {
   try { for (const r of rows) up.run(...r); db.exec('COMMIT'); }
   catch (e) { try { db.exec('ROLLBACK'); } catch { /* schon zu */ } console.warn('KI-Archiv', errMsg(e)); }
 }
-/** Zonen der ganzen Schweiz: Stationen ('s:CODE') und Startplätze des SHV aus dem Platzwetter von MeteoSchweiz direkt. */
+/** Zonen der ganzen Schweiz: Messstationen ('s:CODE') aus dem Platzwetter von MeteoSchweiz direkt. */
 function kiArchivZonen(w, now = Date.now()) {
   if (!w?.byId) return;
   const punkte = {}, grad = {};
   for (const [id, s] of Object.entries(w.byId)) {
     if (id.startsWith('g:')) grad[id.slice(2)] = s;
     else if (id.startsWith('s:')) punkte[id.slice(2)] = s;
-    else if (!id.includes(':')) punkte['shv:' + id] = s;
   }
   kiArchivieren(punkte, grad, null, now);
 }
