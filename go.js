@@ -1076,7 +1076,7 @@ class GoMap {
     try {
       const p = st.pos || this.posNow() || {};
       const j = await this.livePost('/api/go/live/sos', { reason: st.reason, lat: p.lat, lon: p.lon, alt: p.alt, t: st.at });
-      st.delivered = true; st.text = j.text; st.link = j.link; st.notified = j.notified;
+      st.delivered = true; st.text = j.text; st.link = j.link; st.notified = j.notified; st.sms = j.sms || 0; st.smsTo = j.smsTo || [];
     } catch { st.delivered = false; st.why = 'net'; this.sosRetry(); }
     this.sentStatus();
   }
@@ -1116,12 +1116,13 @@ class GoMap {
     const st = this.emState, el = this.$('.gox-sent-s'); if (!st || !el) return;
     const cs = this.contacts(), who = cs.map(c => c.name || c.phone).join(' und ');
     el.textContent = st.demo ? 'Im Demo-Flug geht nichts raus. Im echten Flug bekäme ' + (who || 'dein Notfallkontakt') + ' jetzt deine Position.'
+      : st.delivered && st.sms ? `Um ${clock(st.at)} gemeldet. ${(st.smsTo.join(' und ') || 'Deine Notfallkontakte')} ${st.smsTo.length > 1 ? 'haben' : 'hat'} eine SMS mit deiner Position bekommen.${st.notified ? ' Dazu eine Mitteilung in AFC.' : ''} Ruf die Rega an, wenn du kannst.`
       : st.delivered ? `Um ${clock(st.at)} gemeldet. ${st.notified ? `${st.notified === 1 ? 'Ein Kontakt hat' : st.notified + ' Kontakte haben'} eine Mitteilung bekommen. ` : ''}Schick zur Sicherheit auch die SMS.`
         : st.why === 'login' ? 'Nicht angemeldet: die Meldung kann nicht über AFC raus. Schick die SMS oder ruf an.'
           : 'Noch nicht gesendet (kein Empfang?). AFC Go versucht es alle 30 Sekunden. Schick die SMS oder ruf an.';
     const sms = this.$('.gox-sms'), p = st.pos || this.posNow() || {};
     const url = this.smsUrl(st.text || sosText({ name: this.liveCfg?.name || this.h.pilot?.()?.name?.split(' ')[0], reason: st.reason, ...p, t: st.at, link: st.link || this.liveCfg?.url }));
-    if (sms) { sms.hidden = !url || st.demo; if (url) sms.href = url; }
+    if (sms) { sms.hidden = !url || st.demo; if (url) sms.href = url; sms.textContent = st.sms ? 'Selbst nochmals eine SMS schicken' : 'SMS an Notfallkontakte'; }
   }
 
   /* ---- Live-Link nach Hause und Wetterstation (lib/golive.js auf dem Server) */

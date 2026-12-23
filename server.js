@@ -81,6 +81,7 @@ import { applyPendingImport, umzugCodeOk, UMZUG_FILE, UMZUG_MAX } from './lib/um
 import { newLive, parseLiveHeader, keyOk, cleanFixes, mergeFixes, asFix, placeName, phoneKey, publicView, LIVE } from './lib/golive.js';
 import { thermalsFromFixes, recentThermals } from './lib/thermik.js';
 import { sosText, REASON_TEXT } from './lib/notfall.js';
+import { smsConfig, sendSms, smsBlocked, alarmSms, clearSms, smsCredits } from './lib/sms.js';
 import { parseIgc } from './lib/igc.js';
 import { hashPassword, verifyPassword, passwordProblem, newToken, tokenHash, newCode, newId, parseCookies, cleanEmail, cleanName, cleanProfile, cleanUserPrefs, cleanPhoto, cleanFeedback, cleanClientError, wingLoading, FEEDBACK_KINDS, NOFLY_REASONS, LICENSES, STYLES } from './lib/auth.js';
 import { normTask } from './lib/task.js';
@@ -2973,7 +2974,7 @@ const server = http.createServer(async (req, res) => {
       if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       const st = currentStatus();
       // für den Uptime-Wächter auf GitHub: Zustand und Stand des Vergleichs MeteoSchweiz direkt gegen Open-Meteo (nur Summen)
-      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
+      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], sms: { on: !!smsConfig(), credits: SMS_CREDITS.n, at: SMS_CREDITS.at }, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...SEC });
       return res.end(Buffer.from(statusHtml(st)));
     }
@@ -3615,7 +3616,8 @@ async function groupPush(post) {
 db.exec(`CREATE TABLE IF NOT EXISTS go_live (token TEXT PRIMARY KEY, key_hash TEXT NOT NULL, uid TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER, expires INTEGER NOT NULL, share INTEGER NOT NULL DEFAULT 0, obs INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'ground', data TEXT NOT NULL DEFAULT '{}');
 CREATE INDEX IF NOT EXISTS go_live_uid ON go_live(uid);
 CREATE TABLE IF NOT EXISTS pilot_obs (sid TEXT NOT NULL, t0 INTEGER NOT NULL, t1 INTEGER NOT NULL, day TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, bottom REAL, top REAL, climb REAL, wdir REAL, wspd REAL, walt REAL, src TEXT NOT NULL, PRIMARY KEY(sid, t0));
-CREATE INDEX IF NOT EXISTS pilot_obs_t1 ON pilot_obs(t1);`);
+CREATE INDEX IF NOT EXISTS pilot_obs_t1 ON pilot_obs(t1);
+CREATE TABLE IF NOT EXISTS sms_log (at INTEGER NOT NULL, uid TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, err TEXT);`);
 const LIVE_MEM = new Map();   // token -> { row, data, views: Set }
 const LIVE_PLACES = SITES.filter(s => isNum(s.lat) && isNum(s.lon)).map(s => ({ name: s.name, lat: s.lat, lon: s.lon, type: s.type === 'landing' ? 'landing' : 'site' }));
 const zDay = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
@@ -3680,6 +3682,39 @@ async function sosPush(e, req, clear = false) {
   for (const row of dbAll(`SELECT * FROM push_subs WHERE uid IN (${ids.map(() => '?').join(',')})`, ids)) { const r = await pushTo(row, msg); if (r.ok) n++; }
   return n;
 }
+/** Notfall-SMS an die Notfallkontakte aus dem Profil (lib/sms.js). Nur Anzahl und Zeit kommen ins Protokoll, keine Nummern.
+ *  Alarm: einmal pro Notfall. Entwarnung: nur an die, die den Alarm per SMS bekommen haben. -> { n, names, error } */
+const SMS_CREDITS = { n: null, at: null };   // Guthaben bei ASPSMS, einmal am Tag geprüft (Statusseite)
+async function smsCheck() {
+  const cfg = smsConfig(); if (!cfg) return;
+  const n = await smsCredits(cfg);
+  if (n === null) return console.error('Notfall-SMS: Guthaben nicht lesbar (Schlüssel falsch?)');
+  Object.assign(SMS_CREDITS, { n, at: new Date().toISOString() });
+  if (n < 50) console.error(`Notfall-SMS: nur noch ${n} Credits bei ASPSMS. Bitte aufladen.`);
+}
+async function sosSms(e, clear = false) {
+  const cfg = smsConfig();
+  if (!cfg) return { n: 0, names: [], error: 'aus' };
+  const s = e.data.sos || {}, kind = clear ? 'clear' : 'alarm', now = Date.now();
+  let to;
+  if (clear) to = s.sms?.to || [];
+  else {
+    const u = dbGet('SELECT profile FROM users WHERE id=?', [e.row.uid]);
+    const pr = cleanProfile(JSON.parse(u?.profile || '{}'));
+    to = [[pr.emergName, pr.emergPhone], [pr.emerg2Name, pr.emerg2Phone]].filter(c => c[1]).map(([name, phone]) => ({ name: name || '', phone }));
+  }
+  if (!to.length) return { n: 0, names: [], error: 'keine Kontakte' };
+  dbRun('DELETE FROM sms_log WHERE at<?', [now - 90 * 86400000]);
+  const log = dbAll('SELECT uid, at, n, kind FROM sms_log WHERE at>? AND ok=1', [now - 86400000]);
+  const block = smsBlocked(log, e.row.uid, kind, to.length, now);
+  if (block) { dbRun('INSERT INTO sms_log VALUES (?,?,?,?,?,?)', [now, e.row.uid, kind, 0, 0, block]); console.error('Notfall-SMS gesperrt:', block); return { n: 0, names: [], error: block }; }
+  const text = clear ? clearSms(e.data.name) : alarmSms(sosText({ name: e.data.name, reason: s.reason, lat: s.lat, lon: s.lon, alt: s.alt, t: s.at, link: e.data.link }));
+  const r = await sendSms(cfg, to.map(c => c.phone), text);
+  dbRun('INSERT INTO sms_log VALUES (?,?,?,?,?,?)', [now, e.row.uid, kind, r.sent.length, r.ok ? 1 : 0, r.error]);
+  if (!r.ok) { console.error('Notfall-SMS', r.error); return { n: 0, names: [], error: r.error }; }
+  if (!clear) { s.sms = { at: now, to }; liveSave(e, true); }
+  return { n: r.sent.length, names: to.map(c => c.name || c.phone), error: null };
+}
 function liveFrom(req) {
   const h = parseLiveHeader(req.headers['x-afc-live']);
   if (!h) return null;
@@ -3725,16 +3760,19 @@ async function goLiveRoute(req, res, p, u) {
       const reason = ['aufprall', 'still', 'knopf'].includes(b.reason) ? b.reason : 'knopf';
       const last = e.data.fx?.[e.data.fx.length - 1];
       const lat = isNum(b.lat) ? +b.lat : last?.[1], lon = isNum(b.lon) ? +b.lon : last?.[2], alt = isNum(b.alt) ? Math.round(b.alt) : last?.[3] ?? null;
-      const again = e.data.sos && !e.data.sos.cleared;
-      e.data.sos = { reason, at: now, lat: isNum(lat) ? lat : null, lon: isNum(lon) ? lon : null, alt, cleared: null };
+      const again = e.data.sos && !e.data.sos.cleared, had = again ? e.data.sos.sms : null;
+      e.data.sos = { reason, at: now, lat: isNum(lat) ? lat : null, lon: isNum(lon) ? lon : null, alt, cleared: null, ...(had ? { sms: had } : {}) };
       liveSave(e, true);
       console.log('AFC Go Notfall', e.row.token.slice(0, 4), reason);
+      e.data.link = liveUrl(req, e.row.token);
       const n = again ? 0 : await sosPush(e, req);
-      return sendJson(req, res, 200, { ok: true, link: liveUrl(req, e.row.token), notified: n, text: sosText({ name: e.data.name, reason, lat, lon, alt, t: now, link: liveUrl(req, e.row.token) }) });
+      // SMS: beim ersten Mal, oder nochmals versuchen, wenn sie beim ersten Mal nicht rausging
+      const sms = had ? { n: had.to.length, names: had.to.map(c => c.name || c.phone) } : await sosSms(e);
+      return sendJson(req, res, 200, { ok: true, link: e.data.link, notified: n, sms: sms.n, smsTo: sms.names, smsOn: !!smsConfig(), text: sosText({ name: e.data.name, reason, lat, lon, alt, t: now, link: liveUrl(req, e.row.token) }) });
     }
     if (p === '/api/go/live/ok') {
       const had = e.data.sos && !e.data.sos.cleared;
-      if (had) { e.data.sos.cleared = now; liveSave(e, true); await sosPush(e, req, true); }
+      if (had) { e.data.sos.cleared = now; liveSave(e, true); await sosPush(e, req, true); if (e.data.sos.sms) await sosSms(e, true); }
       return sendJson(req, res, 200, { ok: true });
     }
     e.row.state = 'ended'; e.row.expires = now + LIVE.afterMs; liveSave(e, true);
@@ -4196,6 +4234,7 @@ async function start() {
     timers.push(setInterval(() => { try { ZON.pruefen(Date.now(), zonenWahrheit()); } catch (e) { console.warn('Zonen vergleichen', errMsg(e)); } }, 3600000));
   }
   setTimeout(() => { try { snapshotDayPred(); checkTreffer(); } catch (e) { console.warn('Trefferquote', errMsg(e)); } }, 5 * 60000).unref();
+  if (smsConfig()) { setTimeout(() => smsCheck().catch(() => {}), 60000).unref(); timers.push(setInterval(() => smsCheck().catch(() => {}), 86400000)); }
   if (STAY_AWAKE) { awakeTick(); timers.push(setInterval(() => awakeTick(), 10 * 60000)); }
   updater.start();
 }

@@ -68,6 +68,8 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
     private var emDelivered = false
     private var emText: String? = nil
     private var emNotified = 0
+    private var emSms = 0              // so viele Notfallkontakte haben vom Server eine SMS bekommen
+    private var emSmsTo: [String] = []
     private var emLastTry = 0.0
     private var stopPending = false
     static let askCategory = "AFC_SOS_ASK"
@@ -211,6 +213,8 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
         live.reset()
         emDelivered = false
         emText = nil
+        emSms = 0
+        emSmsTo = []
         stopPending = false
         gWin = []
         gPeaks = []
@@ -474,6 +478,8 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
                 askNotify(reason: reason, deadline: deadline)
             case let .send(reason, at, pos):
                 emDelivered = false
+                emSms = 0
+                emSmsTo = []
                 emText = SwissGrid.sosText(name: liveCfg?.name ?? pilot, reason: reason, pos: pos, t: at, link: liveCfg?.url)
                 clearAskNotes()
                 postSOS(reason: reason, at: at, pos: pos)
@@ -511,7 +517,7 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
         }
         if let s = watch.sent {
             return ["state": "sent", "reason": s.reason.rawValue, "at": s.at, "pos": pos(s.pos), "delivered": emDelivered,
-                    "notified": emNotified, "text": emText.map { $0 as Any } ?? NSNull(), "live": liveCfg != nil]
+                    "notified": emNotified, "sms": emSms, "smsTo": emSmsTo, "text": emText.map { $0 as Any } ?? NSNull(), "live": liveCfg != nil]
         }
         return ["state": "watch"]
     }
@@ -559,6 +565,18 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "afc-sos-sent", content: c, trigger: nil))
     }
 
+    /// Ersetzt die Mitteilung «Notfall gemeldet», sobald der Server die SMS verschickt hat.
+    private func smsNotify(pos: EmergencyPos?) {
+        let c = UNMutableNotificationContent()
+        let coords = pos.flatMap { SwissGrid.lv95(lat: $0.lat, lon: $0.lon) }.map { "Koordinaten für die Rega: " + SwissGrid.format($0) + ". " } ?? ""
+        let who = emSmsTo.isEmpty ? "deine Notfallkontakte" : emSmsTo.joined(separator: " und ")
+        c.title = "Notfall gemeldet"
+        c.body = "SMS mit deiner Position an \(who) gesendet. \(coords)Rega 1414."
+        c.sound = nil
+        c.threadIdentifier = "afc-sos"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "afc-sos-sent", content: c, trigger: nil))
+    }
+
     private func postSOS(reason: EmergencyReason, at: Double, pos: EmergencyPos?) {
         emLastTry = Date().timeIntervalSince1970
         guard let c = liveCfg, let url = URL(string: c.sos) else { return }
@@ -569,6 +587,9 @@ final class GoRecorder: NSObject, CLLocationManagerDelegate {
             self.emDelivered = true
             if let n = json?["notified"] as? Int { self.emNotified = n }
             if let t = json?["text"] as? String { self.emText = t }
+            self.emSms = json?["sms"] as? Int ?? 0
+            self.emSmsTo = json?["smsTo"] as? [String] ?? []
+            if self.emSms > 0 { self.smsNotify(pos: pos) }
             self.onEmergency?(self.emergencyStatus())
         }
     }

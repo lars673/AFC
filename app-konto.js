@@ -313,7 +313,7 @@ function profileEdit() {
         <div class="fld-pair">${n('maxWind', 'Wind höchstens (km/h)', p.maxWind, 'min="5" max="60" placeholder="z.B. 20"')}${n('maxGust', 'Böen höchstens (km/h)', p.maxGust, 'min="5" max="70" placeholder="z.B. 28"')}</div>
       </fieldset>
       <fieldset><legend>Notfall</legend>
-        <p class="fine lb-wide" style="margin:0">Nur für dich und Lars sichtbar. Passiert im Flug etwas, meldet AFC Go diesen Personen deine Position. Hat eine dieser Personen selbst AFC mit dieser Nummer im Profil, bekommt sie sofort eine Mitteilung.</p>
+        <p class="fine lb-wide" style="margin:0">Nur für dich und Lars sichtbar. Passiert im Flug etwas, schickt AFC Go diesen Personen eine SMS mit deiner Position und dem Link zu deiner Live-Seite. Hat eine dieser Personen selbst AFC mit dieser Nummer im Profil, bekommt sie zusätzlich eine Mitteilung. Sag ihnen Bescheid, dass sie im Notfall eine SMS von «AFC Notfall» bekommen.</p>
         ${f('emergName', 'Kontaktperson', p.emergName, 'text', 'maxlength="60" autocomplete="off"')}
         ${f('emergPhone', 'Telefon der Kontaktperson', p.emergPhone, 'tel', 'maxlength="30" autocomplete="off"')}
         ${f('emerg2Name', 'Zweite Kontaktperson (freiwillig)', p.emerg2Name, 'text', 'maxlength="60" autocomplete="off"')}

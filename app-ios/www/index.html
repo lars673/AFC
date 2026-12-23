@@ -146,7 +146,7 @@
     $('#wgs').textContent = f ? 'LV95 · ' + f.lat.toFixed(5).replace('.', ',') + '° N, ' + f.lon.toFixed(5).replace('.', ',') + '° O' + (num(f.alt) ? ' · ' + Math.round(f.alt) + ' m ü. M.' : '') : 'Koordinaten für die Rega (LV95), sobald GPS da ist';
     $('#sosT').textContent = EM.state === 'sent' ? 'Notfall gemeldet' : 'Notfall';
     $('#sosX').textContent = EM.state === 'sent'
-      ? (EM.delivered ? 'Deine Position ist auf deiner Live-Seite. Ruf trotzdem die Rega an, wenn du kannst: 1414.' : 'Noch nicht angekommen (kein Empfang), AFC Go versucht es weiter. Ruf die Rega an: 1414.')
+      ? (EM.delivered ? (EM.sms > 0 ? 'SMS mit deiner Position an ' + ((EM.smsTo || []).join(' und ') || 'deine Notfallkontakte') + ' gesendet. ' : 'Deine Position ist auf deiner Live-Seite. ') + 'Ruf trotzdem die Rega an, wenn du kannst: 1414.' : 'Noch nicht angekommen (kein Empfang), AFC Go versucht es weiter. Ruf die Rega an: 1414.')
       : 'Ohne Empfang hilft oft ein Anruf: Notrufe gehen über jedes Netz.';
     show($('#sosB'), S.recording && EM.state !== 'sent');
     const asking = EM.state === 'ask';

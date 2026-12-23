@@ -62,7 +62,10 @@ test('Live-Link: anlegen, senden mit Schlüssel, öffentliche Seite, Landung mit
   const got = [];
   const rx = http.createServer((req, res) => { const c = []; req.on('data', d => c.push(d)); req.on('end', () => { got.push(Buffer.concat(c)); res.writeHead(201); res.end(); }); });
   await new Promise(r => rx.listen(0, '127.0.0.1', r));
-  const s = await serve(18871, { AFC_PUSH_TEST_URL: `http://127.0.0.1:${rx.address().port}` });
+  const sms = [];   // ASPSMS zum Schein
+  const sx = http.createServer((req, res) => { const c = []; req.on('data', d => c.push(d)); req.on('end', () => { sms.push({ path: req.url, ...JSON.parse(Buffer.concat(c).toString() || '{}') }); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ StatusCode: '1', StatusInfo: 'OK' })); }); });
+  await new Promise(r => sx.listen(0, '127.0.0.1', r));
+  const s = await serve(18871, { AFC_PUSH_TEST_URL: `http://127.0.0.1:${rx.address().port}`, AFC_SMS_USER: 'test', AFC_SMS_PASS: 'geheim', AFC_SMS_URL: `http://127.0.0.1:${sx.address().port}` });
   try {
     const A = (await s.json('POST', '/api/auth/setup', { name: 'Lars Allenbach', email: 'lars@test.ch', password: 'Niesen-Soaring' })).cookie;
     const inv = await s.json('POST', '/api/admin/invite', { note: 'Beat' }, A);
@@ -126,13 +129,26 @@ test('Live-Link: anlegen, senden mit Schlüssel, öffentliche Seite, Landung mit
     assert.match(r.json.text, /NOTFALL Gleitschirm: Lars\. Harte Landung erkannt/);
     assert.match(r.json.text, new RegExp(`Live: .*/l/${token}`));
     assert.equal(got.length, n0 + 1);
+    // SMS an beide Notfallkontakte, mit Position und Live-Link
+    assert.equal(r.json.sms, 2); assert.deepEqual(r.json.smsTo, ['Beat', 'Mia']); assert.equal(r.json.smsOn, true);
+    assert.equal(sms.length, 1); assert.equal(sms[0].path, '/SendSimpleTextSMS');
+    assert.deepEqual(sms[0].Recipients, ['+41795551234', '+41781112233']);
+    assert.equal(sms[0].UserName, 'test'); assert.equal(sms[0].Originator, 'AFC Notfall');
+    assert.match(sms[0].MessageText, /^NOTFALL Gleitschirm: Lars\. Harte Landung erkannt/);
+    assert.match(sms[0].MessageText, /LV95 2'\d{3}'\d{3}/);
+    assert.match(sms[0].MessageText, new RegExp(`/l/${token}`));
+    assert.match(sms[0].MessageText, /Antworten auf diese SMS kommen nicht an/);
     v = (await s.json('GET', `/api/l/${token}`)).json;
+    assert.ok(!JSON.stringify(v).includes('5551234'), 'die öffentliche Seite zeigt keine Nummern');
     assert.equal(v.state, 'sos'); assert.equal(v.sos.reason, 'aufprall'); assert.ok(Math.abs(v.sos.lat - fx.at(-1)[1]) < 1e-5);
-    assert.equal((await s.json('POST', '/api/go/live/sos', { reason: 'aufprall' }, null, H)).json.notified, 0);
+    { const j = (await s.json('POST', '/api/go/live/sos', { reason: 'aufprall' }, null, H)).json;
+      assert.equal(j.notified, 0); assert.equal(j.sms, 2, 'das Handy erfährt nochmals, wer die SMS hat'); assert.equal(sms.length, 1, 'keine zweite SMS'); }
     assert.equal((await s.json('POST', '/api/go/live/pos', { fx: [] }, null, H)).json.sos, true, 'das Handy erfährt, dass der Notfall offen ist');
     // Entwarnung
     assert.equal((await s.json('POST', '/api/go/live/ok', {}, null, H)).status, 200);
     assert.equal(got.length, n0 + 2, 'Entwarnung an Beat');
+    assert.equal(sms.length, 2); assert.deepEqual(sms[1].Recipients, sms[0].Recipients);
+    assert.match(sms[1].MessageText, /^Entwarnung von AFC Go: Lars hat gemeldet/);
     v = (await s.json('GET', `/api/l/${token}`)).json;
     assert.equal(v.state, 'landed'); assert.ok(v.sos.cleared);
 
@@ -142,12 +158,16 @@ test('Live-Link: anlegen, senden mit Schlüssel, öffentliche Seite, Landung mit
     assert.equal((await s.json('GET', `/api/l/${token}`)).status, 404);
     await s.json('POST', '/api/go/live/sos', { reason: 'knopf', lat: 46.7, lon: 7.8 }, null, H3);
     assert.equal((await s.json('GET', `/api/l/${token}`)).json.state, 'sos');
+    assert.equal(sms.length, 3, 'neuer Notfall: neue SMS');
     assert.equal((await s.json('GET', '/api/me', null, A)).json.prefs.station, false, 'Wetterstation abgewählt');
+    { const d = new DatabaseSync(path.join(s.dir, 'afc.sqlite')); const rows = d.prepare('SELECT * FROM sms_log').all(); d.close();
+      assert.deepEqual(rows.map(x => [x.kind, x.n, x.ok]), [['alarm', 2, 1], ['clear', 2, 1], ['alarm', 2, 1]]);
+      assert.ok(!JSON.stringify(rows).includes('5551234'), 'keine Nummern im Protokoll'); }
 
     // Ende
     assert.equal((await s.json('POST', '/api/go/live/end', {}, null, H3)).status, 200);
     assert.equal((await s.json('GET', '/api/go/live', null, A)).json.live, null);
-  } finally { await s.stop(); rx.close(); }
+  } finally { await s.stop(); rx.close(); sx.close(); }
 });
 
 test('Wetterstation aus der IGC-Datei: nur wer mitmacht', async () => {
