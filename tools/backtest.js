@@ -259,7 +259,7 @@ let grad = cache?.grad;
 if (!grad || !grad.GVE) {
   process.stdout.write('Druck Lugano/Zürich/Genf laden ');
   try {
-    grad = await history(FOEHN_POINTS, ['pressure_msl'], ['meteoswiss_icon_seamless', 'icon_seamless', 'best_match']);
+    grad = await history('druck', FOEHN_POINTS, ['pressure_msl'], ['meteoswiss_icon_seamless', 'icon_seamless', 'best_match']);
     const prev = JSON.parse(await fs.readFile(cacheFile, 'utf8'));
     prev.grad = grad;
     await fs.writeFile(cacheFile, JSON.stringify(prev));
