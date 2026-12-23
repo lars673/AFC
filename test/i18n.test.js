@@ -33,6 +33,9 @@ test('i18n: Windrichtungen (deutsch O = Ost, französisch und italienisch O = We
     assert.equal(fr(de), f, `fr ${de}`); assert.equal(it(de), i, `it ${de}`);
   }
   assert.equal(fr('SO/SSO/S'), 'SE/SSE/S', 'Listen von Richtungen');
+  assert.equal(fr('km/h SSW'), 'km/h SSO', 'Messwert mit Richtung');
+  assert.equal(it('12 km/h SO'), '12 km/h SE');
+  assert.equal(fr('Wind 12 km/h aus SO'), 'Vent 12 km/h du SE');
 });
 
 test('i18n: Muster, Satzteile, Namen und Unbekanntes', () => {

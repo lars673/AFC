@@ -97,8 +97,14 @@
   "(Wind erst nach zwei Kreisen)": [
    "go.js"
   ],
+  "(ziehen zum Verschieben)": [
+   "app-routen.js"
+  ],
   "{0} · {1} von {2} benutzt · {3}": [
    "app-gruppe.js"
+  ],
+  "{0} · {1}, Start {2} Uhr{3}": [
+   "app-routen.js"
   ],
   "{0} · bis {1} m": [
    "app-3d.js"
@@ -134,8 +140,8 @@
    "app-3d.js"
   ],
   "{0} {1} Uhr": [
-   "app-entscheid.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-entscheid.js"
   ],
   "{0} {1} Uhr, {2} {3}.": [
    "app-flugbuch.js"
@@ -154,6 +160,9 @@
   ],
   "{0} % unter 1 s · {1} % 1–3 s · {2} % über 3 s": [
    "app-gruppe.js"
+  ],
+  "{0} ab {1}": [
+   "lib/task.js"
   ],
   "{0} ab {1} Uhr": [
    "app-entscheid.js"
@@ -248,8 +257,8 @@
   "{0} für {1}, gerechnet vor dem Flug{2}. Ändert die Bewertung nicht.": [
    "app-flugbuch.js"
   ],
-  "{0} Gerechnet mit {1} (Gleitzahl {2}, {3} km/h){4}. {5} {6} Kabel und Hindernisse rechnet die Route nicht ein.": [
-   "app-karte.js"
+  "{0} Gerechnet mit {1} (Gleitzahl {2}, {3} km/h){4}. {5} {6} {7} Die Route ist eine Planung, kein Fluginstrument.": [
+   "app-routen.js"
   ],
   "{0} h · {1} Flüge": [
    "app-flugbuch.js"
@@ -297,6 +306,9 @@
   "{0} Kabel und Seilbahnen im Ausschnitt (BAZL, nur meldepflichtige).": [
    "app-3d.js"
   ],
+  "{0} km · {1} · {2} m über Grund": [
+   "app-routen.js"
+  ],
   "{0} km Gleitflug ohne brauchbare Thermik: mit voller Höhe einsteigen": [
    "lib/route.js"
   ],
@@ -327,11 +339,15 @@
   "{0} km/h, Böen {1}": [
    "app-gruppe.js"
   ],
+  "{0} kommt kein Startplatz in Frage (Score unter 55 oder gesperrt). Schau in den Wochenblick oder plane einen anderen Tag.": [
+   "app-flugtag.js"
+  ],
   "{0} kurze Fragen zu diesem Tag": [
    "app-gruppe.js"
   ],
   "{0} löschen": [
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-routen.js"
   ],
   "{0} m · {1} km vom Start · {2}{3}": [
    "app-dialoge.js"
@@ -373,9 +389,9 @@
    "app-entscheid.js"
   ],
   "{0} öffnen": [
+   "app-3d.js",
    "app-entscheid.js",
-   "app-flugbuch.js",
-   "app-3d.js"
+   "app-flugbuch.js"
   ],
   "{0} Piloten": [
    "app-gruppe.js"
@@ -411,8 +427,8 @@
    "app-entscheid.js"
   ],
   "{0} Startplätze": [
-   "app-plaetze.js",
-   "app-filme.js"
+   "app-filme.js",
+   "app-plaetze.js"
   ],
   "{0} Startplätze hier": [
    "app-karte.js",
@@ -453,10 +469,10 @@
    "app-flugbuch.js"
   ],
   "{0} Uhr": [
-   "app-entscheid.js",
-   "app-karte.js",
+   "app-3d.js",
    "app-aktionen.js",
-   "app-3d.js"
+   "app-entscheid.js",
+   "app-karte.js"
   ],
   "{0} Uhr, {1}": [
    "app.js"
@@ -483,11 +499,11 @@
    "app-flugbuch.js"
   ],
   "{0} von {1}": [
-   "app-flugbuch.js",
-   "app-karte.js",
    "app-aktionen.js",
    "app-filme.js",
-   "app-gruppe.js"
+   "app-flugbuch.js",
+   "app-gruppe.js",
+   "app-karte.js"
   ],
   "{0} von {1} gesehen · Quiz {2}{3}": [
    "app-gruppe.js"
@@ -544,8 +560,8 @@
    "app-karte.js"
   ],
   "{0}–{1} Uhr": [
-   "app.js",
    "app-gruppe.js",
+   "app.js",
    "lib/logbook.js"
   ],
   "{0}–{1} Uhr · {2}": [
@@ -561,9 +577,6 @@
   "{0}, {1} {2}: Score {3} ({4}), {5}{6}.": [
    "app-filme.js"
   ],
-  "{0}, {1} Uhr · Uhrzeit mit dem Regler unten ändern": [
-   "app-karte.js"
-  ],
   "{0}, also auch auf dem iPhone in der Dateien-App.": [
    "app-flugbuch.js"
   ],
@@ -575,6 +588,9 @@
   ],
   "{0}, Stand {1} Uhr": [
    "app-dialoge.js"
+  ],
+  "{0}, Start {1} Uhr · Uhrzeit mit dem Regler unten ändern": [
+   "app-routen.js"
   ],
   "{0}: {1} {2}, {3} h. Total inklusive Flüge vor dem Flugbuch: {4} Flüge, {5} h.": [
    "app-flugbuch.js"
@@ -666,6 +682,9 @@
   "{0}Bewahre diese": [
    "app-konto.js"
   ],
+  "{0}Letzte Verbindung ab {1}. {2}": [
+   "app-flugtag.js"
+  ],
   "{0}MyAFC ist eine KI und kann sich irren. Entscheide vor Ort.": [
    "app-flugbuch.js"
   ],
@@ -688,8 +707,8 @@
    "app-flugbuch.js"
   ],
   "+ Flug": [
-   "app-flugbuch.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-flugbuch.js"
   ],
   "+ Gruppe": [
    "app-gruppe.js"
@@ -725,14 +744,14 @@
    "lernen-ui.js"
   ],
   "2-digit": [
-   "app.js",
+   "app-3d.js",
+   "app-dialoge.js",
    "app-entscheid.js",
    "app-flugbuch.js",
-   "app-dialoge.js",
+   "app-gruppe.js",
    "app-karte.js",
    "app-plaetze.js",
-   "app-3d.js",
-   "app-gruppe.js",
+   "app.js",
    "go.js",
    "lib/luftstatus.js",
    "lib/igc.js"
@@ -803,9 +822,21 @@
   "90 Tage": [
    "app-gruppe.js"
   ],
+  "A nach B": [
+   "lib/task.js"
+  ],
   "ab": [
    "app-flugbuch.js",
-   "app-karte.js"
+   "app-flugtag.js",
+   "app-karte.js",
+   "app-routen.js",
+   "lib/task.js"
+  ],
+  "ab {0} · {1}, Start {2} Uhr": [
+   "app-routen.js"
+  ],
+  "ab {0} · {1}, Start {2} Uhr · Modus Sicher": [
+   "app-routen.js"
   ],
   "ab {0} m ü. M.": [
    "go.js"
@@ -832,11 +863,11 @@
    "lernen-ui.js"
   ],
   "Abbrechen": [
-   "app-flugbuch.js",
    "app-dialoge.js",
-   "app-konto.js",
    "app-filme.js",
+   "app-flugbuch.js",
    "app-gruppe.js",
+   "app-konto.js",
    "webcam3d.js"
   ],
   "Abdeckung je Region": [
@@ -847,6 +878,9 @@
   ],
   "Abends: Rückblick auf deinen Flug von heute": [
    "app-flugbuch.js"
+  ],
+  "Abfahrt {0}ab {1}{2}": [
+   "app-flugtag.js"
   ],
   "Abgebrochen": [
    "flugfilm.js"
@@ -864,9 +898,10 @@
    "app-konto.js"
   ],
   "AbortError": [
-   "app.js",
-   "app-flugbuch.js",
    "app-filme.js",
+   "app-flugbuch.js",
+   "app-routen.js",
+   "app.js",
    "flugfilm.js"
   ],
   "Abriss": [
@@ -891,8 +926,8 @@
    "app-dialoge.js"
   ],
   "Admin": [
-   "app-konto.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-konto.js"
   ],
   "Adresse der Webcam für diesen Startplatz (beginnt mit https://). Alle in der Gruppe sehen sie dann. Am besten die Adresse des Bildes: im Browser lange auf das Webcam-Bild drücken und «Bildadresse kopieren» wählen. Dann zeigt AFC das Bild direkt an. Leer lassen zum Entfernen.": [
    "app-dialoge.js"
@@ -991,6 +1026,9 @@
   "AFC rechnet mit deinen persönlichen Grenzen aus deinen Flügen": [
    "app-entscheid.js"
   ],
+  "AFC rechnet Runden in alle Richtungen …": [
+   "app-routen.js"
+  ],
   "AFC rechnet wieder für dich persönlich": [
    "app-aktionen.js"
   ],
@@ -1006,6 +1044,9 @@
   ],
   "AFC sagte für {0}–{1} Uhr: Score {2}, Wind {3} km/h{4}, Böen {5}{6}{7}.": [
    "app-flugbuch.js"
+  ],
+  "AFC sucht den besten Plan: Wetter, Bahnen, Anreise und Heimweg …": [
+   "app-flugtag.js"
   ],
   "AFC teilt das Kontingent selber über den Tag ein (Plan: {0}, Rest ist Reserve). Wie viele Leute AFC brauchen, spielt keine Rolle: die Prognose wird einmal für alle geholt. {1} Der Zähler beginnt um {2} Uhr neu.{3}": [
    "app-flugbuch.js"
@@ -1178,6 +1219,9 @@
    "app-3d.js",
    "app-filme.js"
   ],
+  "Am Startplatz {0}": [
+   "app-flugtag.js"
+  ],
   "An {0} weiteren {1} sammelt AFC noch Rückmeldungen (ab 3 pro Platz).": [
    "app-gruppe.js"
   ],
@@ -1218,8 +1262,9 @@
    "go.js"
   ],
   "ändern": [
-   "app-entscheid.js",
    "app-dialoge.js",
+   "app-entscheid.js",
+   "app-flugtag.js",
    "app-konto.js"
   ],
   "Ändern": [
@@ -1246,8 +1291,8 @@
   "Animation": [
    "lernen-ui.js"
   ],
-  "Ankunft über Grund": [
-   "app-karte.js"
+  "Ankunft am Ziel": [
+   "app-routen.js"
   ],
   "Anmelden": [
    "app-konto.js"
@@ -1255,9 +1300,12 @@
   "Anpassen": [
    "app-flugbuch.js"
   ],
+  "Anreise {0}": [
+   "app-flugtag.js"
+  ],
   "Ansicht": [
-   "app-flugbuch.js",
    "app-3d.js",
+   "app-flugbuch.js",
    "app-gruppe.js"
   ],
   "Anströmung": [
@@ -1286,6 +1334,9 @@
   ],
   "ArrowRight": [
    "app-entscheid.js"
+  ],
+  "Art der Route": [
+   "app-routen.js"
   ],
   "Auf dem Mac «AFC aktualisieren» doppelklicken.": [
    "app-flugbuch.js"
@@ -1317,6 +1368,9 @@
   ],
   "Auf viele weitere schöne Flüge": [
    "app-filme.js"
+  ],
+  "Aufgabe (über die Ringe)": [
+   "app-routen.js"
   ],
   "Auflagen": [
    "index.html"
@@ -1355,11 +1409,11 @@
    "app-flugbuch.js"
   ],
   "aus": [
-   "app-flugbuch.js",
-   "app-dialoge.js",
-   "app-konto.js",
    "app-3d.js",
-   "app-gruppe.js"
+   "app-dialoge.js",
+   "app-flugbuch.js",
+   "app-gruppe.js",
+   "app-konto.js"
   ],
   "aus {0}; die Prognose sagte": [
    "app-dialoge.js"
@@ -1404,8 +1458,8 @@
    "webcam3d.js"
   ],
   "Ausrüstung": [
-   "app-flugbuch.js",
    "app-aktionen.js",
+   "app-flugbuch.js",
    "app-konto.js"
   ],
   "Ausrüstung bearbeiten": [
@@ -1433,9 +1487,12 @@
   "Austausch wird geladen …": [
    "app-gruppe.js"
   ],
+  "Auto": [
+   "app-flugtag.js"
+  ],
   "Automatisch": [
-   "app-flugbuch.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-flugbuch.js"
   ],
   "Automatisch angleichen": [
    "webcam3d.js"
@@ -1451,11 +1508,11 @@
    "flugfilm.js"
   ],
   "Basis": [
-   "app-entscheid.js",
-   "app-flugbuch.js",
-   "app-dialoge.js",
    "app-3d.js",
-   "app-filme.js"
+   "app-dialoge.js",
+   "app-entscheid.js",
+   "app-filme.js",
+   "app-flugbuch.js"
   ],
   "Basis in km": [
    "app-entscheid.js"
@@ -1580,8 +1637,8 @@
    "flugfilm.js"
   ],
   "Bergwind": [
-   "app-dialoge.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-dialoge.js"
   ],
   "Bergwind: talabwärts": [
    "lernen-ui.js"
@@ -1595,12 +1652,15 @@
   "Beste": [
    "app-entscheid.js"
   ],
+  "Bester Plan:": [
+   "app-flugtag.js"
+  ],
   "Bester Score und bestes Fenster je Tag. Antippen öffnet den Startplatz an diesem Tag.": [
    "app-entscheid.js"
   ],
   "bester Start": [
-   "app-entscheid.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-entscheid.js"
   ],
   "Bester Start": [
    "app-entscheid.js",
@@ -1695,8 +1755,8 @@
    "app-gruppe.js"
   ],
   "bis": [
-   "app-karte.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-karte.js"
   ],
   "bis (kg)": [
    "app-konto.js"
@@ -1713,6 +1773,9 @@
   "bis {0} Uhr": [
    "app-dialoge.js"
   ],
+  "Bis dahin bleiben dir {0} Reserve.": [
+   "app-flugtag.js"
+  ],
   "bis ich sie lösche": [
    "app-gruppe.js"
   ],
@@ -1724,8 +1787,8 @@
   ],
   "Bise": [
    "app-entscheid.js",
-   "app-flugbuch.js",
    "app-filme.js",
+   "app-flugbuch.js",
    "lernen-ui.js"
   ],
   "Bise (Kloten–Genf)": [
@@ -1839,18 +1902,18 @@
    "app-plaetze.js"
   ],
   "Böen": [
-   "app-entscheid.js",
-   "app-flugbuch.js",
-   "app-dialoge.js",
-   "app-karte.js",
-   "app-plaetze.js",
    "app-3d.js",
+   "app-dialoge.js",
+   "app-entscheid.js",
    "app-filme.js",
-   "app-gruppe.js"
+   "app-flugbuch.js",
+   "app-gruppe.js",
+   "app-karte.js",
+   "app-plaetze.js"
   ],
   "Böen {0}": [
-   "app-karte.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-karte.js"
   ],
   "Böen bis {0} km/h, über deiner eigenen Grenze von {1} km/h": [
    "lib/pilot.js"
@@ -1951,12 +2014,19 @@
   "Code aus der App oder Notfall-Code": [
    "app-konto.js"
   ],
+  "Code kopieren": [
+   "app-routen.js"
+  ],
+  "Code kopiert": [
+   "app-routen.js"
+  ],
   "Content-Type": [
-   "app.js",
-   "app-flugbuch.js",
-   "app-dialoge.js",
    "app-aktionen.js",
-   "app-konto.js"
+   "app-dialoge.js",
+   "app-flugbuch.js",
+   "app-konto.js",
+   "app-routen.js",
+   "app.js"
   ],
   "DABS und NOTAM (Skyguide)": [
    "app-flugbuch.js"
@@ -2002,6 +2072,12 @@
   ],
   "Danke! Lars hat deine Rückmeldung.": [
    "app-konto.js"
+  ],
+  "dann zeigt AFC hier den Heimweg ab dem Ziel und die letzte Verbindung.": [
+   "app-flugtag.js"
+  ],
+  "Darauf achten": [
+   "app-routen.js"
   ],
   "Daraus rechnet AFC deine Stufe (Vorsichtig, Normal, Erfahren) und damit deine Wind- und Böengrenzen.": [
    "app-konto.js"
@@ -2085,8 +2161,8 @@
   ],
   "Datenquellen": [
    "index.html",
-   "app-flugbuch.js",
    "app-aktionen.js",
+   "app-flugbuch.js",
    "app-konto.js"
   ],
   "Datenquellen anzeigen": [
@@ -2100,8 +2176,8 @@
    "app-konto.js"
   ],
   "Datenschutzerklärung": [
-   "app.js",
-   "app-flugbuch.js"
+   "app-flugbuch.js",
+   "app.js"
   ],
   "Datum": [
    "app-flugbuch.js",
@@ -2139,8 +2215,8 @@
    "app-flugbuch.js"
   ],
   "Dein Fluglehrer": [
-   "app-konto.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-konto.js"
   ],
   "Dein Flugstil ist gemischt: AFC wertet Thermik und ruhige Luft wie für alle.": [
    "app-flugbuch.js"
@@ -2360,6 +2436,9 @@
   "Die Auswertung braucht etwa einen Tag Laufzeit, bis genug Vergleiche vorliegen.": [
    "app-flugbuch.js"
   ],
+  "Die Bahn fährt an diesem Tag nicht: nur zu Fuss oder mit Shuttle.": [
+   "app-flugtag.js"
+  ],
   "Die Besten heute": [
    "app-filme.js"
   ],
@@ -2396,6 +2475,9 @@
   "Die Lerninhalte laden noch …": [
    "lernen-ui.js"
   ],
+  "Die Linie ist zu kurz. Nochmals zeichnen oder Punkte antippen.": [
+   "app-routen.js"
+  ],
   "Die Liste gilt für heute und wird morgen zurückgesetzt.": [
    "app-flugbuch.js"
   ],
@@ -2420,10 +2502,16 @@
   "Die Prognose traf: dein höchster Bart ging um {0} Uhr bis {1} m, vorhergesagt waren {2} m.": [
    "app-flugbuch.js"
   ],
+  "Die Punkte liegen zu weit auseinander für ein Gebiet (rund 80 × 120 km). Teile die Route in zwei Teile.": [
+   "app-routen.js"
+  ],
   "Die Säule ist neu und wird jetzt an Flügen und am Wetterballon Payerne geprüft; der Score rechnet noch wie bisher.": [
    "app-karte.js"
   ],
   "Die Sicherung auf dem Mac (AFC/data/backups/flugbuch) läuft trotzdem.": [
+   "app-flugbuch.js"
+  ],
+  "Die Sicherung liegt auf dem Server und ist Teil der täglichen Datenbank-Sicherung. Mit «Sicherungsdatei» hast du zusätzlich eine eigene Kopie.": [
    "app-flugbuch.js"
   ],
   "Die Sicherung{0} enthält {1} Flüge und {2} Ausrüstungsteile. Gleiche Flüge werden durch den Stand aus der Sicherung ersetzt, fehlende kommen dazu, nichts wird gelöscht. Vorher macht AFC eine Sicherheitskopie.": [
@@ -2524,6 +2612,9 @@
   "Drei Angaben, dann passt AFC Wind- und Böengrenzen an dich an.": [
    "app-konto.js"
   ],
+  "Dreieck": [
+   "lib/task.js"
+  ],
   "Druck Lugano minus Zürich {0} hPa": [
    "app-entscheid.js"
   ],
@@ -2556,6 +2647,12 @@
   ],
   "Du hast schon {0} gebracht, danke!": [
    "app-gruppe.js"
+  ],
+  "Du kommst erst spät im Fenster an. Früher fahren lohnt sich.": [
+   "app-flugtag.js"
+  ],
+  "Du kommst nach der letzten Bergfahrt ({0}) an.": [
+   "app-flugtag.js"
   ],
   "Du siehst die Beiträge und Briefings dann nicht mehr. Mit dem Link kommst du wieder hinein.": [
    "app-aktionen.js"
@@ -2614,6 +2711,9 @@
   ],
   "ein": [
    "app-konto.js"
+  ],
+  "Ein Dreieck braucht drei Punkte": [
+   "lib/task.js"
   ],
   "Ein feines Tippen beim Antippen, beim Ziehen der Liste und am Zeitregler. Auf dem iPhone ab iOS 18, auf Android überall.": [
    "app-flugbuch.js"
@@ -2740,8 +2840,8 @@
    "app-aktionen.js"
   ],
   "Entfernen": [
-   "app-dialoge.js",
    "app-aktionen.js",
+   "app-dialoge.js",
    "app-gruppe.js"
   ],
   "Entfernt": [
@@ -2765,8 +2865,8 @@
    "app-gruppe.js"
   ],
   "Erfahren": [
-   "app.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app.js"
   ],
   "Erfahrung": [
    "app-entscheid.js"
@@ -2816,6 +2916,9 @@
   "Escape": [
    "go.js"
   ],
+  "etwa {0} min (geschätzt, ohne Fahrplan).": [
+   "app-flugtag.js"
+  ],
   "Etwas Bewölkung, die Sonne kommt nur teilweise durch": [
    "app-karte.js"
   ],
@@ -2823,14 +2926,17 @@
    "app-karte.js"
   ],
   "Export fehlgeschlagen:": [
-   "app-flugbuch.js",
-   "app-aktionen.js"
+   "app-aktionen.js",
+   "app-flugbuch.js"
   ],
   "Fahrplan": [
    "app-dialoge.js"
   ],
   "Fahrplan {0}, Stand {1}.{2}.": [
    "app-dialoge.js"
+  ],
+  "FAI-Dreieck": [
+   "lib/task.js"
   ],
   "Farben: unter 10 blau, 10 bis 20 grün, 20 bis 30 gelb, 30 bis 40 orange, ab 40 rot": [
    "index.html"
@@ -2845,10 +2951,10 @@
    "app-3d.js"
   ],
   "Favorit": [
-   "app-entscheid.js",
-   "app-flugbuch.js",
+   "app-3d.js",
    "app-aktionen.js",
-   "app-3d.js"
+   "app-entscheid.js",
+   "app-flugbuch.js"
   ],
   "Favorit entfernen": [
    "app.js"
@@ -2860,12 +2966,12 @@
    "app-flugbuch.js"
   ],
   "Fehler": [
-   "app-flugbuch.js",
-   "app-dialoge.js",
-   "app-karte.js",
    "app-aktionen.js",
-   "app-konto.js",
-   "app-gruppe.js"
+   "app-dialoge.js",
+   "app-flugbuch.js",
+   "app-gruppe.js",
+   "app-karte.js",
+   "app-konto.js"
   ],
   "Fehler {0}": [
    "app-dialoge.js",
@@ -2898,13 +3004,16 @@
   "Fenster": [
    "app-entscheid.js"
   ],
+  "Fenster {0}-{1} Uhr. Landung {2}. Vor dem Start selbst entscheiden.": [
+   "app-flugtag.js"
+  ],
   "Fenster {0}–{1} Uhr": [
    "app-gruppe.js"
   ],
   "Fertig": [
    "app-flugbuch.js",
-   "app-konto.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-konto.js"
   ],
   "Fertig bei {0} bewerteten Flügen von mindestens {1} Piloten an mindestens {2} Tagen. Stand: {3} %.": [
    "app-gruppe.js"
@@ -2919,8 +3028,8 @@
    "app-filme.js"
   ],
   "Film lädt {0} von {1} Bildern": [
-   "app-karte.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-karte.js"
   ],
   "Firefox": [
    "app-konto.js"
@@ -2934,6 +3043,9 @@
   "Flächenbelastung {0}{1}.": [
    "app-konto.js"
   ],
+  "Flaches Dreieck": [
+   "lib/task.js"
+  ],
   "flaches Gelände in der Sonne": [
    "app-karte.js"
   ],
@@ -2946,6 +3058,12 @@
   "Fliege seit (Jahr)": [
    "app-konto.js"
   ],
+  "Fliegen {0} (Score {1})": [
+   "app-flugtag.js"
+  ],
+  "Fliegen bis etwa {0}": [
+   "app-flugtag.js"
+  ],
   "Fliegt ihr zusammen?": [
    "app-gruppe.js"
   ],
@@ -2953,10 +3071,10 @@
    "app-gruppe.js"
   ],
   "Flug": [
-   "app-flugbuch.js",
-   "app-aktionen.js",
    "app-3d.js",
+   "app-aktionen.js",
    "app-filme.js",
+   "app-flugbuch.js",
    "app-gruppe.js"
   ],
   "Flug abspielen": [
@@ -3019,10 +3137,10 @@
    "app-aktionen.js"
   ],
   "Flüge": [
-   "app-flugbuch.js",
-   "app-konto.js",
    "app-filme.js",
-   "app-gruppe.js"
+   "app-flugbuch.js",
+   "app-gruppe.js",
+   "app-konto.js"
   ],
   "Flüge ({0})": [
    "app-3d.js"
@@ -3084,6 +3202,9 @@
   "Flugfilm: Spur zu kurz": [
    "flugfilm-regie.js"
   ],
+  "Flughöhe": [
+   "app-routen.js"
+  ],
   "Flugjahr {0}": [
    "app-filme.js"
   ],
@@ -3121,8 +3242,8 @@
    "app-konto.js"
   ],
   "Flugstunden je Monat": [
-   "app-flugbuch.js",
-   "app-filme.js"
+   "app-filme.js",
+   "app-flugbuch.js"
   ],
   "Flugstunden letzte 12 Monate": [
    "app-flugbuch.js",
@@ -3130,9 +3251,19 @@
   ],
   "Flugtag": [
    "index.html",
+   "app-filme.js",
    "app-flugbuch.js",
-   "app-konto.js",
-   "app-filme.js"
+   "app-flugtag.js",
+   "app-konto.js"
+  ],
+  "Flugtag {0}": [
+   "app-flugtag.js"
+  ],
+  "Flugtag {0} planen": [
+   "app-flugtag.js"
+  ],
+  "Flugtag {0}: {1} (Score {2}), Abfahrt {3}, fliegen ab {4}, Landung {5}, heim um {6}. Kommst du mit? (AFC)": [
+   "app-flugtag.js"
   ],
   "Flugtag mit Fragezeichen": [
    "app-filme.js"
@@ -3149,16 +3280,16 @@
   "Flugzeit": [
    "go.js"
   ],
-  "Flugzeit (Schätzung)": [
-   "app-karte.js"
+  "Flugzeit · {0} km geflogen": [
+   "app-routen.js"
   ],
   "Flugzeit total": [
    "app-flugbuch.js"
   ],
   "Föhn": [
    "app-entscheid.js",
-   "app-flugbuch.js",
    "app-filme.js",
+   "app-flugbuch.js",
    "lernen-ui.js"
   ],
   "Föhn (Lugano–Kloten)": [
@@ -3224,6 +3355,12 @@
   "Frage an MyAFC": [
    "app-flugbuch.js"
   ],
+  "Frei": [
+   "lib/task.js"
+  ],
+  "Freie Strecke": [
+   "lib/task.js"
+  ],
   "Freigeschaltet: kann jetzt in «Gruppe» eine Klasse einrichten": [
    "app-aktionen.js"
   ],
@@ -3242,6 +3379,9 @@
   "früher": [
    "app-entscheid.js"
   ],
+  "Früher starten oder kürzere Route wählen.": [
+   "app-flugtag.js"
+  ],
   "Frühere Flüge vom selben Startplatz:": [
    "app-3d.js"
   ],
@@ -3259,6 +3399,9 @@
   ],
   "Für alle Piloten mit einem AFC-Konto.": [
    "app-gruppe.js"
+  ],
+  "Für Anreise und Heimweg braucht AFC deinen Wohnort oder Abfahrtsort. Er bleibt nur auf diesem Gerät.": [
+   "app-flugtag.js"
   ],
   "Für das Admin-Konto bleibt der zweite Schritt eingeschaltet.": [
    "app-konto.js"
@@ -3288,8 +3431,8 @@
    "app-dialoge.js"
   ],
   "für dich angepasst": [
-   "app-entscheid.js",
-   "app-dialoge.js"
+   "app-dialoge.js",
+   "app-entscheid.js"
   ],
   "Für dich:": [
    "app-dialoge.js"
@@ -3334,8 +3477,8 @@
    "app-flugbuch.js"
   ],
   "Für Profis": [
-   "app-entscheid.js",
-   "app-dialoge.js"
+   "app-dialoge.js",
+   "app-entscheid.js"
   ],
   "Für Schüler geeignet": [
    "app-gruppe.js"
@@ -3348,6 +3491,9 @@
   ],
   "Für wie viele Personen soll der Gruppenlink gelten? (2 bis 50)": [
    "app-gruppe.js"
+  ],
+  "Für XCTrack und Co.": [
+   "app-routen.js"
   ],
   "Ganze Schweiz": [
    "app-plaetze.js"
@@ -3537,23 +3683,33 @@
   "Gerechnet aus offenen Höhendaten mit rund 30 m Auflösung.": [
    "app-plaetze.js"
   ],
+  "Gerechnet mit Thermik, Wind, Lufträumen und Landeplätzen der gewählten Stunde. Antippen, dann Punkte verschieben.": [
+   "app-routen.js"
+  ],
   "Gerechnet wie für Schüler (Stufe «Vorsichtig»). {0}": [
    "app-gruppe.js"
   ],
   "gern in den Gruppenchat": [
    "app-gruppe.js"
   ],
+  "geschätzt": [
+   "app-flugtag.js"
+  ],
   "Gesendete Briefings": [
    "app-gruppe.js"
   ],
   "Gespeichert": [
-   "app-flugbuch.js",
    "app-aktionen.js",
+   "app-flugbuch.js",
+   "app-gruppe.js",
    "app-konto.js",
-   "app-gruppe.js"
+   "app-routen.js"
   ],
   "Gespeichert: Stufe «{0}»": [
    "app-flugbuch.js"
+  ],
+  "Gespeicherte Routen gibt es mit einem Konto": [
+   "app-routen.js"
   ],
   "Gespeicherter Stand ohne Empfang, nicht für den Startentscheid verwenden.": [
    "app-filme.js"
@@ -3565,8 +3721,8 @@
    "app-plaetze.js"
   ],
   "Gestern": [
-   "app.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app.js"
   ],
   "Gestrichelt: Gegenanflug und Queranflug, grün: Endanflug zum Landepunkt. Der blaue Pfeil zeigt, wohin der Wind weht.{0}": [
    "app-dialoge.js"
@@ -3618,7 +3774,7 @@
    "app-karte.js"
   ],
   "Gleitflug": [
-   "app-karte.js"
+   "app-routen.js"
   ],
   "Gleitschirm": [
    "app-3d.js"
@@ -3767,10 +3923,26 @@
    "app-aktionen.js"
   ],
   "Hauptlandeplatz": [
-   "app-dialoge.js"
+   "app-dialoge.js",
+   "app-flugtag.js"
   ],
   "Hausgebiete": [
    "app-konto.js"
+  ],
+  "Heimweg": [
+   "app-flugtag.js"
+  ],
+  "Heimweg nach {0}": [
+   "app-flugtag.js"
+  ],
+  "Heimweg nach {0}:": [
+   "app-flugtag.js"
+  ],
+  "Heimweg wird gesucht …": [
+   "app-flugtag.js"
+  ],
+  "Heimweg{0}": [
+   "app-flugtag.js"
   ],
   "Hell": [
    "app-flugbuch.js"
@@ -3781,14 +3953,15 @@
   "heute": [
    "app-entscheid.js",
    "app-flugbuch.js",
+   "app-flugtag.js",
    "app-gruppe.js"
   ],
   "Heute": [
-   "app.js",
    "app-entscheid.js",
    "app-flugbuch.js",
+   "app-gruppe.js",
    "app-plaetze.js",
-   "app-gruppe.js"
+   "app.js"
   ],
   "Heute auf einen Blick": [
    "index.html"
@@ -3804,6 +3977,9 @@
   ],
   "Heute geflogen? Wie lag AFC am {0}?": [
    "app-flugbuch.js"
+  ],
+  "Heute geht ab hier keine sichere Runde auf. Ein Abgleiter oder ein anderer Startplatz ist besser.": [
+   "app-routen.js"
   ],
   "Heute hat noch niemand einen Flug oder «nicht gestartet» eingetragen.": [
    "app-gruppe.js"
@@ -3883,6 +4059,9 @@
   "Himmel über {0} als 3D-Bild: Licht, Wolken und Wind {1}. Seitlich ziehen schaut dich um, antippen zeigt den Blick vom Start.": [
    "app-3d.js"
   ],
+  "Hin und zurück": [
+   "lib/task.js"
+  ],
   "Hindernis": [
    "app-karte.js",
    "app-plaetze.js"
@@ -3907,8 +4086,8 @@
    "index.html"
   ],
   "Hinweis": [
-   "app-plaetze.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-plaetze.js"
   ],
   "Hinweis-Fenster": [
    "app-gruppe.js"
@@ -3986,6 +4165,9 @@
   ],
   "Höhenprofil {0} bis {1} m": [
    "app-flugbuch.js"
+  ],
+  "Höhenprofil der Route: Gelände, Flughöhe, Thermik und Lufträume": [
+   "app-routen.js"
   ],
   "Höhenwind": [
    "app-entscheid.js"
@@ -4129,6 +4311,9 @@
   "In 3D ausrichten": [
    "app-dialoge.js"
   ],
+  "In AFC Go fliegen": [
+   "app-routen.js"
+  ],
   "In Ausbildung (Schülerausweis)": [
    "app-konto.js"
   ],
@@ -4137,6 +4322,9 @@
   ],
   "In Authenticator-App öffnen": [
    "app-konto.js"
+  ],
+  "In den Kalender": [
+   "app-flugtag.js"
   ],
   "in der Gruppe": [
    "app-gruppe.js"
@@ -4179,18 +4367,21 @@
    "app-plaetze.js"
   ],
   "in Prüfung": [
-   "app-plaetze.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-plaetze.js"
   ],
   "In Scriptable oben rechts auf": [
    "app-flugbuch.js"
+  ],
+  "in sehr dichten Gebieten nicht alle": [
+   "app-routen.js"
   ],
   "Inversion": [
    "lernen-ui.js"
   ],
   "Inversion ab": [
-   "app-entscheid.js",
-   "app-dialoge.js"
+   "app-dialoge.js",
+   "app-entscheid.js"
   ],
   "ist {0} am besten: {1}, {2}.": [
    "app-entscheid.js"
@@ -4259,12 +4450,12 @@
    "app-entscheid.js"
   ],
   "jetzt": [
-   "app-entscheid.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-entscheid.js"
   ],
   "Jetzt": [
-   "app-karte.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-karte.js"
   ],
   "jetzt «{0}»{1}. {2}": [
    "app-gruppe.js"
@@ -4324,13 +4515,20 @@
   ],
   "Kabel": [
    "index.html",
-   "app-dialoge.js",
    "app-3d.js",
+   "app-dialoge.js",
+   "app-routen.js",
    "go.js",
    "lib/go.js"
   ],
   "Kabel auf der Karte zeigen": [
    "app-karte.js"
+  ],
+  "Kabel bis {0} m ü. M. unter der Route: mindestens {1} m darüber bleiben": [
+   "lib/route.js"
+  ],
+  "Kabel fehlen in dieser Rechnung.": [
+   "app-routen.js"
   ],
   "Kabel oder Leitung": [
    "app-karte.js"
@@ -4344,6 +4542,9 @@
   "Kabel und Hindernisse": [
    "app-dialoge.js",
    "app-karte.js"
+  ],
+  "Kabel und Hindernisse (BAZL, nur meldepflichtige) sind eingerechnet{0}.": [
+   "app-routen.js"
   ],
   "Kabel und Hindernisse (BAZL)": [
    "index.html",
@@ -4416,8 +4617,8 @@
   ],
   "kaum": [
    "app-entscheid.js",
-   "app-karte.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-karte.js"
   ],
   "Kaum Wind": [
    "go.js"
@@ -4431,11 +4632,14 @@
   "Kein Empfang: gespeicherter Stand von {0}.": [
    "app-dialoge.js"
   ],
+  "kein FAI": [
+   "app-routen.js"
+  ],
   "kein Fenster": [
-   "app.js",
    "app-entscheid.js",
+   "app-filme.js",
    "app-karte.js",
-   "app-filme.js"
+   "app.js"
   ],
   "Kein Flug aufgezeichnet": [
    "go.js"
@@ -4510,10 +4714,10 @@
    "app-gruppe.js"
   ],
   "keine Bewertung": [
-   "app.js",
    "app-entscheid.js",
    "app-karte.js",
-   "app-plaetze.js"
+   "app-plaetze.js",
+   "app.js"
   ],
   "Keine Bewertung": [
    "app-filme.js"
@@ -4557,8 +4761,8 @@
   "Keine K.-o.-Faktoren in der Region. Kaltfront, Gewitter, Föhn und Bise sind unauffällig.": [
    "app-entscheid.js"
   ],
-  "Keine kritischen Stellen gefunden: Thermik, Arbeitshöhe, Wind und Landeplätze passen auf der ganzen Strecke.": [
-   "app-karte.js"
+  "Keine kritischen Stellen: Thermik, Arbeitshöhe, Wind, Kabel und Landeplätze passen auf der ganzen Strecke.": [
+   "app-routen.js"
   ],
   "Keine Landeplätze im Umkreis von 25 km bekannt.": [
    "go.js"
@@ -4579,7 +4783,7 @@
    "app-karte.js"
   ],
   "Keine Route gefunden": [
-   "app-karte.js"
+   "app-routen.js"
   ],
   "Keine sichere Übereinstimmung gefunden. Bitte von Hand ausrichten (Berge im Foto sichtbar?).": [
    "webcam3d.js"
@@ -4606,12 +4810,15 @@
    "app-karte.js"
   ],
   "Keine Verbindung": [
-   "app.js",
    "app-dialoge.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app.js"
   ],
   "Keine Verbindung ({0})": [
    "app-entscheid.js"
+  ],
+  "Keine Verbindung gefunden.": [
+   "app-flugtag.js"
   ],
   "Keine Verbindung. MyAFC braucht Internet.": [
    "app-flugbuch.js"
@@ -4723,8 +4930,11 @@
   ],
   "Kopieren": [
    "app-flugbuch.js",
-   "app-konto.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-konto.js"
+  ],
+  "Kopieren ging nicht": [
+   "app-routen.js"
   ],
   "Kopiert. Jetzt im Mac-Fenster einfügen.": [
    "app-gruppe.js"
@@ -4750,9 +4960,6 @@
   "Kriterium": [
    "app-dialoge.js"
   ],
-  "Kritische Stellen": [
-   "app-karte.js"
-  ],
   "Kurz einrichten": [
    "app-dialoge.js",
    "app-konto.js"
@@ -4765,6 +4972,9 @@
   ],
   "Kurzbewertung": [
    "app-flugbuch.js"
+  ],
+  "Kürzester Schenkel {0} %, FAI braucht 28 %": [
+   "lib/task.js"
   ],
   "Lade …": [
    "app-gruppe.js"
@@ -4808,8 +5018,8 @@
    "app-plaetze.js"
   ],
   "Landeplatz": [
-   "app-flugbuch.js",
    "app-dialoge.js",
+   "app-flugbuch.js",
    "app-karte.js",
    "app-plaetze.js",
    "lib/logbook.js"
@@ -4841,15 +5051,19 @@
    "index.html"
   ],
   "Landevolte": [
-   "app-plaetze.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-plaetze.js"
   ],
   "Landewind Wind / Böen km/h": [
    "app-dialoge.js"
   ],
   "Landung": [
+   "app-3d.js",
    "app-flugbuch.js",
-   "app-3d.js"
+   "app-flugtag.js"
+  ],
+  "Landung {0}": [
+   "app-flugtag.js"
   ],
   "Landung {0} m höher als der Start": [
    "app-flugbuch.js"
@@ -4901,8 +5115,8 @@
   ],
   "Lee": [
    "index.html",
-   "app-karte.js",
    "app-3d.js",
+   "app-karte.js",
    "lernen-ui.js"
   ],
   "Lee hinter den Kreten, Wind und Kabel.": [
@@ -4924,8 +5138,8 @@
    "app-karte.js"
   ],
   "Letzte 2 Stunden abspielen": [
-   "app-karte.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-karte.js"
   ],
   "letzte 30 Tage": [
    "app-gruppe.js"
@@ -4948,6 +5162,9 @@
   "Letzte Sicherung:": [
    "app-flugbuch.js"
   ],
+  "Letzte Verbindung {0}": [
+   "app-flugtag.js"
+  ],
   "Letzter Check": [
    "app-flugbuch.js"
   ],
@@ -4966,6 +5183,9 @@
   "Link für ein neues Passwort": [
    "app-gruppe.js"
   ],
+  "Link kopiert": [
+   "app-routen.js"
+  ],
   "Link kopiert. Jetzt in WhatsApp einfügen.": [
    "app-gruppe.js"
   ],
@@ -4976,8 +5196,8 @@
    "app-gruppe.js"
   ],
   "links": [
-   "app-dialoge.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-dialoge.js"
   ],
   "Linksvolte": [
    "app-dialoge.js"
@@ -5017,8 +5237,8 @@
    "app-gruppe.js"
   ],
   "Löschen": [
-   "app-flugbuch.js",
    "app-aktionen.js",
+   "app-flugbuch.js",
    "app-gruppe.js"
   ],
   "Löschen fehlgeschlagen:": [
@@ -5048,8 +5268,9 @@
   ],
   "Luftraum": [
    "index.html",
+   "app-aktionen.js",
    "app-karte.js",
-   "app-aktionen.js"
+   "app-routen.js"
   ],
   "Luftraum {0} über dir": [
    "go.js"
@@ -5069,13 +5290,13 @@
    "index.html"
   ],
   "Lufträume (SHV) sind": [
-   "app-karte.js"
+   "app-routen.js"
   ],
   "Lufträume (SHV) sind berücksichtigt": [
-   "app-karte.js"
+   "app-routen.js"
   ],
   "Lufträume fehlen in dieser Route": [
-   "app-karte.js"
+   "app-routen.js"
   ],
   "Lufträume und Wildschutz (SHV)": [
    "app-flugbuch.js"
@@ -5102,8 +5323,8 @@
    "app-karte.js"
   ],
   "m über Grund": [
-   "app-karte.js",
    "app-3d.js",
+   "app-karte.js",
    "go.js"
   ],
   "m über Grund (höchster Punkt)": [
@@ -5181,8 +5402,9 @@
   ],
   "Mein Standort": [
    "index.html",
-   "app-karte.js",
-   "app-aktionen.js"
+   "app-aktionen.js",
+   "app-flugtag.js",
+   "app-karte.js"
   ],
   "Meine Daten exportieren": [
    "app-flugbuch.js"
@@ -5210,6 +5432,12 @@
   ],
   "Meine Region": [
    "app-plaetze.js"
+  ],
+  "Meine Route": [
+   "lib/task.js"
+  ],
+  "Meine Routen": [
+   "app-routen.js"
   ],
   "Meine Startplätze": [
    "app-entscheid.js"
@@ -5295,9 +5523,15 @@
   "mich mitzählen": [
    "app-gruppe.js"
   ],
+  "Mindestens Start und Ziel setzen": [
+   "lib/route.js"
+  ],
   "Minuten": [
    "app-flugbuch.js",
    "lib/logbook.js"
+  ],
+  "Mit «geschätzt» markierte Zeiten sind grob: vor der Abfahrt im Fahrplan prüfen.": [
+   "app-flugtag.js"
   ],
   "Mit «SLF»: 30-Minuten-Mittel vom {0}, nur zur Anzeige, zählt nicht zum Score.": [
    "app-entscheid.js"
@@ -5305,8 +5539,14 @@
   "mit allen Piloten": [
    "app-gruppe.js"
   ],
+  "mit dem Auto": [
+   "app-flugtag.js"
+  ],
   "mit dem Auto erreichbar": [
    "app-plaetze.js"
+  ],
+  "Mit dem Finger zeichnen": [
+   "app-routen.js"
   ],
   "mit dem öffentlichen Verkehr erreichbar": [
    "app-plaetze.js"
@@ -5328,6 +5568,9 @@
   ],
   "mit Thermik über dem Start (mind. 300 m)": [
    "app-karte.js"
+  ],
+  "Mit XCTrack, SeeYou Navigator oder FlySkyHy scannen (Aufgabe › QR-Code). Wendepunkte mit Ring, Start und Ziel.": [
+   "app-routen.js"
   ],
   "Mitgeschickt werden: Ansicht «{0}»{1}, Gerät und App-Version. Tipp für ein Bildschirmfoto auf dem iPhone: Seitentaste und Lauter-Taste gleichzeitig drücken.": [
    "app-konto.js"
@@ -5390,13 +5633,15 @@
   "morgen": [
    "app-entscheid.js",
    "app-flugbuch.js",
+   "app-flugtag.js",
    "app-gruppe.js"
   ],
   "Morgen": [
-   "app.js",
    "app-entscheid.js",
    "app-flugbuch.js",
-   "app-plaetze.js"
+   "app-flugtag.js",
+   "app-plaetze.js",
+   "app.js"
   ],
   "Morgen-Abgleich (Test)": [
    "app-flugbuch.js"
@@ -5503,6 +5748,9 @@
   "Nachricht an die Klasse": [
    "app-gruppe.js"
   ],
+  "Nächste Verbindung ab {0} ({1}), zuhause {2}.": [
+   "app-flugtag.js"
+  ],
   "Nächste zu deinen Favoriten zuerst": [
    "app-entscheid.js"
   ],
@@ -5531,8 +5779,8 @@
    "app-3d.js"
   ],
   "Name": [
-   "app-konto.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-konto.js"
   ],
   "Name antippen für Details und Gründe. Der Tagesverlauf oben läuft Stunde für Stunde durch, die Tabelle zeigt alle Stunden auf einen Blick.": [
    "app-entscheid.js"
@@ -5580,6 +5828,9 @@
   "neu zählt im Score": [
    "app-flugbuch.js"
   ],
+  "Neu zeichnen": [
+   "app-routen.js"
+  ],
   "Neu: Konten für die Testphase": [
    "app-start.js"
   ],
@@ -5603,9 +5854,6 @@
   ],
   "Neue Notfall-Codes": [
    "app-konto.js"
-  ],
-  "Neue Route": [
-   "app-karte.js"
   ],
   "neue Rück­meldungen": [
    "app-gruppe.js"
@@ -5659,7 +5907,7 @@
    "go.js"
   ],
   "nicht als frei verstehen, vor dem Flug selbst prüfen.": [
-   "app-karte.js"
+   "app-routen.js"
   ],
   "nicht angebunden: kein Zugang zu diesen Daten": [
    "app-flugbuch.js"
@@ -5696,13 +5944,13 @@
    "app-dialoge.js"
   ],
   "Nicht gesendet:": [
-   "app-konto.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-konto.js"
   ],
   "Nicht gespeichert:": [
-   "app-flugbuch.js",
-   "app-dialoge.js",
    "app-aktionen.js",
+   "app-dialoge.js",
+   "app-flugbuch.js",
    "app-konto.js",
    "webcam3d.js"
   ],
@@ -5721,6 +5969,9 @@
   ],
   "Nicht geteilt:": [
    "app-filme.js"
+  ],
+  "nicht machbar": [
+   "app-routen.js"
   ],
   "Nicht mehr verwenden": [
    "go.js"
@@ -5748,6 +5999,9 @@
   "Nicht verfügbar.": [
    "app-flugbuch.js"
   ],
+  "Nichts gefunden.": [
+   "app-flugtag.js"
+  ],
   "Nichts importiert": [
    "app-flugbuch.js"
   ],
@@ -5766,8 +6020,14 @@
   "noch {0} m bis zur Untergrenze": [
    "go.js"
   ],
+  "Noch {0} Punkte antippen{1}.": [
+   "app-routen.js"
+  ],
   "Noch {0} von {1} Fragen heute.": [
    "app-flugbuch.js"
+  ],
+  "Noch 1 Punkt antippen{0}.": [
+   "app-routen.js"
   ],
   "Noch kein Briefing. Sobald dein Fluglehrer eines schickt, steht es hier und du bekommst eine Mitteilung.": [
    "app-gruppe.js"
@@ -5828,6 +6088,9 @@
   ],
   "Noch keine Position.": [
    "go.js"
+  ],
+  "Noch keine Routen gespeichert. Plane eine Route und tippe auf «Speichern».": [
+   "app-routen.js"
   ],
   "Noch keine Rückmeldungen nach Flügen.": [
    "app-flugbuch.js"
@@ -5898,7 +6161,8 @@
    "go.js"
   ],
   "Nord": [
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-routen.js"
   ],
   "Norden": [
    "app-karte.js",
@@ -5909,7 +6173,8 @@
    "app-karte.js"
   ],
   "Nordost": [
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-routen.js"
   ],
   "Nordosten": [
    "app-karte.js",
@@ -5923,16 +6188,17 @@
    "app-dialoge.js"
   ],
   "Nordwest": [
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-routen.js"
   ],
   "Nordwesten": [
    "app-karte.js",
    "lib/gewitter.js"
   ],
   "Normal": [
-   "app.js",
+   "app-gruppe.js",
    "app-karte.js",
-   "app-gruppe.js"
+   "app.js"
   ],
   "Notfall": [
    "app-konto.js"
@@ -6026,10 +6292,10 @@
    "app-gruppe.js"
   ],
   "Nutzungsbedingungen": [
-   "app.js",
    "app-entscheid.js",
    "app-flugbuch.js",
-   "app-konto.js"
+   "app-konto.js",
+   "app.js"
   ],
   "Nutzungsbedingungen ganz lesen": [
    "app-konto.js"
@@ -6077,7 +6343,7 @@
    "lib/logbook.js"
   ],
   "ohne Thermik möglich": [
-   "app-karte.js"
+   "app-routen.js"
   ],
   "Oktober": [
    "app-flugbuch.js"
@@ -6097,6 +6363,9 @@
   ],
   "Orange Säulen sind deine Thermiken{0}. {1}": [
    "app-3d.js"
+  ],
+  "Ort oder Adresse": [
+   "app-flugtag.js"
   ],
   "Osten": [
    "app-karte.js",
@@ -6197,11 +6466,14 @@
    "app-konto.js"
   ],
   "Pilotensicht": [
-   "app-aktionen.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-aktionen.js"
   ],
   "Pilotensicht: Ziehen schaut dich um, der Blick kehrt von selbst nach vorn zurück. Die Säulen sind hier ausgeblendet.": [
    "app-3d.js"
+  ],
+  "Plan aus Score, Zeitfenster, Bahnbetrieb{0}. {1}Der Plan ist eine Hilfe, keine Freigabe: am Start selbst entscheiden.": [
+   "app-flugtag.js"
   ],
   "Planplatten": [
    "app-dialoge.js"
@@ -6266,28 +6538,28 @@
    "app-konto.js"
   ],
   "Prognose": [
-   "app-flugbuch.js",
+   "app-3d.js",
    "app-dialoge.js",
-   "app-konto.js",
-   "app-3d.js"
+   "app-flugbuch.js",
+   "app-konto.js"
   ],
   "Prognose (MeteoSchweiz ICON{0})": [
    "app-flugbuch.js"
   ],
   "Prognose {0}": [
-   "app-entscheid.js",
-   "app-dialoge.js"
+   "app-dialoge.js",
+   "app-entscheid.js"
   ],
   "Prognose {0} · Flug {1}": [
-   "app-flugbuch.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-flugbuch.js"
   ],
   "Prognose 3 Stunden im Voraus gegen die spätere Messung, letzte 7 Tage. Je kleiner der Fehler, desto verlässlicher die Prognose an dieser Station.": [
    "app-flugbuch.js"
   ],
   "Prognose am Start": [
-   "app-dialoge.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-dialoge.js"
   ],
   "Prognose für jetzt: {0} km/h aus {1}. Gemessen: {2} km/h aus {3}{4}.": [
    "app-karte.js"
@@ -6327,7 +6599,9 @@
    "app-flugbuch.js"
   ],
   "Punkt": [
-   "app-dialoge.js"
+   "app-dialoge.js",
+   "app-routen.js",
+   "lib/route.js"
   ],
   "Punkt = Pilot · Dreieck = Vorderkante": [
    "lernen-ui.js"
@@ -6335,8 +6609,17 @@
   "Punkt ausserhalb des Gebiets": [
    "lib/route.js"
   ],
+  "Punkt entfernen": [
+   "app-routen.js"
+  ],
+  "Punkt hinzufügen": [
+   "app-routen.js"
+  ],
   "Punkte": [
    "app-dialoge.js"
+  ],
+  "Punkte auf der Karte ziehen zum Verschieben.": [
+   "app-routen.js"
   ],
   "Push an": [
    "app-gruppe.js"
@@ -6349,6 +6632,9 @@
   ],
   "PushManager": [
    "app-flugbuch.js"
+  ],
+  "QR-Code der Route für XCTrack, SeeYou Navigator und FlySkyHy": [
+   "app-routen.js"
   ],
   "QR-Code für die Authenticator-App": [
    "app-konto.js"
@@ -6383,9 +6669,12 @@
   "Radar: Quelle": [
    "app-karte.js"
   ],
+  "Rechnen": [
+   "app-routen.js"
+  ],
   "rechts": [
-   "app-dialoge.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-dialoge.js"
   ],
   "Rechtsvolte": [
    "app-dialoge.js"
@@ -6400,8 +6689,8 @@
    "app-plaetze.js"
   ],
   "Regen": [
-   "app-entscheid.js",
    "app-dialoge.js",
+   "app-entscheid.js",
    "app-karte.js",
    "app-plaetze.js"
   ],
@@ -6480,6 +6769,15 @@
    "app-flugbuch.js",
    "app-plaetze.js"
   ],
+  "Richtung {0} · {1} · zurück um {2}": [
+   "app-routen.js"
+  ],
+  "Ring {0}": [
+   "app-routen.js"
+  ],
+  "Ring ändern": [
+   "app-routen.js"
+  ],
   "Rot: Kabel und Seilbahnen.": [
    "app-dialoge.js"
   ],
@@ -6488,10 +6786,26 @@
   ],
   "Route": [
    "index.html",
-   "app-aktionen.js"
+   "app-aktionen.js",
+   "app-routen.js"
   ],
-  "Route {0} → {1}": [
-   "app-karte.js"
+  "Route ab hier planen": [
+   "app-flugtag.js"
+  ],
+  "Route fürs Fluginstrument": [
+   "app-routen.js"
+  ],
+  "Route gespeichert": [
+   "app-routen.js"
+  ],
+  "Route ist in AFC Go. Beim nächsten Flug zeigt die Flugkarte die Wendepunkte.": [
+   "app-routen.js"
+  ],
+  "Route planen": [
+   "app-routen.js"
+  ],
+  "Route über {0}": [
+   "lib/task.js"
   ],
   "Route von A nach B": [
    "index.html"
@@ -6499,17 +6813,8 @@
   "Route von A nach B planen": [
    "index.html"
   ],
-  "Route wird berechnet …": [
-   "app-karte.js"
-  ],
-  "Route: tippe auf das Ziel B": [
-   "app-karte.js"
-  ],
-  "Route: tippe auf den Startpunkt A": [
-   "app-karte.js"
-  ],
-  "Routenart": [
-   "app-karte.js"
+  "Route wird gerechnet …": [
+   "app-routen.js"
   ],
   "Rückblick": [
    "app-filme.js"
@@ -6530,9 +6835,9 @@
    "app-flugbuch.js"
   ],
   "Rückenwind": [
+   "app-3d.js",
    "app-karte.js",
-   "app-plaetze.js",
-   "app-3d.js"
+   "app-plaetze.js"
   ],
   "Rückenwind auf deinem Endanflug. Anders einteilen.": [
    "app-3d.js"
@@ -6558,9 +6863,9 @@
    "app-gruppe.js"
   ],
   "ruhig": [
-   "app-flugbuch.js",
-   "app-aktionen.js",
    "app-3d.js",
+   "app-aktionen.js",
+   "app-flugbuch.js",
    "app-start.js"
   ],
   "Ruhig": [
@@ -6611,6 +6916,9 @@
   "Säulen über den Startplätzen: Thermik bis zur Obergrenze oder Wolkenbasis (MeteoSchweiz ICON-CH1), stufenlos über den Tag.": [
    "app-3d.js"
   ],
+  "SBB-Fahrplan": [
+   "app-flugtag.js"
+  ],
   "Scanne den Code mit der Authenticator-App auf deinem Handy.": [
    "app-konto.js"
   ],
@@ -6629,9 +6937,6 @@
   ],
   "Schätzung aus Sonne auf dem Hang, Thermikhöhe und Geländeform. Antippen zeigt warum.": [
    "index.html"
-  ],
-  "Schätzung für eine Uhrzeit.": [
-   "app-karte.js"
   ],
   "schaut in die Daten …": [
    "app-flugbuch.js"
@@ -6655,8 +6960,8 @@
    "app-dialoge.js"
   ],
   "Schirm": [
-   "app-flugbuch.js",
    "app-3d.js",
+   "app-flugbuch.js",
    "lib/pilot.js",
    "lib/logbook.js"
   ],
@@ -6667,7 +6972,7 @@
    "app-3d.js"
   ],
   "Schirm im Profil ändern": [
-   "app-karte.js"
+   "app-routen.js"
   ],
   "Schirm-Check": [
    "lib/logbook.js"
@@ -6682,16 +6987,17 @@
    "app-konto.js"
   ],
   "Schliessen": [
-   "app-entscheid.js",
-   "app-flugbuch.js",
-   "app-dialoge.js",
-   "app-karte.js",
-   "app-plaetze.js",
-   "app-aktionen.js",
-   "app-konto.js",
    "app-3d.js",
+   "app-aktionen.js",
+   "app-dialoge.js",
+   "app-entscheid.js",
    "app-filme.js",
+   "app-flugbuch.js",
    "app-gruppe.js",
+   "app-karte.js",
+   "app-konto.js",
+   "app-plaetze.js",
+   "app-routen.js",
    "go.js"
   ],
   "Schlüssel erstellt, aber der Mac hat noch nichts abgeholt": [
@@ -6713,7 +7019,7 @@
    "lib/route.js"
   ],
   "Schnell: kürzeste Flugzeit, nimmt schwächere Abschnitte in Kauf.": [
-   "app-karte.js"
+   "app-routen.js"
   ],
   "Schon ein Konto?": [
    "app-konto.js"
@@ -6772,10 +7078,13 @@
    "app-dialoge.js"
   ],
   "Score": [
-   "app.js",
+   "app-dialoge.js",
    "app-entscheid.js",
    "app-flugbuch.js",
-   "app-dialoge.js"
+   "app.js"
+  ],
+  "Score {0} · Fenster {1}–{2} Uhr{3}": [
+   "app-flugtag.js"
   ],
   "Score {0} · Wind {1} km/h{2} · Böen {3}{4}": [
    "app-3d.js"
@@ -6835,16 +7144,16 @@
    "app-dialoge.js"
   ],
   "Seite nach den Kabeln, Platzregeln vor Ort prüfen": [
-   "app-dialoge.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-dialoge.js"
   ],
   "Seite nach Platzregel bei {0}": [
-   "app-dialoge.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-dialoge.js"
   ],
   "Seite und Hindernisse vor Ort klären": [
-   "app-dialoge.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-dialoge.js"
   ],
   "Seitenwind von {0}": [
    "app-3d.js"
@@ -6858,10 +7167,13 @@
   "Selbst gelernt: pausiert": [
    "app-flugbuch.js"
   ],
+  "Selbst planen": [
+   "app-routen.js"
+  ],
   "Senden": [
    "app-flugbuch.js",
-   "app-konto.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-konto.js"
   ],
   "September": [
    "app-flugbuch.js"
@@ -6876,8 +7188,8 @@
    "app-plaetze.js"
   ],
   "sicher": [
-   "app-karte.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-karte.js"
   ],
   "Sicher": [
    "lib/route.js"
@@ -6885,8 +7197,8 @@
   "sicher auf, zum Beispiel im Passwort-Manager oder ausgedruckt. Jeder Code funktioniert einmal, falls du dein Handy nicht hast. AFC zeigt sie nur jetzt.": [
    "app-konto.js"
   ],
-  "Sicher: bleibt bei Thermik, genug Abstand zum Gelände und Landeplätzen im Gleitbereich (300 m Reserve).": [
-   "app-karte.js"
+  "Sicher: bleibt bei Thermik, 200 m über dem Gelände, 100 m über Kabeln und mit Landeplatz im Gleitbereich (300 m Reserve).": [
+   "app-routen.js"
   ],
   "Sicherheit": [
    "app-3d.js"
@@ -6970,10 +7282,10 @@
   ],
   "Soaring": [
    "index.html",
-   "app-karte.js",
-   "app-plaetze.js",
-   "app-konto.js",
    "app-3d.js",
+   "app-karte.js",
+   "app-konto.js",
+   "app-plaetze.js",
    "lib/logbook.js"
   ],
   "Soaring: wo der Wind frontal auf einen steilen Hang trifft.": [
@@ -7033,22 +7345,26 @@
   ],
   "Später": [
    "app-flugbuch.js",
-   "app-konto.js",
    "app-gruppe.js",
+   "app-konto.js",
    "app-start.js"
   ],
   "Speedflying": [
    "app-konto.js"
   ],
   "Speichern": [
-   "app-flugbuch.js",
    "app-dialoge.js",
-   "app-konto.js",
+   "app-flugbuch.js",
    "app-gruppe.js",
+   "app-konto.js",
+   "app-routen.js",
    "webcam3d.js"
   ],
   "Speichern fehlgeschlagen:": [
    "app-dialoge.js"
+  ],
+  "Speichern ging nicht:": [
+   "app-routen.js"
   ],
   "Sperrbildschirm: lange drücken ›": [
    "app-flugbuch.js"
@@ -7090,7 +7406,11 @@
   "Standort erlauben": [
    "go.js"
   ],
+  "Standort ist auf diesem Gerät nicht verfügbar": [
+   "app-flugtag.js"
+  ],
   "Standort nicht freigegeben": [
+   "app-flugtag.js",
    "go.js"
   ],
   "Standort nicht freigegeben.": [
@@ -7144,8 +7464,10 @@
    "app-filme.js"
   ],
   "Start": [
-   "app-flugbuch.js",
    "app-3d.js",
+   "app-flugbuch.js",
+   "app-routen.js",
+   "lib/route.js",
    "lib/logbook.js"
   ],
   "Start ?": [
@@ -7175,9 +7497,9 @@
   "Startplatz": [
    "app-entscheid.js",
    "app-flugbuch.js",
-   "app-plaetze.js",
-   "app-konto.js",
    "app-gruppe.js",
+   "app-konto.js",
+   "app-plaetze.js",
    "lib/logbook.js"
   ],
   "Startplatz (freiwillig)": [
@@ -7319,8 +7641,8 @@
    "app-plaetze.js"
   ],
   "Strecke": [
-   "app-karte.js",
    "app-konto.js",
+   "app-routen.js",
    "lib/logbook.js"
   ],
   "Strecke km": [
@@ -7375,11 +7697,18 @@
   "Suche beenden": [
    "go.js"
   ],
+  "Suche geht gerade nicht. «Mein Standort» verwenden.": [
+   "app-flugtag.js"
+  ],
   "Suche läuft. Schalte dein Variometer und sein Bluetooth ein.": [
    "go.js"
   ],
+  "Suchen": [
+   "app-flugtag.js"
+  ],
   "Süd": [
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-routen.js"
   ],
   "Süden": [
    "app-karte.js",
@@ -7393,7 +7722,8 @@
    "app-karte.js"
   ],
   "Südost": [
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-routen.js"
   ],
   "Südosten": [
    "app-karte.js",
@@ -7407,7 +7737,8 @@
    "app-dialoge.js"
   ],
   "Südwest": [
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-routen.js"
   ],
   "Südwesten": [
    "app-karte.js",
@@ -7431,10 +7762,10 @@
   ],
   "Tag": [
    "app-entscheid.js",
-   "app-flugbuch.js",
-   "app-plaetze.js",
    "app-filme.js",
-   "app-gruppe.js"
+   "app-flugbuch.js",
+   "app-gruppe.js",
+   "app-plaetze.js"
   ],
   "Tag abspielen": [
    "app-3d.js"
@@ -7450,8 +7781,8 @@
    "app-gruppe.js"
   ],
   "Tagen": [
-   "app-flugbuch.js",
    "app-filme.js",
+   "app-flugbuch.js",
    "app-gruppe.js"
   ],
   "Tagesaktuelle Sperren (DABS, NOTAM) sind in AFC nicht enthalten: vor dem Flug auf skybriefing.com prüfen.": [
@@ -7505,9 +7836,9 @@
    "app-gruppe.js"
   ],
   "Talwind": [
-   "app-entscheid.js",
+   "app-3d.js",
    "app-dialoge.js",
-   "app-3d.js"
+   "app-entscheid.js"
   ],
   "Talwind Landeplatz": [
    "app-gruppe.js"
@@ -7536,13 +7867,18 @@
    "app-entscheid.js"
   ],
   "Teilen": [
-   "app-gruppe.js"
+   "app-flugtag.js",
+   "app-gruppe.js",
+   "app-routen.js"
   ],
   "Teilen …": [
    "app-gruppe.js"
   ],
   "Teilen {0}": [
    "app-gruppe.js"
+  ],
+  "Teilen ging nicht": [
+   "app-routen.js"
   ],
   "Teilen nicht möglich:": [
    "app-filme.js"
@@ -7591,14 +7927,15 @@
    "app-konto.js"
   ],
   "Text": [
-   "app-konto.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-konto.js"
   ],
   "Text kopieren": [
    "app-gruppe.js"
   ],
   "Text kopiert": [
-   "app-aktionen.js"
+   "app-aktionen.js",
+   "app-flugtag.js"
   ],
   "Texte der App in Deutsch, Französisch oder Italienisch. Namen von Orten und Startplätzen bleiben, wie sie sind.": [
    "app-flugbuch.js"
@@ -7608,10 +7945,10 @@
   ],
   "Thermik": [
    "index.html",
+   "app-3d.js",
    "app-entscheid.js",
    "app-karte.js",
    "app-konto.js",
-   "app-3d.js",
    "lib/logbook.js"
   ],
   "Thermik aus 3,8 Mio. Flügen (kk7)": [
@@ -7621,11 +7958,12 @@
    "app-karte.js"
   ],
   "Thermik bis": [
-   "app-entscheid.js",
-   "app-flugbuch.js",
    "app-3d.js",
+   "app-entscheid.js",
    "app-filme.js",
-   "app-gruppe.js"
+   "app-flugbuch.js",
+   "app-gruppe.js",
+   "app-routen.js"
   ],
   "Thermik bis ({0}{1} m über Start)": [
    "app-karte.js"
@@ -7658,7 +7996,7 @@
    "app-entscheid.js"
   ],
   "Thermik nötig": [
-   "app-karte.js"
+   "app-routen.js"
   ],
   "Thermik nur unter dem Start": [
    "app-karte.js"
@@ -7708,8 +8046,17 @@
   "Tiefer": [
    "app-flugbuch.js"
   ],
+  "Tipp: Wendepunkt näher an die Thermik ziehen, früher starten (Regler unten) oder «Schnell» wählen.": [
+   "app-routen.js"
+  ],
   "Tippe auf": [
    "app-konto.js"
+  ],
+  "Tippe auf den Startplatz (oder irgendwo auf die Karte). Oder zeichne die ganze Route mit dem Finger.": [
+   "app-routen.js"
+  ],
+  "Tippe auf die Karte für den nächsten Wendepunkt": [
+   "app-routen.js"
   ],
   "Tippe auf einen Startplatz: Unter «Kurz erklärt» steht, warum es passt oder nicht, zum Beispiel Rückenwind, Böen, Wolke am Start oder Gewitter am Nachmittag. Fahr mit dem Finger über die Stundenleiste, dann folgen Ring, Wind und Gründe sofort. Seitlich wischen wechselt den Tag, ganz oben herunterziehen holt die neuste Prognose.": [
    "app-dialoge.js"
@@ -7741,6 +8088,9 @@
   "Training": [
    "lib/logbook.js"
   ],
+  "Treffer": [
+   "app-flugtag.js"
+  ],
   "Treffpunkt und Zeit (freiwillig)": [
    "app-gruppe.js"
   ],
@@ -7754,8 +8104,8 @@
    "app-gruppe.js"
   ],
   "über": [
-   "app-konto.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-konto.js"
   ],
   "über {0} m geflogen": [
    "lib/logbook.js"
@@ -7798,13 +8148,13 @@
    "app-dialoge.js"
   ],
   "Uhr": [
-   "app.js",
+   "app-3d.js",
+   "app-dialoge.js",
    "app-entscheid.js",
    "app-flugbuch.js",
-   "app-dialoge.js",
    "app-karte.js",
    "app-plaetze.js",
-   "app-3d.js",
+   "app.js",
    "flugfilm.js"
   ],
   "Uhrzeit": [
@@ -7877,6 +8227,12 @@
   "und {0} weitere{1}": [
    "app-dialoge.js"
   ],
+  "und Fahrplan (opentransportdata.swiss)": [
+   "app-flugtag.js"
+  ],
+  "und geschätzter Autofahrt": [
+   "app-flugtag.js"
+  ],
   "und gibt nur Einschätzungen, keine Freigaben.": [
    "app-konto.js"
   ],
@@ -7884,10 +8240,10 @@
    "app.js"
   ],
   "unsicher": [
-   "app-entscheid.js",
    "app-dialoge.js",
-   "app-karte.js",
-   "app-gruppe.js"
+   "app-entscheid.js",
+   "app-gruppe.js",
+   "app-karte.js"
   ],
   "unter": [
    "app-konto.js"
@@ -7900,6 +8256,9 @@
   ],
   "unter dem Gewichtsbereich: Schirm reagiert träger, bei Wind heikel": [
    "app-konto.js"
+  ],
+  "Unterwegs mit": [
+   "app-flugtag.js"
   ],
   "Update fehlgeschlagen:": [
    "app-flugbuch.js"
@@ -7962,8 +8321,8 @@
    "app-aktionen.js"
   ],
   "Vergleichen": [
-   "app-entscheid.js",
    "app-aktionen.js",
+   "app-entscheid.js",
    "app-gruppe.js"
   ],
   "Verlassen": [
@@ -8075,6 +8434,9 @@
   "Von oben": [
    "app-3d.js"
   ],
+  "Von wo fährst du los?": [
+   "app-flugtag.js"
+  ],
   "vor": [
    "app-dialoge.js"
   ],
@@ -8113,8 +8475,8 @@
    "app-filme.js"
   ],
   "Vorsichtig": [
-   "app.js",
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app.js"
   ],
   "Wächter aktiv, aber noch kein Gerät für Benachrichtigungen angemeldet (Profil › Benachrichtigungen).": [
    "app-dialoge.js"
@@ -8200,6 +8562,9 @@
   "Was ist passiert? Was hast du davor angetippt?": [
    "app-konto.js"
   ],
+  "Was liegt heute drin?": [
+   "app-routen.js"
+  ],
   "Was nie angepasst wird": [
    "app-flugbuch.js"
   ],
@@ -8274,6 +8639,9 @@
   "Weitere Startplätze mit dem Stern als Favorit merken. Das Bild lässt sich unter Profil › Darstellung ausschalten.": [
    "app-3d.js"
   ],
+  "Weitere Wendepunkte antippen, dann «Rechnen».": [
+   "app-routen.js"
+  ],
   "Weitester Flug": [
    "app-filme.js"
   ],
@@ -8294,6 +8662,12 @@
   ],
   "Welt: keine Höhendatei": [
    "welt.js"
+  ],
+  "Wendepunkt": [
+   "app-routen.js"
+  ],
+  "Wendepunkte bearbeiten": [
+   "app-routen.js"
   ],
   "Wengernalp": [
    "app-dialoge.js"
@@ -8320,7 +8694,8 @@
    "app-gruppe.js"
   ],
   "West": [
-   "app-gruppe.js"
+   "app-gruppe.js",
+   "app-routen.js"
   ],
   "Westen": [
    "app-karte.js",
@@ -8332,8 +8707,11 @@
   "Wetter": [
    "app-dialoge.js"
   ],
-  "Wetter ab Start bis {0} Uhr berücksichtigt.": [
-   "app-karte.js"
+  "Wetter bis {0} Uhr berücksichtigt.": [
+   "app-routen.js"
+  ],
+  "Wetter einer Stunde.": [
+   "app-routen.js"
   ],
   "Wetter um {0} Uhr": [
    "app-entscheid.js"
@@ -8350,8 +8728,11 @@
   "Wetterdaten werden geladen. Beim ersten Start dauert das bis zu einer Minute.": [
    "app-entscheid.js"
   ],
+  "Wetterdaten werden noch geladen": [
+   "app-routen.js"
+  ],
   "Wetterdaten werden noch geladen, bitte in ein paar Minuten nochmals versuchen": [
-   "app-karte.js"
+   "app-routen.js"
   ],
   "Wettervarianten (Ensemble) für «wie sicher»": [
    "app-flugbuch.js"
@@ -8453,18 +8834,18 @@
   ],
   "Wind": [
    "index.html",
-   "app-entscheid.js",
+   "app-3d.js",
    "app-dialoge.js",
+   "app-entscheid.js",
+   "app-gruppe.js",
    "app-karte.js",
    "app-plaetze.js",
-   "app-3d.js",
-   "app-gruppe.js",
    "lernen-ui.js"
   ],
   "Wind {0}": [
    "app-dialoge.js",
-   "app-karte.js",
-   "app-filme.js"
+   "app-filme.js",
+   "app-karte.js"
   ],
   "Wind {0} / {1} km/h": [
    "app-dialoge.js"
@@ -8537,8 +8918,8 @@
    "app-entscheid.js"
   ],
   "Wind jetzt": [
-   "app-karte.js",
-   "app-aktionen.js"
+   "app-aktionen.js",
+   "app-karte.js"
   ],
   "Wind jetzt: an {0} Messstationen angepasst, dazwischen geschätzt.": [
    "app-3d.js"
@@ -8637,8 +9018,8 @@
    "app-flugbuch.js"
   ],
   "wird geladen …": [
-   "app-flugbuch.js",
    "app-dialoge.js",
+   "app-flugbuch.js",
    "app-plaetze.js"
   ],
   "Wird geladen …": [
@@ -8653,6 +9034,9 @@
   ],
   "Wird in deinem Flugbuch gespeichert und mitgesichert.": [
    "app-dialoge.js"
+  ],
+  "Wird neu gerechnet …": [
+   "app-routen.js"
   ],
   "Wischen für weitere Bilder.": [
    "lernen-ui.js"
@@ -8687,17 +9071,20 @@
   "Wo lag AFC daneben? Startplatz, Tag, Uhrzeit, was war wirklich?": [
    "app-konto.js"
   ],
+  "Wo und wann fliegen, Route, Landung und wie du heimkommst": [
+   "app-flugtag.js"
+  ],
   "Wochenblick": [
-   "app-entscheid.js",
    "app-aktionen.js",
+   "app-entscheid.js",
    "app-gruppe.js"
   ],
   "Wolke": [
    "lernen-ui.js"
   ],
   "Wolken": [
-   "app-plaetze.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-plaetze.js"
   ],
   "Wolken (Satellit) {0} Uhr · letzte 2 h": [
    "app-karte.js"
@@ -8712,8 +9099,8 @@
    "app-karte.js"
   ],
   "Wolken der letzten 2 Stunden abspielen": [
-   "app-karte.js",
-   "app-3d.js"
+   "app-3d.js",
+   "app-karte.js"
   ],
   "Wolken jetzt (Satellit, alle 10 min)": [
    "index.html"
@@ -8725,9 +9112,9 @@
    "app-konto.js"
   ],
   "Wolkenbasis": [
-   "app-karte.js",
    "app-filme.js",
    "app-gruppe.js",
+   "app-karte.js",
    "lib/logbook.js"
   ],
   "Wolkenbasis (Analyse)": [
@@ -8750,11 +9137,11 @@
    "app-gruppe.js"
   ],
   "X-AFC-Client": [
-   "app-flugbuch.js",
-   "app-dialoge.js",
    "app-aktionen.js",
-   "app-konto.js",
-   "app-gruppe.js"
+   "app-dialoge.js",
+   "app-flugbuch.js",
+   "app-gruppe.js",
+   "app-konto.js"
   ],
   "X-AFC-Image-Time": [
    "app-dialoge.js",
@@ -8786,6 +9173,15 @@
   ],
   "zählt im Score": [
    "app-flugbuch.js"
+  ],
+  "Zeichne die Route mit dem Finger. Endet sie beim Start, wird es eine Runde.": [
+   "app-routen.js"
+  ],
+  "Zeichne jetzt mit dem Finger auf der Karte.": [
+   "app-routen.js"
+  ],
+  "Zeichnen abbrechen": [
+   "app-routen.js"
   ],
   "Zeichnet deinen Flug auf, auch mit dunklem Bildschirm. Nach der Landung ist er im Flugbuch.": [
    "app-flugbuch.js"
@@ -8830,7 +9226,8 @@
    "app-karte.js"
   ],
   "Ziel": [
-   "go.js"
+   "go.js",
+   "lib/route.js"
   ],
   "Ziel entfernen": [
    "go.js"
@@ -8849,6 +9246,7 @@
   ],
   "zu": [
    "app-dialoge.js",
+   "app-flugtag.js",
    "app-plaetze.js"
   ],
   "Zu diesem Flug gibt es keine IGC-Datei": [
@@ -8916,11 +9314,20 @@
   "Zuerst Tailscale einrichten (siehe Anleitung), dann diesen Link auf dem Handy öffnen": [
    "app-gruppe.js"
   ],
+  "Zug und Bahn": [
+   "app-flugtag.js"
+  ],
   "Zugang": [
    "app-plaetze.js"
   ],
   "Zugrichtung": [
    "lernen-ui.js"
+  ],
+  "Zuhause festlegen": [
+   "app-flugtag.js"
+  ],
+  "Zuhause gespeichert": [
+   "app-flugtag.js"
   ],
   "Zuletzt gepackt": [
    "app-flugbuch.js"
@@ -8939,6 +9346,9 @@
   ],
   "Zum Schirm": [
    "go.js"
+  ],
+  "Zum Speichern bitte anmelden": [
+   "app-routen.js"
   ],
   "zum Start": [
    "app-plaetze.js"
@@ -9047,6 +9457,9 @@
   ],
   "{0} {1} m in der Sonne": [
    "lib/plan.js"
+  ],
+  "{0} ab {1}": [
+   "lib/task.js"
   ],
   "{0} ab ca. {1} Uhr möglich: vorher landen": [
    "lib/scoring.js"
@@ -9293,6 +9706,12 @@
   "80+ startbereit, 55-79 Vorsicht/prüfen, unter 55 nicht starten": [
    "lib/myafc.js"
   ],
+  "A nach B": [
+   "lib/task.js"
+  ],
+  "ab": [
+   "lib/task.js"
+  ],
   "ab {0} Uhr": [
    "lib/watch.js"
   ],
@@ -9320,6 +9739,9 @@
   ],
   "Abo ohne gültige Schlüssel": [
    "lib/webpush.js"
+  ],
+  "AbortError": [
+   "lib/oev.js"
   ],
   "Abwarten": [
    "lib/scoring.js"
@@ -9410,6 +9832,9 @@
    "lib/schule.js"
   ],
   "AFC speichert gerade nur vorübergehend. Bitte auf dem Mac «AFC neu starten» doppelklicken.": [
+   "server.js"
+  ],
+  "AFC speichert gerade nur vorübergehend. Bitte den Speicher (Volume) des Servers prüfen und den Server neu starten.": [
    "server.js"
   ],
   "AFC Status": [
@@ -9636,6 +10061,9 @@
   ],
   "Baum oder Wald": [
    "lib/obstacles.js"
+  ],
+  "Bearer": [
+   "lib/oev.js"
   ],
   "Bedingungen werden schlechter": [
    "lib/watch.js"
@@ -9982,9 +10410,13 @@
    "server.js",
    "lib/iconch.js",
    "lib/msmodel.js",
+   "lib/oev.js",
    "lib/splats.js",
    "lib/webpush.js",
    "lib/welt.js"
+  ],
+  "ContinuousLeg": [
+   "lib/oev.js"
   ],
   "Damit ist Steigen möglich.": [
    "lib/schule.js"
@@ -10174,6 +10606,12 @@
   "Der zweite Schritt ist schon eingeschaltet": [
    "server.js"
   ],
+  "Description": [
+   "lib/oev.js"
+  ],
+  "DestinationText": [
+   "lib/oev.js"
+  ],
   "Details nicht bestätigt ({0}), nur das Einfache: {1}": [
    "lib/learn.js"
   ],
@@ -10351,6 +10789,9 @@
   "Direkt über dem See": [
    "lib/schule.js"
   ],
+  "Dreieck": [
+   "lib/task.js"
+  ],
   "Druckanstieg {0} hPa in 6 h (Rückseite einer Front)": [
    "lib/scoring.js"
   ],
@@ -10405,6 +10846,12 @@
   "Du hast einen": [
    "lib/warteliste.js"
   ],
+  "Du hast schon 100 Routen gespeichert. Lösche zuerst alte.": [
+   "server.js"
+  ],
+  "Duration": [
+   "lib/oev.js"
+  ],
   "E-Mail": [
    "lib/warteliste.js"
   ],
@@ -10416,6 +10863,9 @@
   ],
   "ECMWF: unerwartetes Gitter oder andere Packung": [
    "lib/ecmwf.js"
+  ],
+  "Ein Dreieck braucht drei Punkte": [
+   "lib/task.js"
   ],
   "Ein Gruppenlink gilt für 2 bis {0} Personen": [
    "server.js"
@@ -10462,6 +10912,9 @@
   "Enddaten nicht aktualisiert:": [
    "server.js"
   ],
+  "EndTime": [
+   "lib/oev.js"
+  ],
   "Engadin und Südtäler": [
    "lib/wetterzonen.js"
   ],
@@ -10487,6 +10940,12 @@
   "Erinnerung: Briefing {0}": [
    "lib/schule.js"
   ],
+  "ErrorCondition": [
+   "lib/oev.js"
+  ],
+  "ErrorText": [
+   "lib/oev.js"
+  ],
   "erst {0} von {1} Flügen": [
    "lib/learn.js"
   ],
@@ -10501,6 +10960,12 @@
   ],
   "Es wird ruhig und warm": [
    "lib/schule.js"
+  ],
+  "EstimatedQuay": [
+   "lib/oev.js"
+  ],
+  "EstimatedTime": [
+   "lib/oev.js"
   ],
   "EUMETSAT lieferte kein Bild": [
    "lib/sat.js"
@@ -10529,6 +10994,9 @@
   "fährt in dieser Zeit nur {0}": [
    "lib/bahnen.js"
   ],
+  "FAI-Dreieck": [
+   "lib/task.js"
+  ],
   "fällig": [
    "lib/notify.js"
   ],
@@ -10547,6 +11015,9 @@
   ],
   "fehlt": [
    "lib/luftstatus.js"
+  ],
+  "Flaches Dreieck": [
+   "lib/task.js"
   ],
   "Flug": [
    "server.js"
@@ -10633,6 +11104,12 @@
   ],
   "Frage oder Tipp": [
    "lib/community.js"
+  ],
+  "Frei": [
+   "lib/task.js"
+  ],
+  "Freie Strecke": [
+   "lib/task.js"
   ],
   "from und to (ISO, höchstens 36 Stunden)": [
    "server.js"
@@ -10873,6 +11350,9 @@
   "Hike & Fly": [
    "lib/auth.js"
   ],
+  "Hin und zurück": [
+   "lib/task.js"
+  ],
   "Hindernis": [
    "lib/obstacles.js"
   ],
@@ -11056,6 +11536,9 @@
   "Kabel": [
    "lib/go.js"
   ],
+  "Kabel bis {0} m ü. M. unter der Route: mindestens {1} m darüber bleiben": [
+   "lib/route.js"
+  ],
   "Kabel oder Fahrleitung": [
    "lib/obstacles.js"
   ],
@@ -11125,6 +11608,10 @@
   ],
   "kein Raster für die Wolken": [
    "lib/iconch.js"
+  ],
+  "kein Schlüssel": [
+   "server.js",
+   "lib/oev.js"
   ],
   "Kein solcher Tag": [
    "lib/myafc.js"
@@ -11320,6 +11807,9 @@
   "Kugeln": [
    "lib/obstacles.js"
   ],
+  "Kürzester Schenkel {0} %, FAI braucht 28 %": [
+   "lib/task.js"
+  ],
   "Lag richtig": [
    "lib/logbook.js"
   ],
@@ -11355,6 +11845,15 @@
   ],
   "Leere Frage": [
    "server.js"
+  ],
+  "LegAlight": [
+   "lib/oev.js"
+  ],
+  "LegBoard": [
+   "lib/oev.js"
+  ],
+  "LegStart": [
+   "lib/oev.js"
   ],
   "leicht": [
    "lib/shvplaetze.js"
@@ -11467,6 +11966,9 @@
   "mehr als die Hälfte der Stationen liefert gerade nichts": [
    "server.js"
   ],
+  "Meine Route": [
+   "lib/task.js"
+  ],
   "Meiringen": [
    "lib/stations.js"
   ],
@@ -11534,6 +12036,12 @@
   "Methode nicht erlaubt": [
    "server.js"
   ],
+  "Metro": [
+   "lib/oev.js"
+  ],
+  "Mindestens Start und Ziel setzen": [
+   "lib/route.js"
+  ],
   "Minute": [
    "lib/status.js"
   ],
@@ -11578,6 +12086,9 @@
   ],
   "Mobile Documents": [
    "server.js"
+  ],
+  "Mode": [
+   "lib/oev.js"
   ],
   "Modelle beim Wind etwas uneinig ({0} km/h)": [
    "lib/plan.js"
@@ -11627,6 +12138,9 @@
   "MyAFC konnte die Frage nicht verarbeiten. Starte ein neues Gespräch.": [
    "lib/myafc.js"
   ],
+  "nach": [
+   "server.js"
+  ],
   "Nach jedem Flug zwei Tipps: Lag AFC richtig? So wird es mit jedem Flug genauer.": [
    "lib/warteliste.js"
   ],
@@ -11659,6 +12173,9 @@
   ],
   "Nachmittag": [
    "lib/learn.js"
+  ],
+  "Name": [
+   "lib/oev.js"
   ],
   "Name oder ID des Startplatzes, z. B. «Niederhorn» oder «niederhorn-1»": [
    "lib/myafc.js"
@@ -11888,6 +12405,12 @@
    "lib/regionen.js",
    "lib/wetterzonen.js"
   ],
+  "OtherError": [
+   "lib/oev.js"
+  ],
+  "ÖV": [
+   "lib/oev.js"
+  ],
   "Paket ungültig": [
    "lib/weltablage.js"
   ],
@@ -11917,6 +12440,9 @@
   ],
   "Piotta und Acquarossa": [
    "lib/wetterzonen.js"
+  ],
+  "PlannedQuay": [
+   "lib/oev.js"
   ],
   "Platz": [
    "lib/warteliste.js"
@@ -11965,6 +12491,15 @@
    "lib/schule.js",
    "lib/scoring.js",
    "lib/treffer.js"
+  ],
+  "PtMode": [
+   "lib/oev.js"
+  ],
+  "PublishedServiceName": [
+   "lib/oev.js"
+  ],
+  "Punkt": [
+   "lib/route.js"
   ],
   "Punkt ausserhalb des Gebiets": [
    "lib/route.js"
@@ -12037,6 +12572,15 @@
   "regionales Föhnsignal (Messwerte)": [
    "lib/scoring.js"
   ],
+  "Reiseplaner antwortet nicht (": [
+   "lib/oev.js"
+  ],
+  "Reiseplaner nicht erreichbar": [
+   "lib/oev.js"
+  ],
+  "Reiseplaner zu langsam": [
+   "lib/oev.js"
+  ],
   "Retry-After": [
    "lib/splats.js",
    "lib/welt.js"
@@ -12052,6 +12596,12 @@
   ],
   "Richtung": [
    "lib/scoring.js"
+  ],
+  "Route über {0}": [
+   "lib/task.js"
+  ],
+  "Route unvollständig: mindestens Start und Ziel": [
+   "server.js"
   ],
   "Rückblick: letzte zwei Wochen": [
    "lib/genau.js"
@@ -12109,6 +12659,9 @@
   ],
   "Schauerneigung im Tagesverlauf (ab ca. {0} Uhr): Entwicklung beobachten": [
    "lib/scoring.js"
+  ],
+  "Schiff": [
+   "lib/oev.js"
   ],
   "Schilthorn": [
    "lib/slf.js"
@@ -12204,7 +12757,8 @@
    "lib/scoring.js"
   ],
   "Seilbahn": [
-   "lib/obstacles.js"
+   "lib/obstacles.js",
+   "lib/oev.js"
   ],
   "Seit {0}": [
    "lib/genau.js"
@@ -12230,8 +12784,17 @@
   "September": [
    "lib/bahnen.js"
   ],
+  "Service": [
+   "lib/oev.js"
+  ],
   "Service-Worker-Allowed": [
    "server.js"
+  ],
+  "ServiceArrival": [
+   "lib/oev.js"
+  ],
+  "ServiceDeparture": [
+   "lib/oev.js"
   ],
   "Set-Cookie": [
    "server.js"
@@ -12308,6 +12871,9 @@
   "Stand {0} Uhr{1}. Diese Seite wird alle 10 Minuten automatisch geprüft. ·": [
    "lib/status.js"
   ],
+  "Standseilbahn": [
+   "lib/oev.js"
+  ],
   "Stark (über 22 km/h), Landung anspruchsvoll": [
    "lib/schule.js"
   ],
@@ -12358,6 +12924,7 @@
   ],
   "Start": [
    "lib/logbook.js",
+   "lib/route.js",
    "lib/schule.js",
    "lib/scoring.js",
    "lib/treffer.js"
@@ -12385,6 +12952,9 @@
   "Startplatz unbekannt": [
    "server.js"
   ],
+  "StartTime": [
+   "lib/oev.js"
+  ],
   "Startzeit muss in den letzten 14 Tagen liegen": [
    "server.js"
   ],
@@ -12405,6 +12975,9 @@
   ],
   "Steigen um": [
    "lib/scoring.js"
+  ],
+  "StopPointName": [
+   "lib/oev.js"
   ],
   "Strecke": [
    "lib/auth.js",
@@ -12477,6 +13050,9 @@
   "Tagesaktuelle Sperren (DABS, NOTAM) sind in AFC nicht enthalten: vor dem Flug auf skybriefing.com prüfen.": [
    "lib/luftstatus.js"
   ],
+  "Tageslimit des Reiseplaners erreicht": [
+   "lib/oev.js"
+  ],
   "Tageslimit erreicht": [
    "server.js"
   ],
@@ -12521,6 +13097,9 @@
   "Testserver: hier probiert Lars neue Versionen aus. Die echte App läuft separat.": [
    "lib/status.js"
   ],
+  "Text": [
+   "lib/oev.js"
+  ],
   "Thermik": [
    "lib/auth.js",
    "lib/logbook.js",
@@ -12555,14 +13134,35 @@
   "Thun": [
    "lib/stations.js"
   ],
+  "TimedLeg": [
+   "lib/oev.js"
+  ],
   "TimeoutError": [
    "lib/http.js"
+  ],
+  "TimetabledTime": [
+   "lib/oev.js"
   ],
   "Training": [
    "lib/logbook.js"
   ],
+  "Tram": [
+   "lib/oev.js"
+  ],
+  "TransferLeg": [
+   "lib/oev.js"
+  ],
+  "Transfers": [
+   "lib/oev.js"
+  ],
   "Trefferquote: So oft lag die Prognose richtig, die am Morgen in der App stand.{0}": [
    "lib/genau.js"
+  ],
+  "Trip": [
+   "lib/oev.js"
+  ],
+  "TripResult": [
+   "lib/oev.js"
   ],
   "Turbulenz und plötzlicher Starkwind, auch wenn es am Start noch ruhig ist": [
    "lib/schule.js"
@@ -12663,6 +13263,7 @@
    "lib/http.js",
    "lib/iconch.js",
    "lib/msmodel.js",
+   "lib/oev.js",
    "lib/updater.js"
   ],
   "Vaduz und Bad Ragaz": [
@@ -12718,6 +13319,9 @@
   ],
   "Von vorn": [
    "lib/schule.js"
+  ],
+  "von, nach (Schweiz) und t (ISO, UTC) nötig": [
+   "server.js"
   ],
   "Vor und mit der Kaltfront kommen Winddrehung, Böen und Niederschlag. Danach ist es oft böig und kalt.": [
    "lib/schule.js"
@@ -13066,6 +13670,9 @@
   "zieht auf dich zu{0}": [
    "lib/gewitter.js"
   ],
+  "Ziel": [
+   "lib/route.js"
+  ],
   "Ziel liegt in «{0}»: Landung dort nur mit Bewilligung": [
    "lib/route.js"
   ],
@@ -13085,6 +13692,9 @@
   ],
   "Zu diesem Flug gibt es keine IGC-Datei": [
    "server.js"
+  ],
+  "zu Fuss": [
+   "lib/oev.js"
   ],
   "zu geringe Datenqualität für eine belastbare Freigabe": [
    "lib/scoring.js"
@@ -13136,6 +13746,9 @@
    "server.js"
   ],
   "zu viele Anfragen, bitte eine Minute warten": [
+   "server.js"
+  ],
+  "Zu viele Anfragen, bitte kurz warten": [
    "server.js"
   ],
   "zu viele Beiträge, bitte kurz warten": [
