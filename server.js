@@ -87,6 +87,9 @@ import { hashPassword, verifyPassword, passwordProblem, newToken, tokenHash, new
 import { serverT, istSprache } from './lib/i18n.js';
 import { normTask } from './lib/task.js';
 import { createOev } from './lib/oev.js';
+import { KI_TABELLEN, archivZeilen, kiStunde, kiVergleich, druckBei } from './lib/ki-betrieb.js';
+import { ortsMerkmale } from './lib/ki-orte.js';
+import { heuteAnwenden } from './lib/ki-pruefung.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // Version: eine Quelle (package.json); test/version.test.js prüft, dass App und Service Worker dieselbe tragen
@@ -202,6 +205,7 @@ if (umzug?.ok) { db.exec('DELETE FROM push_subs; DELETE FROM push_sent;'); conso
 const dbAll = (sql, p = []) => db.prepare(sql).all(...p);
 const dbGet = (sql, p = []) => db.prepare(sql).get(...p);
 const dbRun = (sql, p = []) => db.prepare(sql).run(...p);
+db.exec(KI_TABELLEN);
 
 /* ------------------------------------------------------------------ Konten (Testphase) */
 // Solange es kein Konto gibt, läuft AFC wie bisher ohne Anmeldung (ein Pilot, eigener Mac). Das erste Konto wird
@@ -457,6 +461,7 @@ async function collectForecast() {
   ingest.pressure = { ok: Object.keys(plR.byId).length > 0, at, error: plR.errors[0] || null };
   ingest.ecmwf = { ok: Object.keys(ecR.byId).length > 0, at, error: ecR.errors[0] || null };
   storePredictions(raw);
+  kiMitlaufen(raw);
   invalidate();
   fs.writeFile(path.join(dataDir, 'raw.json.tmp'), JSON.stringify(raw)).then(() => fs.rename(path.join(dataDir, 'raw.json.tmp'), path.join(dataDir, 'raw.json'))).catch(() => {});
 }
@@ -792,6 +797,7 @@ async function collectMsDirect(now = Date.now()) {
     ingest.msdirect = { ...ingest.msdirect, ok: !!state.rawMs, at: nowIso(), error: errMsg(e) };
   }
   storeCompare(now);
+  kiArchivieren(state.rawMs?.stations, state.rawMs?.grad, code => kiHoehe(state.rawMs, code), now, state.rawMs?.sites);
 }
 /**
  * Was beide Quellen jetzt für die Stationen sagen, je 3 und 24 Stunden voraus (es bleibt je Stunde die Prognose,
@@ -1123,7 +1129,7 @@ async function collectPlatzWetter(now = Date.now()) {
   }
   const { ch1, ch2 } = PLATZ.cache;
   if (ch1 || ch2) PLATZ.wetter = { at: now, ch1: ch1?.ref ?? null, ch2: ch2?.ref ?? null, day0, byId: Object.fromEntries(pts.map(p => [p.id, mergeSeries(ch1?.byId[p.id], ch2?.byId[p.id], { day0 })])) };
-  if (neu) { ZON.setWetter(PLATZ.wetter); ZON.vorhersagen(now); }
+  if (neu) { ZON.setWetter(PLATZ.wetter); ZON.vorhersagen(now); kiArchivZonen(PLATZ.wetter, now); }
   if (neu) await fs.writeFile(PLATZ_WETTER_FILE() + '.tmp', JSON.stringify(PLATZ.wetter)).then(() => fs.rename(PLATZ_WETTER_FILE() + '.tmp', PLATZ_WETTER_FILE())).catch(() => {});   // nach einem Neustart sofort wieder da
   ingest.platzwetter = { ok: !!PLATZ.wetter, at: nowIso(), error: fehler, run: ch1 || ch2 ? new Date(Math.max(ch1?.ref || 0, ch2?.ref || 0)).toISOString() : null };
 }
@@ -1478,6 +1484,98 @@ function storePredictions(raw, now = Date.now()) {
       if (isNum(ig) && isNum(eg)) upM.run(area, tIso, lead, ig, eg, at(a.sea, 'wind_speed_10m', target), at(a.ecmwf, 'wind_speed_10m', target));
     }
   }
+}
+
+/* ------------------------------------------------------------------ Wetter-KI (lib/ki*.js), versteckt, Score unverändert
+ * 1. Archiv: Prognosen von MeteoSchweiz direkt an Stationen und Startplätzen dauerhaft speichern (lizenzfreie Lerndaten).
+ *    Ausschalten mit AFC_KI_ARCHIV=0. Wird nie gelöscht (rund 1 MB pro Tag).
+ * 2. Mitlaufen: Mit lib/ki-modell.json (gelernt auf dem Mac, tools/ki/) rechnet AFC an den Stationen die KI mit und
+ *    vergleicht täglich mit der Messung (kiStatus). Die KI ändert nichts in der App, bis Lars sie freigibt.
+ */
+const KI_ARCHIV_ON = process.env.AFC_KI_ARCHIV !== '0';
+const KI_MODELL = (() => { try { return JSON.parse(readFileSync(path.join(ROOT, 'lib', 'ki-modell.json'), 'utf8')); } catch { return null; } })();
+const kiOrte = new Map();
+function kiOrt(key, p) {
+  if (kiOrte.has(key)) return kiOrte.get(key);
+  liveElev(p.lat, p.lon);   // lädt das Geländeraster beim ersten Mal
+  const o = liveGrid?.elev && isNum(p.lat) && isNum(p.lon) ? ortsMerkmale(liveGrid, p) : null;
+  kiOrte.set(key, o);
+  return o;
+}
+/** Höhenwind und Temperatur auf 700 hPa: aus dem nächsten Gebiet (Druckflächen), für Archiv und KI. */
+function kiHoehe(raw, code) {
+  const m = state.stationList?.[code] || RANKED.find(x => x.id === code);
+  if (!m || !raw?.areas) return null;
+  let best = null, bd = Infinity;
+  for (const a of AREAS) { const pl = raw.areas[a.id]?.pl, d = haversineKm(m.lat, m.lon, a.lat, a.lon); if (pl?.t && d < bd) { bd = d; best = pl; } }
+  return best;
+}
+function kiArchivieren(punkte, grad, hoehe, now = Date.now(), sites = null) {
+  if (!KI_ARCHIV_ON || !punkte) return;
+  const up = db.prepare(`INSERT INTO ki_archiv(code,target,lc,lead,w,g,d,t2,sw,cl,fdp,bdp,t700,w850) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(code,target,lc) DO UPDATE SET lead=excluded.lead, w=excluded.w, g=excluded.g, d=excluded.d, t2=excluded.t2, sw=excluded.sw, cl=excluded.cl, fdp=excluded.fdp, bdp=excluded.bdp, t700=excluded.t700, w850=excluded.w850
+    WHERE abs(excluded.lead - excluded.lc) < abs(ki_archiv.lead - ki_archiv.lc)`);
+  const alle = { ...punkte, ...Object.fromEntries(Object.entries(sites || {}).map(([id, s]) => ['site:' + id, s])) };
+  const rows = archivZeilen(alle, grad, c => hoehe?.(c.replace(/^site:/, '')), now);
+  db.exec('BEGIN');
+  try { for (const r of rows) up.run(...r); db.exec('COMMIT'); }
+  catch (e) { try { db.exec('ROLLBACK'); } catch { /* schon zu */ } console.warn('KI-Archiv', errMsg(e)); }
+}
+/** Zonen der ganzen Schweiz: Stationen ('s:CODE') und Startplätze des SHV aus dem Platzwetter von MeteoSchweiz direkt. */
+function kiArchivZonen(w, now = Date.now()) {
+  if (!w?.byId) return;
+  const punkte = {}, grad = {};
+  for (const [id, s] of Object.entries(w.byId)) {
+    if (id.startsWith('g:')) grad[id.slice(2)] = s;
+    else if (id.startsWith('s:')) punkte[id.slice(2)] = s;
+    else if (!id.includes(':')) punkte['shv:' + id] = s;
+  }
+  kiArchivieren(punkte, grad, null, now);
+}
+/** KI an den Stationen mitrechnen, 1 bis 6 Stunden voraus (es bleibt die Prognose am nächsten bei 3 h, wie fc_pred). */
+function kiMitlaufen(raw, now = Date.now()) {
+  if (!KI_MODELL || !raw?.stations) return;
+  const up = db.prepare(`INSERT INTO ki_pred(code,target,lead,lage,w,g,d,hw,hg,kw,kg,kd,kgw) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(code,target) DO UPDATE SET lead=excluded.lead, lage=excluded.lage, w=excluded.w, g=excluded.g, d=excluded.d, hw=excluded.hw, hg=excluded.hg, kw=excluded.kw, kg=excluded.kg, kd=excluded.kd, kgw=excluded.kgw
+    WHERE abs(excluded.lead - 3) < abs(ki_pred.lead - 3)`);
+  const h0 = Math.ceil(now / 3600000) * 3600000;
+  let learned = null; try { learned = learnedBias(); } catch { /* ohne 30-Tage-Lernen */ }
+  db.exec('BEGIN');
+  try {
+    {
+      for (const [code, s] of Object.entries(raw.stations)) {
+        const m = state.stationList?.[code], ort = m ? kiOrt('st:' + code, m) : null;
+        if (!ort || !s?.t) continue;
+        const hs = kiHoehe(raw, code);
+        for (let k = 0; k < 6; k++) {
+          const ms = h0 + k * 3600000, i = s.t.indexOf(ms), lead = (ms - now) / 3600000;
+          if (i < 0 || lead < 1) continue;
+          const j = hs?.t ? hs.t.indexOf(ms) : -1;
+          const lage = { ...druckBei(raw.grad, ms), t700: j >= 0 ? hs.temperature_700hPa?.[j] ?? null : null, w850: j >= 0 ? hs.wind_speed_850hPa?.[j] ?? null : null };
+          const r = kiStunde(KI_MODELL, s, i, ort, lage, ms);
+          if (!r) continue;
+          const h = heuteAnwenden(r.basis, learned?.[code], { alt: m.alt, hour: zurichParts(ms).hour });
+          up.run(code, new Date(ms).toISOString(), lead, r.lage, r.basis.w, r.basis.g, r.basis.d, h.w, h.g, r.ki.w, r.ki.g, r.ki.d, r.ki.gWarn);
+        }
+      }
+    }
+    db.exec('COMMIT');
+  } catch (e) { try { db.exec('ROLLBACK'); } catch { /* schon zu */ } console.warn('KI', errMsg(e)); }
+}
+/** Täglicher Vergleich der KI mit der Messung, letzte 30 Tage (Admin und /status.json). */
+function kiStatus() {
+  if (state.kiSum && Date.now() - state.kiSumAt < 10 * 60000) return state.kiSum;
+  const archiv = dbGet('SELECT count(*) n, min(target) von FROM ki_archiv');
+  if (!KI_MODELL) { state.kiSum = { modell: null, urteil: 'kein Modell', archiv }; state.kiSumAt = Date.now(); return state.kiSum; }
+  const since = new Date(Date.now() - 30 * 86400000).toISOString();
+  // Gemessen wird die ganze Stunde vor der Prognosezeit, wie beim Lernen: höchste Böe und mittlerer Wind aus den
+  // 10-Minuten-Werten (mindestens 5 von 6), nicht nur der letzte Wert zur vollen Stunde
+  const rows = dbAll(`SELECT k.*, avg(o.wind) ow, max(o.gust) og, max(CASE WHEN o.time=k.target THEN o.dir END) od, r.odp, r.obdp
+    FROM ki_pred k JOIN observations o ON o.code=k.code AND o.time>strftime('%Y-%m-%dT%H:%M:%fZ', k.target, '-1 hour') AND o.time<=k.target
+    LEFT JOIN reg_obs r ON r.time=k.target WHERE k.target>=? GROUP BY k.code, k.target HAVING count(o.wind)>=5 AND count(o.gust)>=5`, [since]).filter(r => { const h = zurichParts(Date.parse(r.target)).hour; return h >= 7 && h <= 20; });
+  state.kiSum = { modell: { art: KI_MODELL.art, quelle: KI_MODELL.modell, gelernt: KI_MODELL.gelernt, pruefung: KI_MODELL.pruefung?.urteil ?? null }, archiv, ...kiVergleich(rows, { dayOf: ms => zurichDay(ms) }) };
+  state.kiSumAt = Date.now();
+  return state.kiSum;
 }
 
 /** Prognosegüte je Station (Prognose 3 h voraus gegen Messung, letzte 7 Tage). */
@@ -2987,7 +3085,7 @@ const server = http.createServer(async (req, res) => {
       if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       const st = currentStatus();
       // für den Uptime-Wächter auf GitHub: Zustand und Stand des Vergleichs MeteoSchweiz direkt gegen Open-Meteo (nur Summen)
-      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], sms: { on: !!smsConfig(), credits: SMS_CREDITS.n, at: SMS_CREDITS.at }, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), oev: { on: OEV.on, heute: OEV.used(), letzte: OEV.last(), selbsttest: OEV.selbsttest() }, scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
+      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], sms: { on: !!smsConfig(), credits: SMS_CREDITS.n, at: SMS_CREDITS.at }, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), oev: { on: OEV.on, heute: OEV.used(), letzte: OEV.last(), selbsttest: OEV.selbsttest() }, scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()), ki: (({ modell, urteil, tage, minTage, archiv }) => ({ modell: modell ? `${modell.art} ${modell.quelle} ${modell.gelernt}` : null, urteil, tage: tage ?? 0, minTage: minTage ?? null, archiv: archiv?.n ?? 0 }))(kiStatus()) });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...SEC });
       return res.end(Buffer.from(statusHtml(st)));
     }
@@ -3262,7 +3360,7 @@ const server = http.createServer(async (req, res) => {
         // Verbrauch und Update-Stand für die Anzeige unter Profil
         // Piloten ohne Admin-Rechte sehen Version und Gelerntes, aber keine Update- und Betriebsdetails des Macs
         if (!isAdmin(req)) return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: false, hosted: HOSTED, learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck() });
-        return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: true, openMeteo: { ...openMeteoUsage(), plan: omPlanStatus() }, update: { ...updater.status(), hosted: HOSTED, canApply: AUTOSTART && canOperate(req) }, backtest: backtestStatus(), learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck(), iconch: iconchStatus(), msDirect: { ...msDirectStatus(), score: scoreVergleich() }, nowcast: nowcastStatus(), siteLearn: (({ learned, ...x }) => x)(siteLearnStatus()), myafc: myafcUsage(), awake: awakeStatus(), problems: healthProblems().map(p => ({ id: p.id, title: p.title, body: p.body })) });
+        return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: true, openMeteo: { ...openMeteoUsage(), plan: omPlanStatus() }, update: { ...updater.status(), hosted: HOSTED, canApply: AUTOSTART && canOperate(req) }, backtest: backtestStatus(), learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck(), iconch: iconchStatus(), msDirect: { ...msDirectStatus(), score: scoreVergleich() }, nowcast: nowcastStatus(), ki: kiStatus(), siteLearn: (({ learned, ...x }) => x)(siteLearnStatus()), myafc: myafcUsage(), awake: awakeStatus(), problems: healthProblems().map(p => ({ id: p.id, title: p.title, body: p.body })) });
       }
       if (req.method === 'POST' && p === '/api/backtest') {
         if (!canOperate(req) || req.headers['x-afc-client'] === undefined) return sendJson(req, res, 403, { error: 'nur auf diesem Rechner' });
