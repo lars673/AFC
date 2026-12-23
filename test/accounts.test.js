@@ -224,7 +224,28 @@ test('Konten: erstes Konto übernimmt die Daten, Einladung, Anmeldung, getrennte
     const exj = await ex.json();
     assert.equal(exj.flugbuch.flights.length, 2); assert.equal(exj.rueckmeldungen.length, 3);
     assert.equal((await call('DELETE', '/api/me', { password: 'falsch-falsch' }, B2)).status, 400);
+    // Spuren in Nebentabellen: Wetter zu Flügen, Code der Warteliste, Eintrag auf der Warteliste
+    assert.equal((await call('GET', '/api/me/warteliste', null, B2)).status, 200);
+    const uidB = be.json.user.id;
+    {
+      const { DatabaseSync } = await import('node:sqlite');
+      const d = new DatabaseSync(path.join(dir, 'afc.sqlite'));
+      d.prepare("INSERT INTO flight_wx(uid,fid,k,data,at) VALUES(?,?,?,?,?)").run(uidB, 'f1', 'k', '{}', '2026-12-23');
+      d.prepare("INSERT INTO waitlist(email,name,at) VALUES(?,?,?)").run('Beat@Test.ch', 'Beat', '2026-12-01');
+      d.close();
+    }
     assert.equal((await call('DELETE', '/api/me', { password: 'Neues-Passwort-9' }, B2)).status, 200);
+    {
+      const { DatabaseSync } = await import('node:sqlite');
+      const d = new DatabaseSync(path.join(dir, 'afc.sqlite'), { readOnly: true });
+      const tabs = d.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name);
+      for (const t of tabs) {
+        const cols = d.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
+        for (const c of cols.filter(c => ['uid', 'owner', 'used_by', 'by_uid'].includes(c))) assert.equal(d.prepare(`SELECT COUNT(*) n FROM ${t} WHERE ${c}=?`).get(uidB).n, 0, `nach dem Löschen nichts mehr in ${t}.${c}`);
+      }
+      assert.equal(d.prepare("SELECT COUNT(*) n FROM waitlist WHERE lower(email)='beat@test.ch'").get().n, 0, 'Warteliste mit derselben Adresse gelöscht');
+      d.close();
+    }
     assert.equal((await call('POST', '/api/auth/login', { email: 'beat@test.ch', password: 'Neues-Passwort-9' })).status, 401);
     assert.equal((await call('GET', '/api/admin/overview', null, A)).json.users.length, 1);
     assert.ok(fs.readdirSync(dir).some(f => f.startsWith('afc-vor-konten-')), 'Kopie vor der Umstellung');

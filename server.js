@@ -2303,9 +2303,14 @@ async function schoolRoute(req, res, p, u, me, body) {
   return J(404, { error: 'unbekannt' });
 }
 function deleteUserData(uid) {
+  const email = dbGet('SELECT email FROM users WHERE id=?', [uid])?.email;
   db.exec('BEGIN');
   try {
-    for (const sql of ['DELETE FROM logbook WHERE uid=?', 'DELETE FROM igc_files WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM widget_keys WHERE uid=?', 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
+    // Eintrag auf der Warteliste mit derselben Adresse gehört auch zur Person
+    if (email) dbRun('DELETE FROM waitlist WHERE lower(email)=lower(?)', [email]);
+    // Briefings in Klassen, die weiterbestehen, bleiben für die Schüler, aber ohne Verweis auf die Person
+    dbRun("UPDATE briefs SET uid='' WHERE uid=?", [uid]); dbRun("UPDATE classes SET owner='' WHERE owner=?", [uid]);
+    for (const sql of ['DELETE FROM flight_wx WHERE uid=?', 'DELETE FROM wl_codes WHERE uid=?', 'DELETE FROM logbook WHERE uid=?', 'DELETE FROM igc_files WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM widget_keys WHERE uid=?', "UPDATE invites SET uid='' WHERE uid=?", "UPDATE invites SET used_by='geloescht' WHERE used_by=?", "UPDATE teachers SET by_uid='' WHERE by_uid=?", 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
     // Klassen ohne Fluglehrer gibt es nicht: mit dem letzten Fluglehrer verschwinden sie samt Briefings
     for (const c of dbAll("SELECT id FROM classes WHERE id NOT IN (SELECT class_id FROM class_members WHERE role='teacher')")) dropClass(c.id);
     for (const r of dbAll('SELECT endpoint FROM push_subs WHERE uid=?', [uid])) { dbRun('DELETE FROM push_sent WHERE endpoint=?', [r.endpoint]); dbRun('DELETE FROM push_subs WHERE endpoint=?', [r.endpoint]); }
@@ -3333,7 +3338,10 @@ const server = http.createServer(async (req, res) => {
           dbRun('INSERT INTO push_subs(endpoint,keys,prefs,created,uid) VALUES(?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET keys=excluded.keys, prefs=excluded.prefs, uid=excluded.uid', [sub.endpoint, JSON.stringify(sub.keys), JSON.stringify(prefs), nowIso(), uidOf(req)]);
           return sendJson(req, res, 200, { ok: true, prefs });
         }
-        const row = dbGet('SELECT * FROM push_subs WHERE endpoint=?', [String(b.endpoint || '')]);
+        // Das Abo gehört dem Konto, das es eingeschaltet hat: ein anderes Konto auf demselben Gerät sieht dessen Einstellungen nicht.
+        // Abmelden darf, wer die Geräteadresse kennt (das ist das Gerät selbst); Einschalten übernimmt das Abo für das neue Konto.
+        const found = dbGet('SELECT * FROM push_subs WHERE endpoint=?', [String(b.endpoint || '')]);
+        const row = found && (!found.uid || found.uid === uidOf(req)) ? found : null;
         if (p === '/api/push/unsubscribe') {
           dbRun('DELETE FROM push_subs WHERE endpoint=?', [String(b.endpoint || '')]);
           dbRun('DELETE FROM push_sent WHERE endpoint=?', [String(b.endpoint || '')]);
@@ -3820,7 +3828,7 @@ function healthProblems(now = Date.now()) {
   let bc = null; try { bc = JSON.parse(kvGet('backup-check') || 'null'); } catch {}
   if (bc && !bc.ok) out.push({ id: 'backupcheck', title: 'AFC: Sicherung fehlerhaft', body: `Die Prüfung der letzten Sicherung (${bc.at?.slice(0, 16).replace('T', ' ')}) hat nicht gepasst${bc.error ? ': ' + String(bc.error).slice(0, 80) : ''}. Bitte Claude Bescheid geben.` });
   if (disk.total && disk.free / disk.total < 0.15) out.push({ id: 'disk', title: 'AFC: Speicher fast voll', body: `Auf dem Server sind nur noch ${Math.round(disk.free / 1e6)} von ${Math.round(disk.total / 1e6)} MB frei. Bitte Claude Bescheid geben, bevor AFC nichts mehr speichern kann.` });
-  if (storageProblem.degraded) out.push({ id: 'storage', title: 'AFC: Speicher nicht beschreibbar', body: 'AFC speichert gerade nur vorübergehend. Bitte auf dem Mac «AFC neu starten» doppelklicken.' });
+  if (storageProblem.degraded) out.push({ id: 'storage', title: 'AFC: Speicher nicht beschreibbar', body: process.platform === 'darwin' ? 'AFC speichert gerade nur vorübergehend. Bitte auf dem Mac «AFC neu starten» doppelklicken.' : 'AFC speichert gerade nur vorübergehend. Bitte den Speicher (Volume) des Servers prüfen und den Server neu starten.' });
   // Das Kontingent teilt AFC selber über den Tag ein (lib/budget.js). Melden muss es sich nur, wenn Open-Meteo trotzdem sperrt.
   const blk = openMeteoBlocked(now);
   if (blk) out.push({ id: 'quota', title: 'AFC: Wetterdienst sperrt kurz', body: `Open-Meteo nimmt bis ${new Date(blk).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' })} Uhr keine Abfragen an. AFC zeigt so lange die Prognose von ${state.raw ? new Date(state.raw.fetchedAt).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' }) : '–'} Uhr.` });
@@ -3925,7 +3933,7 @@ function backupLogbookSoon() {
   lbBackupT = setTimeout(() => backupLogbook().catch(e => console.warn('Flugbuch-Sicherung', errMsg(e))), Number(process.env.AFC_LB_BACKUP_DELAY_MS ?? 120000));
   lbBackupT.unref?.();
 }
-const lbBackupStatus = () => ({ at: lbBackup.at, flights: lbBackup.flights, cloud: lbBackup.cloud, cloudDir: lbBackup.cloudDir ? lbBackup.cloudDir.replace(ICLOUD, 'iCloud Drive').replace(os.homedir(), '~') : null, cloudError: lbBackup.cloudError });
+const lbBackupStatus = () => ({ at: lbBackup.at, flights: lbBackup.flights, cloud: lbBackup.cloud, cloudDir: lbBackup.cloudDir ? lbBackup.cloudDir.replace(ICLOUD, 'iCloud Drive').replace(os.homedir(), '~') : null, cloudError: lbBackup.cloudError, mac: process.platform === 'darwin' });
 
 async function maintenance() {
   try {

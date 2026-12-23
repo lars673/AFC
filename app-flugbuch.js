@@ -988,7 +988,8 @@ function lbBackupHtml(b) {
   else parts.push('<b>Noch keine Sicherung.</b> Sie läuft täglich und kurz nach jeder Änderung.');
   if (b.cloudError) parts.push(`<span class="lb-warn">Die Kopie in ${esc(b.cloudDir || 'iCloud Drive')} hat nicht geklappt (${esc(b.cloudError)}).</span> Die Sicherung auf dem Mac (AFC/data/backups/flugbuch) läuft trotzdem.`);
   else if (b.cloudDir) parts.push(`Kopie in <b>${esc(b.cloudDir)}</b>${b.cloud ? '' : ' (ab der nächsten Sicherung)'}, also auch auf dem iPhone in der Dateien-App.`);
-  else parts.push('iCloud Drive ist auf diesem Mac nicht eingeschaltet, die Sicherung liegt nur auf dem Mac (AFC/data/backups/flugbuch).');
+  else if (b.mac) parts.push('iCloud Drive ist auf diesem Mac nicht eingeschaltet, die Sicherung liegt nur auf dem Mac (AFC/data/backups/flugbuch).');
+  else parts.push('Die Sicherung liegt auf dem Server und ist Teil der täglichen Datenbank-Sicherung. Mit «Sicherungsdatei» hast du zusätzlich eine eigene Kopie.');
   return `<p class="fine" style="margin:0 0 12px">${parts.join(' ')}</p>`;
 }
 /** Datei speichern: auf dem Handy über «Teilen» (In Dateien sichern), sonst als Download. */
