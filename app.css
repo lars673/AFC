@@ -2502,3 +2502,6 @@ html.pilotv #mapSheet:has(.rt-kv), html.pilotv #mapSheet:has(.rt-hint) { max-hei
 .ft-hits { display: grid; gap: 4px; margin: 6px 0; }
 .rt-heim { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: var(--panel2); } .rt-heim p { margin: 4px 0 0; }
 .rt-heim.is-late { background: rgba(180,83,9,.1); }
+/* Routen-Blatt: nie höher als die Karte (Mac, Listenansicht), scrollbar, Profil in vernünftiger Grösse */
+#mapSheet { max-height: min(72%, 72dvh); overflow-y: auto; overscroll-behavior: contain; }
+.rt-prof svg { max-height: 220px; }
