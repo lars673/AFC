@@ -27,6 +27,8 @@ function clearRoute() { if (RT.layer) { M.map.removeLayer(RT.layer); RT.layer = 
 function routeOff() {
   RT.active = false; RT.task = RT.res = null; RT.req++; rtStopDraw(); clearRoute(); mapMsg(''); $('#mapSheet').hidden = true;
 }
+// Escape-Taste (Mac) schliesst die Route, solange kein Dialog offen ist
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && RT.task && !document.querySelector('dialog[open]')) { if (RT.drawing) rtStopDraw(); else routeOff(); } });
 /** Punkt setzen (Karte, Startplatz, Landeplatz oder Station angetippt). */
 function routeClick(ll, alt) {
   if (!RT.task || RT.drawing) return;
@@ -201,18 +203,20 @@ function rtProfileSvg(prof) {
   if (!prof?.length || prof.length < 2) return '';
   const W0 = 640, H0 = 170, pl = 38, pr = 8, pt = 10, pb = 22, maxKm = Math.max(prof[prof.length - 1].km, 0.5);
   prof = prof.map(p => ({ ...p, top: num(p.top) && p.top > p.ground + 50 ? p.top : null }));   // Thermik nur, wo sie über dem Gelände liegt
-  let lo = Math.min(...prof.flatMap(p => [p.ground, p.h].filter(num))), hi = Math.max(...prof.flatMap(p => [p.h, p.ground, p.top].filter(num)));
-  lo = Math.floor((lo - 100) / 500) * 500; hi = Math.ceil((hi + 150) / 500) * 500;
+  let lo = Math.min(...prof.flatMap(p => [p.ground, p.h].filter(num))), hi = Math.max(...prof.flatMap(p => [p.h, p.ground].filter(num)));
+  hi = Math.max(hi, Math.min(hi + 800, Math.max(...prof.map(p => p.top).filter(num), -Infinity)));   // Thermik zeigen, aber das Profil nicht flachdrücken
+  lo = Math.max(0, Math.floor((lo - 100) / 100) * 100); hi = Math.ceil((hi + 150) / 100) * 100;   // eng um Gelände und Flughöhe, nicht ab 0 m
+  const span = hi - lo, tstep = span > 3000 ? 1000 : span > 1400 ? 500 : span > 600 ? 200 : 100;
   const x = km => pl + (km / maxKm) * (W0 - pl - pr), y = m => pt + (1 - (m - lo) / (hi - lo)) * (H0 - pt - pb);
-  const line = key => prof.map((p, i) => (num(p[key]) ? `${i && num(prof[i - 1][key]) ? 'L' : 'M'}${x(p.km).toFixed(1)},${y(p[key]).toFixed(1)}` : '')).join('');
+  const line = key => prof.map((p, i) => (num(p[key]) ? `${i && num(prof[i - 1][key]) ? 'L' : 'M'}${x(p.km).toFixed(1)},${y(Math.min(p[key], hi)).toFixed(1)}` : '')).join('');
   const ground = `M${x(0)},${y(lo)}` + prof.map(p => `L${x(p.km).toFixed(1)},${y(p.ground).toFixed(1)}`).join('') + `L${x(prof[prof.length - 1].km)},${y(lo)}Z`;
   // Luftraum: rote Fläche von der Untergrenze nach oben
   let air = '';
   for (let i = 1; i < prof.length; i++) { const a = prof[i - 1], b = prof[i]; if (num(a.air) && num(b.air)) air += `M${x(a.km).toFixed(1)},${y(Math.min(hi, a.air)).toFixed(1)}L${x(b.km).toFixed(1)},${y(Math.min(hi, b.air)).toFixed(1)}L${x(b.km).toFixed(1)},${pt}L${x(a.km).toFixed(1)},${pt}Z`; }
   const cables = prof.filter(p => num(p.obst)).map(p => `<line x1="${x(p.km).toFixed(1)}" x2="${x(p.km).toFixed(1)}" y1="${y(p.ground).toFixed(1)}" y2="${y(p.obst).toFixed(1)}" class="rp-cab"/>`).join('');
-  const ticks = []; for (let m = lo; m <= hi; m += hi - lo > 2000 ? 1000 : 500) ticks.push(`<text x="${pl - 4}" y="${y(m) + 4}" text-anchor="end">${m}</text><line x1="${pl}" x2="${W0 - pr}" y1="${y(m)}" y2="${y(m)}" class="rp-grid"/>`);
-  const step = maxKm > 60 ? 20 : maxKm > 25 ? 10 : 5, kt = [];
-  for (let k = 0; k <= maxKm; k += step) kt.push(`<text x="${x(k)}" y="${H0 - 6}" text-anchor="middle">${k} km</text>`);
+  const ticks = []; for (let m = Math.ceil(lo / tstep) * tstep; m <= hi; m += tstep) ticks.push(`<text x="${pl - 4}" y="${y(m) + 4}" text-anchor="end">${m}</text><line x1="${pl}" x2="${W0 - pr}" y1="${y(m)}" y2="${y(m)}" class="rp-grid"/>`);
+  const step = maxKm > 60 ? 20 : maxKm > 25 ? 10 : maxKm > 8 ? 5 : maxKm > 3 ? 1 : 0.5, kt = [];
+  for (let k = 0; k <= maxKm; k += step) kt.push(`<text x="${x(k)}" y="${H0 - 6}" text-anchor="middle">${String(Math.round(k * 10) / 10).replace('.', ',')} km</text>`);
   // Wendepunkte als feine senkrechte Linien
   const legEnds = []; for (let i = 1; i < prof.length; i++) if (prof[i].leg !== prof[i - 1].leg) legEnds.push(prof[i - 1].km);
   const tps = legEnds.map((k, i) => `<line x1="${x(k)}" x2="${x(k)}" y1="${pt}" y2="${H0 - pb}" class="rp-tp"/><text x="${x(k) + 3}" y="${pt + 10}" class="rp-tpt">${i + 1}</text>`).join('');
@@ -234,14 +238,14 @@ function routeSheetHtml() {
     const hint = RT.drawing ? 'Zeichne jetzt mit dem Finger auf der Karte.'
       : !pts.length ? 'Tippe auf den Startplatz (oder irgendwo auf die Karte). Oder zeichne die ganze Route mit dem Finger.'
       : left > 1 ? `Noch ${left} Punkte antippen${t.kind === 'hin' ? ' (Wendepunkt)' : ''}.` : left === 1 ? `Noch 1 Punkt antippen${t.kind === 'hin' ? ' (Wendepunkt)' : ''}.` : 'Weitere Wendepunkte antippen, dann «Rechnen».';
-    return `<div class="sheet-top"><div><h3>Route planen</h3><p class="fine" style="margin:0">${dayName(S.day)}, Start ${W.hour} Uhr · Uhrzeit mit dem Regler unten ändern</p></div></div>
+    return `<div class="sheet-top"><div><h3>Route planen</h3><p class="fine" style="margin:0">${dayName(S.day)}, Start ${W.hour} Uhr · Uhrzeit mit dem Regler unten ändern</p></div><button class="x-btn rt-x" type="button" data-act="routeoff" aria-label="Route schliessen">×</button></div>
       ${kinds}<p class="rt-hint">${esc(hint)}</p>${rtPointList()}
       <div class="sheet-act"><button class="btn" type="button" data-act="rtdraw" aria-pressed="${RT.drawing}">${RT.drawing ? 'Zeichnen abbrechen' : 'Mit dem Finger zeichnen'}</button>
       ${t?.kind === 'frei' && pts.length >= 2 ? '<button class="btn" type="button" data-act="rtcalc">Rechnen</button>' : ''}
       <button class="btn sec" type="button" data-act="rtsuggest">Was liegt heute drin?</button><button class="btn sec" type="button" data-act="rtmine">Meine Routen</button>${close}</div>`;
   }
   const name = t?.name || AT().normTask(t)?.name || 'Route';
-  const head = `<div class="sheet-top"><div><h3>${esc(name)}</h3><p class="fine" style="margin:0">${esc(K[t?.kind]?.label || '')} · ${dayName(S.day)}, Start ${W.hour} Uhr${RT.region && RT.region !== REG.id ? ' · ' + esc(regName(RT.region)) : ''}</p></div></div>`;
+  const head = `<div class="sheet-top"><div><h3>${esc(name)}</h3><p class="fine" style="margin:0">${esc(K[t?.kind]?.label || '')} · ${dayName(S.day)}, Start ${W.hour} Uhr${RT.region && RT.region !== REG.id ? ' · ' + esc(regName(RT.region)) : ''}</p></div><button class="x-btn rt-x" type="button" data-act="routeoff" aria-label="Route schliessen">×</button></div>`;
   if (RT.calc && !res) return `${head}<p class="rt-hint" aria-live="polite">Route wird gerechnet …</p>${kinds}${rtPointList()}`;
   if (!res.ok) {
     return `${head}${RT.calc ? '<p class="rt-hint">Wird neu gerechnet …</p>' : ''}<p class="rt-fail">${esc(res.reason || 'Keine Route gefunden')}</p>
@@ -260,7 +264,7 @@ function routeSheetHtml() {
     ${res.issues.length ? `<h3 class="why-h">Darauf achten</h3><ol class="rt-issues">${res.issues.map(i => `<li style="--c:${ISSUE_COL[i.kind] || '#555'}">${esc(i.text)}</li>`).join('')}</ol>` : '<p>Keine kritischen Stellen: Thermik, Arbeitshöhe, Wind, Kabel und Landeplätze passen auf der ganzen Strecke.</p>'}
     ${fai && !fai.ok && t.kind === 'fai' ? `<p class="fine">${esc(fai.text)}.</p>` : ''}
     ${modes}
-    <div class="sheet-act rt-act"><button class="btn" type="button" data-act="rtgo">In AFC Go fliegen</button><button class="btn sec" type="button" data-act="rtsave">${RT.id && !RT.dirty ? 'Gespeichert' : 'Speichern'}</button><button class="btn sec" type="button" data-act="rtshare">Teilen</button><button class="btn sec" type="button" data-act="rtexport">Für XCTrack und Co.</button></div>
+    <div class="sheet-act rt-act"><button class="btn" type="button" data-act="rtgo">In AFC Go fliegen</button><button class="btn sec" type="button" data-act="rtsave">${RT.id && !RT.dirty ? 'Gespeichert' : 'Speichern'}</button><button class="btn sec" type="button" data-act="rtshare">Teilen</button><button class="btn sec" type="button" data-act="rtexport">Für XCTrack und Co.</button>${close}</div>
     <details class="rt-more"><summary>Wendepunkte bearbeiten</summary>${kinds}${rtPointList(true)}</details>
     <p class="fine">${RT.mode === 'safe' ? 'Sicher: bleibt bei Thermik, 200 m über dem Gelände, 100 m über Kabeln und mit Landeplatz im Gleitbereich (300 m Reserve).' : 'Schnell: kürzeste Flugzeit, nimmt schwächere Abschnitte in Kauf.'} Gerechnet mit ${esc(window.AFCPilot?.GLIDERS?.[res.perf.key] || 'EN-B')} (Gleitzahl ${res.perf.glide}, ${res.perf.airspeed} km/h)${store.get('pilot')?.glider ? '' : ', Schirm im Profil ändern'}. ${res.laterHours ? `Wetter bis ${W.hour + res.laterHours} Uhr berücksichtigt.` : 'Wetter einer Stunde.'} ${res.airOk ? `${res.airSt.state === 'ok' ? 'Lufträume (SHV) sind berücksichtigt' : '<b>Lufträume (SHV) sind ' + esc(res.airSt.text) + '</b>'}. ${NICHT_ENTHALTEN()}` : '<b>Lufträume fehlen in dieser Route</b>: nicht als frei verstehen, vor dem Flug selbst prüfen.'} ${res.obstOk ? `Kabel und Hindernisse (BAZL, nur meldepflichtige) sind eingerechnet${res.obstMore ? ', in sehr dichten Gebieten nicht alle' : ''}.` : '<b>Kabel fehlen in dieser Rechnung.</b>'} Die Route ist eine Planung, kein Fluginstrument.</p>`;
 }

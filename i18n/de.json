@@ -303,6 +303,9 @@
   "{0} Kabel und Seilbahnen im Ausschnitt (BAZL, nur meldepflichtige).": [
    "app-3d.js"
   ],
+  "{0} kein Flugfenster": [
+   "app-flugtag.js"
+  ],
   "{0} km · {1} · {2} m über Grund": [
    "app-routen.js"
   ],
@@ -600,6 +603,9 @@
   ],
   "{0}: {1} Flüge, {2} Stunden": [
    "app-flugbuch.js"
+  ],
+  "{0}: {1}. Hier sind die besten Alternativen.": [
+   "app-flugtag.js"
   ],
   "{0}: Flüge · Std.": [
    "app-flugbuch.js"
@@ -1060,6 +1066,9 @@
   "AFC und Updates": [
    "app-flugbuch.js"
   ],
+  "AFC wählt den besten Platz": [
+   "app-flugtag.js"
+  ],
   "AFC Warteliste": [
    "app-gruppe.js"
   ],
@@ -1160,6 +1169,9 @@
   "Alle Punkte": [
    "app-plaetze.js"
   ],
+  "Alle Startplätze (nach Score)": [
+   "app-flugtag.js"
+  ],
   "Alle Stunden": [
    "app-dialoge.js"
   ],
@@ -1248,6 +1260,9 @@
   ],
   "Andere Geräte (": [
    "go.js"
+  ],
+  "Andere Möglichkeiten": [
+   "app-flugtag.js"
   ],
   "andere Region gewählt, bitte nochmals starten": [
    "app-karte.js"
@@ -2257,6 +2272,9 @@
   "Dein persönlicher Score": [
    "app-flugbuch.js"
   ],
+  "Dein Plan:": [
+   "app-flugtag.js"
+  ],
   "Dein Startplatz": [
    "app-filme.js"
   ],
@@ -2932,6 +2950,7 @@
    "app-aktionen.js"
   ],
   "Escape": [
+   "app-routen.js",
    "go.js"
   ],
   "etwa {0} min (geschätzt, ohne Fahrplan).": [
@@ -2952,6 +2971,9 @@
   ],
   "Fahrplan {0}, Stand {1}.{2}.": [
    "app-dialoge.js"
+  ],
+  "Fahrplan gerade nicht abrufbar ({0}).": [
+   "app-flugtag.js"
   ],
   "FAI-Dreieck": [
    "lib/task.js"
@@ -2978,7 +3000,8 @@
    "app.js"
   ],
   "Favoriten": [
-   "app-flugbuch.js"
+   "app-flugbuch.js",
+   "app-flugtag.js"
   ],
   "Februar": [
    "app-flugbuch.js"
@@ -3999,6 +4022,9 @@
   "Heute geht ab hier keine sichere Runde auf. Ein Abgleiter oder ein anderer Startplatz ist besser.": [
    "app-routen.js"
   ],
+  "heute gesperrt": [
+   "app-flugtag.js"
+  ],
   "Heute hat noch niemand einen Flug oder «nicht gestartet» eingetragen.": [
    "app-gruppe.js"
   ],
@@ -4656,6 +4682,7 @@
   "kein Fenster": [
    "app-entscheid.js",
    "app-filme.js",
+   "app-flugtag.js",
    "app-karte.js",
    "app.js"
   ],
@@ -6478,7 +6505,7 @@
   "Pilotensicht: Ziehen schaut dich um, der Blick kehrt von selbst nach vorn zurück. Die Säulen sind hier ausgeblendet.": [
    "app-3d.js"
   ],
-  "Plan aus Score, Zeitfenster, Bahnbetrieb{0}. {1}Der Plan ist eine Hilfe, keine Freigabe: am Start selbst entscheiden.": [
+  "Plan aus Score, Zeitfenster, Bahnbetrieb{0}. {1}{2}Der Plan ist eine Hilfe, keine Freigabe: am Start selbst entscheiden.": [
    "app-flugtag.js"
   ],
   "Planplatten": [
@@ -6804,6 +6831,9 @@
    "app-routen.js"
   ],
   "Route planen": [
+   "app-routen.js"
+  ],
+  "Route schliessen": [
    "app-routen.js"
   ],
   "Route über {0}": [
@@ -7939,7 +7969,7 @@
    "app-aktionen.js",
    "app-flugtag.js"
   ],
-  "Texte der App in Deutsch, Französisch oder Italienisch. Namen von Orten und Startplätzen bleiben, wie sie sind.": [
+  "Texte der App in Deutsch, Französisch, Italienisch oder Englisch. Namen von Orten und Startplätzen bleiben, wie sie sind.": [
    "app-flugbuch.js"
   ],
   "Theorie für Anfänger bis Profis. Jede Seite zeigt Stufe, Schwierigkeit und Gefahr, mit Sicherheitshinweisen und einem kurzen Quiz.": [
@@ -9071,6 +9101,9 @@
    "app-konto.js"
   ],
   "Wo und wann fliegen, Route, Landung und wie du heimkommst": [
+   "app-flugtag.js"
+  ],
+  "Wo willst du fliegen?": [
    "app-flugtag.js"
   ],
   "Wochenblick": [
