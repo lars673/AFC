@@ -39,6 +39,14 @@
   .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .62); display: flex; align-items: flex-end; padding: 18px 18px calc(env(safe-area-inset-bottom) + 18px); }
   .sheet { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 12px; width: 100%; }
   .sheet h2 { margin: 0; font-size: 23px; line-height: 1.2; }
+  .sos { border-color: #7f1d1d; }
+  .sos h2 { margin: 0 0 6px; font-size: 19px; color: #fca5a5; }
+  .coord b { display: block; font-size: 27px; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+  .coord small { color: var(--muted); font-size: 13.5px; }
+  .two { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 12px; }
+  .red { background: #b91c1c; }
+  .ring { font-size: 64px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; color: #fca5a5; margin: 0; }
+  .okb { background: #15803d; }
 </style>
 </head>
 <body>
@@ -63,6 +71,13 @@
 <p class="hint" id="hint" hidden>Die Aufnahme läuft auch mit dunklem Bildschirm weiter.</p>
 
 <section class="card" id="pend" hidden><p class="msg" id="pendT"></p></section>
+<section class="card sos" id="sos">
+  <h2 id="sosT">Notfall</h2>
+  <div class="coord" id="coord"><b id="lv">–</b><small id="wgs">Koordinaten für die Rega (LV95), sobald GPS da ist</small></div>
+  <div class="two"><a class="btn red" href="tel:1414">Rega 1414</a><a class="btn sec" href="tel:112">112</a></div>
+  <p class="hint" id="sosX" style="margin:10px 0 0">Ohne Empfang hilft oft ein Anruf: Notrufe gehen über jedes Netz.</p>
+  <button type="button" id="sosB" class="end" style="margin-top:12px" hidden><i></i><span>Notfall melden: gedrückt halten</span></button>
+</section>
 <div class="grow"></div>
 <button type="button" id="retry" class="sec">Nochmals verbinden</button>
 
@@ -84,6 +99,15 @@
   </div>
 </div>
 
+<div class="overlay" id="ask" hidden>
+  <div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="askT">
+    <p class="ring" id="askN">90</p>
+    <h2 id="askT">Alles ok?</h2>
+    <p class="msg" id="askX"></p>
+    <button type="button" id="askOk" class="okb">Mir geht es gut</button>
+    <button type="button" id="askHelp" class="red">Hilfe holen</button>
+  </div>
+</div>
 <script>
 'use strict';
 (() => {
@@ -106,7 +130,36 @@
     return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
   };
 
+  // Schweizer Koordinaten für die Rega (gleiche Formel wie lib/notfall.js)
+  const lv95 = (lat, lon) => {
+    if (!num(lat) || !num(lon) || lat < 45.3 || lat > 48.3 || lon < 5.4 || lon > 11) return null;
+    const p = (lat * 3600 - 169028.66) / 10000, l = (lon * 3600 - 26782.5) / 10000;
+    const g = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+    return g(2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3) + ' / '
+      + g(1200147.07 + 308807.95 * p + 3745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p + 119.79 * p ** 3);
+  };
+  const REASON = { aufprall: 'Harte Landung erkannt', still: 'Lange keine Bewegung nach einer Aussenlandung', knopf: 'Notfallknopf gedrückt' };
+  let EM = { state: 'watch' }, askT = null;
+  function emRender() {
+    const f = (EM.state === 'sent' && EM.pos) || S.last, c = f ? lv95(f.lat, f.lon) : null;
+    $('#lv').textContent = c || '–';
+    $('#wgs').textContent = f ? 'LV95 · ' + f.lat.toFixed(5).replace('.', ',') + '° N, ' + f.lon.toFixed(5).replace('.', ',') + '° O' + (num(f.alt) ? ' · ' + Math.round(f.alt) + ' m ü. M.' : '') : 'Koordinaten für die Rega (LV95), sobald GPS da ist';
+    $('#sosT').textContent = EM.state === 'sent' ? 'Notfall gemeldet' : 'Notfall';
+    $('#sosX').textContent = EM.state === 'sent'
+      ? (EM.delivered ? 'Deine Position ist auf deiner Live-Seite. Ruf trotzdem die Rega an, wenn du kannst: 1414.' : 'Noch nicht angekommen (kein Empfang), AFC Go versucht es weiter. Ruf die Rega an: 1414.')
+      : 'Ohne Empfang hilft oft ein Anruf: Notrufe gehen über jedes Netz.';
+    show($('#sosB'), S.recording && EM.state !== 'sent');
+    const asking = EM.state === 'ask';
+    show($('#ask'), asking);
+    if (asking) {
+      $('#askX').textContent = (REASON[EM.reason] || 'Ungewöhnlicher Stillstand') + '. Antwortest du nicht, meldet AFC Go einen Notfall mit deiner Position.';
+      const tick = () => { const s = Math.max(0, Math.ceil((EM.deadline - Date.now()) / 1000)); $('#askN').textContent = s; };
+      tick(); if (!askT) askT = setInterval(tick, 500);
+    } else if (askT) { clearInterval(askT); askT = null; }
+  }
+  const emSet = e => { if (e && e.state) { EM = e; emRender(); } };
   function render() {
+    emRender();
     const rec = S.recording, f = S.last;
     $('#state').textContent = !rec ? 'Bereit zum Aufzeichnen' : S.phase === 'flying' ? 'Im Flug' : S.phase === 'landed' ? 'Gelandet' : 'Aufnahme läuft, wartet auf den Start';
     $('#state').classList.toggle('rec', rec);
@@ -246,8 +299,21 @@
     render();
   });
   P.addListener('flight', () => pending());
+  P.addListener('emergency', emSet);
+  if (P.emergencyStatus) P.emergencyStatus().then(emSet).catch(() => {});
+  $('#askOk').addEventListener('click', () => P.emergencyAnswer({ ok: true }).then(emSet).catch(() => {}));
+  $('#askHelp').addEventListener('click', () => P.emergencyAnswer({ ok: false }).then(emSet).catch(() => {}));
+  let sosT = null;
+  const sosB = $('#sosB'), sosUn = () => { if (sosT) { clearTimeout(sosT); sosT = null; } sosB.classList.remove('press'); };
+  sosB.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (sosT) return;
+    sosB.classList.add('press');
+    sosT = setTimeout(() => { sosT = null; sosB.classList.remove('press'); P.sos().then(emSet).catch(() => { $('#sosX').textContent = 'Melden hat nicht geklappt. Ruf die Rega an: 1414.'; }); }, 1500);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => sosB.addEventListener(ev, sosUn));
   P.addListener('battery', e => { if (e && num(e.level)) { S.batt = e.level; render(); } });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); tick(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); tick(); if (P.emergencyStatus) P.emergencyStatus().then(emSet).catch(() => {}); } });
   setInterval(() => { if (S.recording) render(); }, 1000);
   setInterval(tick, 15000);
   setTimeout(tick, 4000);
