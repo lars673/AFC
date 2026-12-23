@@ -16,7 +16,7 @@
    * Hier steht nur, was fertig aufbereitet ist (muss zu lib/welt.js und tools/welt/lv95.py passen).
    */
   const BLAETTER = {
-    be: [E0, N0], vs: [2533616, 1045848], west: [2476272, 1078616], jura: [2517232, 1160536],
+    be: [E0, N0], beo: [E0, N0], vs: [2533616, 1045848], west: [2476272, 1078616], jura: [2517232, 1160536],
     zentral: [2631920, 1127768], ost: [2648304, 1185112], gr: [2713840, 1103192], ti: [2640112, 1054040]
   };
   /** Blatt für einen Ort: das, in dem er am weitesten innen liegt. null: keines. */
@@ -24,7 +24,7 @@
     const [e, n] = toLV(lat, lon);
     let best = null, wert = 500;
     for (const [id, [e0, n0]] of Object.entries(BLAETTER)) {
-      if (id === 'be' && BLAETTER.beo) continue;      // «beo»: gleiche Kacheln und dazu feine um die Plätze des SHV
+      if (id === 'be') continue;      // ersetzt durch «beo»: gleiche Kacheln und dazu feine um die Plätze des SHV. «be» bleibt für ältere Versionen der App
       const w = Math.min(e - e0, n - n0, e0 + S0 - e, n0 + S0 - n);
       if (w > wert) { best = id; wert = w; }
     }

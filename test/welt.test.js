@@ -186,18 +186,16 @@ test('warm: Gesamtverzeichnis und basis in einem Abruf, danach jede Kachel mit h
 test('Blätter: Client und Server kennen dieselben, jede Region bekommt ihr eigenes Kachelgebiet', async () => {
   const AW = loadClient(), { BLAETTER } = await import('../lib/welt.js');
   assert.equal(JSON.stringify(AW.BLAETTER), JSON.stringify(BLAETTER));
-  assert.equal(AW.blattVon(46.69, 7.86), 'be');
-  AW.BLAETTER.beo = AW.BLAETTER.be; assert.equal(AW.blattVon(46.69, 7.86), 'beo', 'ersetzt «be», sobald es fertig ist'); delete AW.BLAETTER.beo;
+  assert.equal(AW.blattVon(46.69, 7.86), 'beo', 'ersetzt «be»');
   assert.equal(AW.blattVon(48.4, 9.6), null, 'ohne Blatt bleibt es bei der einfacheren Ansicht');
   for (const [ort, la, lo, b] of [['Verbier', 46.12, 7.24, 'vs'], ['Zinal', 46.14, 7.63, 'vs'], ['Lugano', 46.0, 8.95, 'ti'], ['Scuol', 46.8, 10.3, 'gr'], ['Genf', 46.2, 6.15, 'west'], ['Weissenstein', 47.25, 7.51, 'jura']])
     assert.equal(AW.blattVon(la, lo), b, ort);
   assert.equal(AW.blattVon(47.4, 9.4), 'ost');
-  assert.equal(AW.blattVon(46.69, 7.86), 'be');
   const w = AW.shared('/welt', 47.4, 9.4), [e, n] = AW.toLV(47.4, 9.4);
   assert.equal(w.base, '/welt/v1-ost');
   assert.ok(w.covers(47.4, 9.4) && !w.covers(46.69, 7.0));
   assert.ok(e > w.root.e0 && n > w.root.n0 && w.root.e0 === 2648304);
-  assert.equal(AW.shared('/welt', 46.69, 7.86).base, '/welt/v1');
+  assert.equal(AW.shared('/welt', 46.69, 7.86).base, '/welt/v1-beo');
   assert.equal(AW.shared('/welt', 47.4, 9.4), w, 'nur einmal laden');
 });
 test('Blätter: gemeinsamer Merkspeicher bleibt begrenzt und verwechselt keine Kacheln', async () => {
@@ -207,6 +205,18 @@ test('Blätter: gemeinsamer Merkspeicher bleibt begrenzt und verwechselt keine K
   assert.match(String(await A.get(3, 1, 1, 'h')), /^VS.*1$/); assert.match(String(await B.get(3, 1, 1, 'h')), /^TI.*1$/);
   for (const y of [1, 2, 3]) { assert.match(String(await A.get(3, 1, y, 'h')), /^VS/); assert.match(String(await B.get(3, 1, y, 'h')), /^TI/); }
   assert.ok(A.stats().memSize <= 100 && A.stats().memSize === B.stats().memSize);
+});
+test('Blätter: «beo» wärmt aus dem Bucket vor und nimmt sonst die Kacheln von «be»', async () => {
+  const basis = buildPack([{ z: 3, x: 1, y: 2, ext: 'h', buf: Buffer.from('BEO') }]), rufe = [];
+  const lesen = d => async (k, range) => { rufe.push(k); const b = d[k]; if (!b) return null; if (!range) return b; const [a, e] = range.slice(6).split('-').map(Number); return b.subarray(a, e + 1); };
+  const W = createWelt({ blatt: 'beo', bucket: { get: lesen({ 'welt/v1-beo/basis.afcp': basis }) } });
+  assert.equal(await W.warm(), true);
+  assert.equal(String(await W.get(3, 1, 2, 'h')), 'BEO');
+  assert.deepEqual(rufe, ['welt/v1-beo/basis.afcp'], 'die groben Stufen kommen danach aus dem Speicher');
+  const be = createWelt({ remote: { get: lesen({ 'basis.afcp': buildPack([{ z: 3, x: 1, y: 2, ext: 'h', buf: Buffer.from('BE') }]), 'namen.v': Buffer.from('NAMEN') }) } });
+  const ohne = createWelt({ blatt: 'beo', ersatz: be });
+  assert.equal(String(await ohne.get(3, 1, 2, 'h')), 'BE'); assert.equal(String(await ohne.file('namen.v')), 'NAMEN');
+  assert.equal(await ohne.get(3, 1, 3, 'h'), null);
 });
 test('Blätter: der Server liefert je Blatt aus seinem Ordner', async () => {
   const antwort = async (W, p) => { const r = {}; await serveWelt(W, { method: 'GET' }, { writeHead: c => { r.code = c; }, end: b => { r.body = b?.toString(); } }, p); return r; };

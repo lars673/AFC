@@ -130,13 +130,17 @@ const WELT_BUCKET = bucketFromEnv();
 const WELT_DIR = process.env.AFC_WELT_DIR || path.join(dataDir, 'welt');
 // Geländewind der anderen Regionen: Kacheln im Ordner wind/ neben den Welt-Kacheln (Mac) oder im Bucket
 const WIND = createKacheln(async f => { try { return await fs.readFile(path.join(WELT_DIR, 'wind', f)); } catch { return WELT_BUCKET ? WELT_BUCKET.get('wind/v1/' + f) : null; } });
-const WELT = createWelt({ dir: WELT_DIR, bucket: WELT_BUCKET, remote: WELT_REMOTE });
+const OBERLAND_SPEICHER = weltSpeicher();      // gemeinsam für «be» (ältere Versionen der App) und «beo»
+const WELT = createWelt({ dir: WELT_DIR, bucket: WELT_BUCKET, remote: WELT_REMOTE, speicher: OBERLAND_SPEICHER });
+// Das Berner Oberland mit feinen Kacheln um alle Plätze. Ohne Bucket (Mac) liefert «be» die Kacheln.
+const WELT_BEO = createWelt({ blatt: 'beo', dir: path.join(WELT_DIR, 'beo'), bucket: WELT_BUCKET, speicher: OBERLAND_SPEICHER, ersatz: WELT });
 // Weitere Regionen: je Blatt ein Unterordner (Mac) oder der Bucket unter welt/v1-<blatt>/ (abgelegt über lib/weltablage.js). Ihr Verzeichnis lädt erst bei Bedarf, das spart Arbeitsspeicher.
 const WELT_SPEICHER = weltSpeicher({ mem: 48 * 1024 * 1024, blockMem: 96 * 1024 * 1024 });   // gemeinsam für alle weiteren Regionen
-const WELTEN = new Map(Object.keys(BLAETTER).map(b => [b, b === 'be' ? WELT : createWelt({ blatt: b, dir: path.join(WELT_DIR, b), bucket: WELT_BUCKET, speicher: WELT_SPEICHER })]));
+const WELTEN = new Map(Object.keys(BLAETTER).map(b => [b, b === 'be' ? WELT : b === 'beo' ? WELT_BEO : createWelt({ blatt: b, dir: path.join(WELT_DIR, b), bucket: WELT_BUCKET, speicher: WELT_SPEICHER })]));
 if (!process.env.AFC_WELT_NOWARM && !process.env.NODE_TEST_CONTEXT) {
   // grobe Welt und Verzeichnis sofort, danach die Umgebung der Startplätze: so lädt die 3D-Ansicht auch nach einem Neustart gleich
-  WELT.warm(m => console.log(m)).then(ok => ok && WELT.warmAround(SITES.filter(s => Number.isFinite(s.lat)).map(s => [s.lat, s.lon])))
+  const W = WELT_BUCKET ? WELT_BEO : WELT;
+  W.warm(m => console.log(m)).then(ok => ok && W.warmAround(SITES.filter(s => Number.isFinite(s.lat)).map(s => [s.lat, s.lon])))
     .then(r => r && console.log(`Welt: Umgebung der Startplätze bereit (${r.files} Dateien)`)).catch(() => {});
 }
 // Fotoechte Startplätze (Splats) aus demselben Daten-Repo, Ordner splats/
