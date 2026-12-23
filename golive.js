@@ -28,6 +28,7 @@ const routeUrl = (lat, lon) => (/iPhone|iPad|Macintosh/.test(navigator.userAgent
 
 function render(d) {
   const card = $('#card'), l = d.last, s = d.state;
+  card.hidden = false; $('#msg').hidden = true;
   $('#msg').hidden = true; card.hidden = false;
   card.classList.toggle('is-sos', s === 'sos');
   document.title = s === 'sos' ? `NOTFALL ${d.name} · AFC Live` : `${d.name} · AFC Live`;
@@ -63,12 +64,18 @@ function render(d) {
   if (p) {
     me.setLatLng([p.lat, p.lon]).addTo(map);
     me.getElement()?.firstChild?.classList.toggle('is-sos', s === 'sos');
-    if (first) { map.setView([p.lat, p.lon], s === 'sos' ? 15 : 13); first = false; }
-    else if (follow) map.panTo([p.lat, p.lon], { animate: !matchMedia('(prefers-reduced-motion: reduce)').matches });
+    if (first) { show(p, s === 'sos' ? 15 : 13, false); first = false; }
+    else if (follow) show(p, map.getZoom(), !matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
   if (d.target && s === 'flying') tgt.setLatLng([d.target.lat, d.target.lon]).addTo(map); else tgt.remove();
   // neuer Notfall: Ton und Vibration (wenn der Browser es erlaubt)
   if (s === 'sos' && d.sos && lastSos !== d.sos.at) { lastSos = d.sos.at; alarm(); }
+}
+/** Punkt in die Mitte der freien Kartenfläche unter der Karte mit den Angaben setzen (nicht dahinter). */
+function show(p, zoom, animate) {
+  const h = $('#card').hidden ? 0 : $('#card').getBoundingClientRect().bottom;
+  const at = map.project([p.lat, p.lon], zoom).subtract([0, h / 2]);
+  map.setView(map.unproject(at, zoom), zoom, { animate });
 }
 function alarm() {
   try { navigator.vibrate?.([400, 200, 400, 200, 800]); } catch { /* ohne Vibration */ }
@@ -92,6 +99,6 @@ async function load() {
   } catch { wait = 15000; /* kein Netz: nochmals */ }
   timer = setTimeout(load, document.visibilityState === 'visible' ? wait : Math.max(wait, 30000));
 }
-document.addEventListener('click', e => { if (e.target.closest('[data-a="ctr"]')) { follow = true; const ll = me.getLatLng(); map.setView(ll, Math.max(map.getZoom(), 13)); } });
+document.addEventListener('click', e => { if (e.target.closest('[data-a="ctr"]')) { follow = true; const ll = me.getLatLng(); show({ lat: ll.lat, lon: ll.lng }, Math.max(map.getZoom(), 13), true); } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
 load();

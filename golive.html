@@ -47,6 +47,7 @@
   .me.is-sos { background: var(--no); animation: ring 1.4s ease-out infinite; }
   @keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(198, 40, 40, .55); } 100% { box-shadow: 0 0 0 26px rgba(198, 40, 40, 0); } }
   .tgt { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 3px solid var(--acc); background: #fff; }
+  [hidden] { display: none !important; }
   .msg { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; z-index: 600; background: #eef1ec; color: #101c15; }
   .msg h1 { font: 700 24px var(--f-body); margin: 0 0 8px; }
   @media (prefers-reduced-motion: reduce) { .pill::before, .me.is-sos { animation: none !important; } }
