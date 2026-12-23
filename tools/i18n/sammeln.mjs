@@ -12,7 +12,7 @@ export const QUELLEN = {
   // alle app*.js von selbst, damit neue Teile der App nicht vergessen gehen
   app: ['index.html', ...fs.readdirSync(ROOT).filter(f => /^app(-[a-z0-9]+)?\.js$/.test(f)).sort(),
     'go.js', 'lernen-ui.js', 'view3d.js', 'welt.js', 'welt3.js', 'webcam3d.js', 'flugfilm.js', 'flugfilm-regie.js', 'motion.js', 'startplatz-splat.js', 'welt-cams.js',
-    'lib/pilot.js', 'lib/route.js', 'lib/task.js', 'lib/airspace.js', 'lib/luftstatus.js', 'lib/logbook.js', 'lib/igc.js', 'lib/go.js', 'lib/gewitter.js', 'lib/go-upload.js', 'lib/go-demo.js'],
+    'lib/pilot.js', 'lib/route.js', 'lib/schnitt.js', 'lib/task.js', 'lib/airspace.js', 'lib/luftstatus.js', 'lib/logbook.js', 'lib/igc.js', 'lib/go.js', 'lib/gewitter.js', 'lib/go-upload.js', 'lib/go-demo.js'],
   server: ['server.js', ...fs.readdirSync(path.join(ROOT, 'lib')).filter(f => f.endsWith('.js') && !['lernen.js', 'i18n.js'].includes(f)).map(f => 'lib/' + f)],
   lernen: ['lib/lernen.js', 'lernen-3d.js', 'lernen-3d-szenen.js', 'lernen-real.js', 'lernen-real-szenen.js', 'lernen-real-manoever.js', 'lernen-real-helfer.js', 'lernen-schirm.js']
 };

@@ -370,11 +370,15 @@
   "{0} m höher als erwartet": [
    "lib/logbook.js"
   ],
+  "{0} m neben der Route": [
+   "app-schnitt.js"
+  ],
   "{0} m tiefer als erwartet": [
    "lib/logbook.js"
   ],
   "{0} m über Grund": [
-   "app-karte.js"
+   "app-karte.js",
+   "app-schnitt.js"
   ],
   "{0} m über Grund · nach draussen schauen": [
    "go.js"
@@ -490,7 +494,8 @@
    "app-3d.js",
    "app-aktionen.js",
    "app-entscheid.js",
-   "app-karte.js"
+   "app-karte.js",
+   "app-schnitt.js"
   ],
   "{0} Uhr, {1}": [
    "app.js"
@@ -883,8 +888,14 @@
   "ab {0} · {1}, Start {2} Uhr · Modus Sicher": [
    "app-routen.js"
   ],
+  "ab {0} m": [
+   "lib/schnitt.js"
+  ],
   "ab {0} m ü. M.": [
    "go.js"
+  ],
+  "Ab {0} Uhr": [
+   "lib/schnitt.js"
   ],
   "ab 80 gut": [
    "app-dialoge.js"
@@ -1169,6 +1180,9 @@
   "Aktuell (geprüft {0} Uhr).": [
    "app-flugbuch.js"
   ],
+  "aktuelle Lufträume": [
+   "app-schnitt.js"
+  ],
   "Akzeptieren und weiter": [
    "app-konto.js"
   ],
@@ -1414,6 +1428,12 @@
   "Art der Route": [
    "app-routen.js"
   ],
+  "auf allen Höhen": [
+   "lib/schnitt.js"
+  ],
+  "Auf deiner Flughöhe keine kritische Stelle gefunden": [
+   "app-schnitt.js"
+  ],
   "Auf dem Mac «AFC aktualisieren» doppelklicken.": [
    "app-flugbuch.js"
   ],
@@ -1450,6 +1470,9 @@
   ],
   "Auf diesem Gerät abmelden. Dein Flugbuch und dein Profil bleiben in deinem Konto gespeichert.": [
    "app-konto.js"
+  ],
+  "auf fast der ganzen Route": [
+   "lib/schnitt.js"
   ],
   "Auf Karte zeigen": [
    "app-aktionen.js"
@@ -1653,14 +1676,23 @@
   "Begegnung": [
    "lernen-ui.js"
   ],
+  "bei {0}": [
+   "lib/schnitt.js"
+  ],
   "Bei einem Unfall fragt AFC Go «Alles ok?» und meldet sonst {0} deine Position.": [
    "app-flugbuch.js"
   ],
   "Bei jedem Startplatz zeigt «In 3D ansehen» den Berg mit Kabeln, Lee, Wind und der Landevolte. Im Flugbuch fliegst du einen Flug mit IGC-Datei nochmals ab und siehst, wo die Prognose gestimmt hat. Mit «+ Flug» fliegen weitere eigene Flüge oder die IGC-Dateien deiner Kollegen gleichzeitig mit.": [
    "app-dialoge.js"
   ],
+  "bei Kilometer {0}": [
+   "lib/schnitt.js"
+  ],
   "bei Railway (die Anleitung hast du von Claude). Danach AFC neu starten.": [
    "app-flugbuch.js"
+  ],
+  "Bei Start um {0} Uhr bist du etwa um {1} dort.": [
+   "app-schnitt.js"
   ],
   "beide gleich gut": [
    "app-flugbuch.js"
@@ -1863,6 +1895,9 @@
   ],
   "bis {0} m ({1}{2}), Steigen ca. {3} m/s": [
    "app-karte.js"
+  ],
+  "bis {0} m ü. M.": [
+   "app-schnitt.js"
   ],
   "bis {0} Uhr": [
    "app-dialoge.js"
@@ -2394,6 +2429,15 @@
   "Deine Flüge zählen ohne Namen": [
    "app-aktionen.js"
   ],
+  "Deine Flughöhe": [
+   "app-schnitt.js"
+  ],
+  "Deine Flughöhe hier {0} m": [
+   "app-schnitt.js"
+  ],
+  "Deine geplante Flughöhe ist davon nicht betroffen.": [
+   "app-schnitt.js"
+  ],
   "Deine Höhepunkte": [
    "app-filme.js"
   ],
@@ -2429,6 +2473,9 @@
   ],
   "Demo-Flug gelandet": [
    "go.js"
+  ],
+  "Den ganzen Tag": [
+   "lib/schnitt.js"
   ],
   "Der AFC-Server ist gerade nicht erreichbar.": [
    "app-flugbuch.js"
@@ -3066,6 +3113,9 @@
   "Erster Start": [
    "app-gruppe.js"
   ],
+  "Es fehlt:": [
+   "app-schnitt.js"
+  ],
   "Es reicht nicht mehr gut ins Flugfenster: weniger als 30 Minuten Flugzeit.": [
    "app-flugtag.js"
   ],
@@ -3109,6 +3159,9 @@
   ],
   "Farbige Punkte haben einen Score, graue sind noch in Prüfung.": [
    "app-plaetze.js"
+  ],
+  "Farblos heisst nur: in diesen Daten nichts Auffälliges.": [
+   "app-schnitt.js"
   ],
   "Fast windstill": [
    "app-3d.js"
@@ -3156,7 +3209,9 @@
   "fehlt": [
    "app-flugbuch.js",
    "app-karte.js",
+   "app-schnitt.js",
    "go.js",
+   "lib/schnitt.js",
    "lib/luftstatus.js"
   ],
   "fein auf 1 km": [
@@ -3624,6 +3679,9 @@
   "Für diese Gegend hat AFC kein Geländemodell. Schiebe die Karte in die Schweiz und tippe nochmals auf 3D.": [
    "app-3d.js"
   ],
+  "Für diese Stunde fehlen Daten": [
+   "app-schnitt.js"
+  ],
   "für diese Stunde noch nicht gerechnet": [
    "app-karte.js"
   ],
@@ -3744,6 +3802,9 @@
   ],
   "Gefahrengebiet {0}": [
    "go.js"
+  ],
+  "Gefahrengebiet auf deiner Flughöhe": [
+   "lib/schnitt.js"
   ],
   "Gefahrengebiet: Aktivzeiten im DABS prüfen": [
    "app-karte.js"
@@ -3884,7 +3945,14 @@
    "app-gruppe.js"
   ],
   "geschätzt": [
-   "app-flugtag.js"
+   "app-flugtag.js",
+   "app-schnitt.js"
+  ],
+  "Geschätzt": [
+   "app-schnitt.js"
+  ],
+  "Geschätzt.": [
+   "app-schnitt.js"
   ],
   "Gesendete Briefings": [
    "app-gruppe.js"
@@ -4566,6 +4634,9 @@
   "In den Kalender": [
    "app-flugtag.js"
   ],
+  "In den Wolken (Basis {0} m): keine Sicht": [
+   "lib/schnitt.js"
+  ],
   "in der Gruppe": [
    "app-gruppe.js"
   ],
@@ -4595,6 +4666,9 @@
   ],
   "In der Thermik": [
    "lernen-ui.js"
+  ],
+  "In diesen Daten nichts Auffälliges.": [
+   "app-schnitt.js"
   ],
   "In Flügen häufig Thermik an dieser Stelle (kk7)": [
    "app-karte.js"
@@ -4762,11 +4836,15 @@
    "app-dialoge.js",
    "app-flugbuch.js",
    "app-routen.js",
+   "app-schnitt.js",
    "go.js",
    "lib/go.js"
   ],
   "Kabel auf der Karte zeigen": [
    "app-karte.js"
+  ],
+  "Kabel bis {0} m": [
+   "app-schnitt.js"
   ],
   "Kabel bis {0} m ü. M. unter der Route: mindestens {1} m darüber bleiben": [
    "lib/route.js"
@@ -4983,7 +5061,8 @@
    "go.js"
   ],
   "Keine Daten": [
-   "app-entscheid.js"
+   "app-entscheid.js",
+   "app-schnitt.js"
   ],
   "keine Daten für diese Zeit": [
    "app-karte.js"
@@ -5083,11 +5162,17 @@
   "keine Winddaten": [
    "app-karte.js"
   ],
+  "Keine Winddaten für diese Höhe": [
+   "lib/schnitt.js"
+  ],
   "Keine Zeit": [
    "app-konto.js"
   ],
   "keiner im Umkreis von 8 km erfasst": [
    "app-plaetze.js"
+  ],
+  "Kilometer {0}": [
+   "app-schnitt.js"
   ],
   "Kilometer vom Start zur Landung": [
    "app-filme.js"
@@ -5130,6 +5215,9 @@
   ],
   "km/h über dem Mittelwind": [
    "app-flugbuch.js"
+  ],
+  "Knapp über dem Boden": [
+   "app-schnitt.js"
   ],
   "Kollegen": [
    "app-gruppe.js"
@@ -5214,11 +5302,17 @@
   "kräftige Thermik (Steigen um {0} m/s) ist für deine Erfahrung anspruchsvoll: eher früh oder am Abend fliegen": [
    "lib/pilot.js"
   ],
+  "kräftiger Wind": [
+   "lib/schnitt.js"
+  ],
   "Krete oder Kuppe: hier lösen Thermikblasen ab": [
    "app-karte.js"
   ],
   "Krete: der Aufwind ist hier am stärksten": [
    "app-karte.js"
+  ],
+  "Kritisch": [
+   "app-schnitt.js"
   ],
   "Kurz einrichten": [
    "app-dialoge.js",
@@ -5383,8 +5477,17 @@
    "app-karte.js",
    "lernen-ui.js"
   ],
+  "Lee an einzelnen Stellen": [
+   "app-schnitt.js"
+  ],
+  "Lee hier nicht berechnet: Gelände oder Wind fehlt": [
+   "lib/schnitt.js"
+  ],
   "Lee hinter den Kreten, Wind und Kabel.": [
    "app-3d.js"
+  ],
+  "Lee ist eine Schätzung aus Gelände und Modellwind. Böen, Talwind und kleine Hindernisse sind nicht eingerechnet.": [
+   "app-schnitt.js"
   ],
   "Lee: absinkende Luft und Rotoren hinter höheren Kreten, gegen den Wind gesehen.": [
    "app-3d.js"
@@ -5560,8 +5663,14 @@
    "app-karte.js",
    "app-routen.js"
   ],
+  "Luftraum «{0}» ab {1} m": [
+   "lib/schnitt.js"
+  ],
   "Luftraum {0} über dir": [
    "go.js"
+  ],
+  "Luftraum auf deiner Flughöhe": [
+   "lib/schnitt.js"
   ],
   "Luftraum hier": [
    "app-karte.js"
@@ -5573,6 +5682,7 @@
    "index.html",
    "app-flugbuch.js",
    "app-karte.js",
+   "app-schnitt.js",
    "go.js"
   ],
   "Lufträume (SHV)": [
@@ -5944,6 +6054,12 @@
   "möglich": [
    "app-karte.js"
   ],
+  "mögliches Lee hinter der Krete": [
+   "lib/schnitt.js"
+  ],
+  "Mögliches Lee: Krete auf {0} m, {1} gegen den Wind, dort {2} km/h": [
+   "lib/schnitt.js"
+  ],
   "morgen": [
    "app-entscheid.js",
    "app-flugbuch.js",
@@ -6227,6 +6343,9 @@
   "Neues Widget-Skript?": [
    "app-flugbuch.js"
   ],
+  "Nicht als frei oder ruhig verstehen.": [
+   "app-schnitt.js"
+  ],
   "nicht als frei verstehen": [
    "go.js"
   ],
@@ -6241,6 +6360,9 @@
   ],
   "Nicht angemeldet: die Meldung kann nicht über AFC raus. Schick die SMS oder ruf an.": [
    "go.js"
+  ],
+  "Nicht beurteilbar: auf deiner Flughöhe fehlen Daten": [
+   "app-schnitt.js"
   ],
   "nicht eingerichtet": [
    "app-gruppe.js"
@@ -6598,6 +6720,9 @@
   ],
   "Nur Anzeige": [
    "go.js"
+  ],
+  "Nur Anzeige, der Score bleibt gleich.": [
+   "app-schnitt.js"
   ],
   "nur ca. {0} m über dem Gelände: knapp, mit Reserve anfliegen": [
    "lib/route.js"
@@ -7164,6 +7289,7 @@
    "index.html",
    "app-aktionen.js",
    "app-routen.js",
+   "app-schnitt.js",
    "go.js"
   ],
   "Route ab hier planen": [
@@ -7393,6 +7519,7 @@
    "app-konto.js",
    "app-plaetze.js",
    "app-routen.js",
+   "app-schnitt.js",
    "go.js"
   ],
   "Schlüssel erstellt, aber der Mac hat noch nichts abgeholt": [
@@ -7415,6 +7542,9 @@
   ],
   "Schnell: kürzeste Flugzeit, nimmt schwächere Abschnitte in Kauf.": [
    "app-routen.js"
+  ],
+  "Schnitt entlang der Route. Mit den Pfeiltasten eine Stelle wählen.": [
+   "app-schnitt.js"
   ],
   "Schon ein Konto?": [
    "app-konto.js"
@@ -7549,6 +7679,15 @@
   "Seite und Hindernisse vor Ort klären": [
    "app-3d.js",
    "app-dialoge.js"
+  ],
+  "Seitenansicht": [
+   "app-schnitt.js"
+  ],
+  "Seitenansicht nicht verfügbar": [
+   "app-schnitt.js"
+  ],
+  "Seitenansicht: Wind, Lee und Wolken": [
+   "app-routen.js"
   ],
   "Seitenwind von {0}": [
    "app-3d.js"
@@ -7863,6 +8002,12 @@
   "starker Südwind, Turbulenz im Lee. Nicht fliegen.": [
    "app-entscheid.js"
   ],
+  "starkes Lee hinter der Krete": [
+   "lib/schnitt.js"
+  ],
+  "Starkes Lee: Krete auf {0} m, {1} gegen den Wind, dort {2} km/h": [
+   "lib/schnitt.js"
+  ],
   "Stärkster Monat": [
    "app-filme.js"
   ],
@@ -7873,6 +8018,7 @@
    "app-3d.js",
    "app-flugbuch.js",
    "app-routen.js",
+   "app-schnitt.js",
    "lib/route.js",
    "lib/logbook.js"
   ],
@@ -8360,6 +8506,7 @@
    "app-entscheid.js",
    "app-karte.js",
    "app-konto.js",
+   "app-schnitt.js",
    "lib/logbook.js"
   ],
   "Thermik aus 3,8 Mio. Flügen (kk7)": [
@@ -8384,6 +8531,9 @@
   ],
   "Thermik bis {0} m": [
    "app-karte.js"
+  ],
+  "Thermik bis {0} m, im Schnitt {1} m/s Steigen": [
+   "lib/schnitt.js"
   ],
   "Thermik bis {0} m{1}": [
    "app-entscheid.js"
@@ -8478,6 +8628,9 @@
   "Tippe im Gelände auf ihren Standort.": [
    "webcam3d.js"
   ],
+  "Tippe ins Bild für Zahlen und Begründung.": [
+   "app-schnitt.js"
+  ],
   "tippen, einfügen, oben den Namen": [
    "app-flugbuch.js"
   ],
@@ -8498,6 +8651,12 @@
   ],
   "Trage Dauer und Höhe ein oder lade IGC-Dateien: dann stehen hier deine Höhepunkte.": [
    "app-filme.js"
+  ],
+  "Trägt": [
+   "app-schnitt.js"
+  ],
+  "Trägt (Thermik)": [
+   "app-schnitt.js"
   ],
   "Training": [
    "lib/logbook.js"
@@ -8583,11 +8742,13 @@
    "app-flugbuch.js",
    "app-karte.js",
    "app-plaetze.js",
+   "app-schnitt.js",
    "app.js",
    "flugfilm.js"
   ],
   "Uhrzeit": [
-   "app-3d.js"
+   "app-3d.js",
+   "app-schnitt.js"
   ],
   "Uhrzeit der Wind- und Thermikkarte": [
    "index.html"
@@ -8603,6 +8764,9 @@
   ],
   "Um {0} gemeldet. {1}Schick zur Sicherheit auch die SMS.": [
    "go.js"
+  ],
+  "Um {0} Uhr": [
+   "lib/schnitt.js"
   ],
   "Um {0} Uhr gibt es für keinen der Plätze eine Bewertung.": [
    "app-entscheid.js"
@@ -8642,6 +8806,9 @@
   ],
   "unauffällig": [
    "app-entscheid.js"
+  ],
+  "Unauffällig": [
+   "app-schnitt.js"
   ],
   "Unauffällig: {0}.": [
    "app-entscheid.js"
@@ -8695,6 +8862,9 @@
   ],
   "Unter «Profil» trägst du Erfahrung und Schirm ein, daraus wählt AFC deine Grenzen. Beim Sprechblasen-Knopf oben rechts schickst du Lars jederzeit eine Idee oder einen Fehler, und nach jedem Flug fragt AFC kurz, ob die Prognose gestimmt hat. AFC ersetzt nie deine eigene Beurteilung am Startplatz.": [
    "app-dialoge.js"
+  ],
+  "unter {0} m": [
+   "lib/schnitt.js"
   ],
   "unter dem Gewichtsbereich: Schirm reagiert träger, bei Wind heikel": [
    "app-konto.js"
@@ -8853,6 +9023,9 @@
   "von": [
    "app-dialoge.js"
   ],
+  "Von {0} bis {1} Uhr": [
+   "lib/schnitt.js"
+  ],
   "von {0} Varianten startbar": [
    "app-karte.js"
   ],
@@ -8916,7 +9089,8 @@
   ],
   "Vorsicht": [
    "app-entscheid.js",
-   "app-filme.js"
+   "app-filme.js",
+   "app-schnitt.js"
   ],
   "Vorsichtig": [
    "app-gruppe.js",
@@ -9083,6 +9257,9 @@
   "Weitere Startplätze mit dem Stern als Favorit merken. Das Bild lässt sich unter Profil › Darstellung ausschalten.": [
    "app-3d.js"
   ],
+  "Weitere Stunden werden geladen …": [
+   "app-schnitt.js"
+  ],
   "Weitere Wendepunkte antippen, dann «Rechnen».": [
    "app-routen.js"
   ],
@@ -9162,6 +9339,9 @@
   ],
   "Wetter einer Stunde.": [
    "app-routen.js"
+  ],
+  "Wetter für einzelne Stunden": [
+   "app-schnitt.js"
   ],
   "Wetter um {0} Uhr": [
    "app-entscheid.js"
@@ -9297,6 +9477,7 @@
    "app-gruppe.js",
    "app-karte.js",
    "app-plaetze.js",
+   "app-schnitt.js",
    "lernen-ui.js"
   ],
   "Wind {0}": [
@@ -9309,13 +9490,20 @@
   ],
   "Wind {0} km/h aus {1}": [
    "app-karte.js",
+   "app-schnitt.js",
    "go.js"
   ],
   "Wind {0} km/h aus {1} auf ca. {2} m": [
    "app-karte.js"
   ],
+  "Wind {0} km/h, kräftig für deine Stufe": [
+   "lib/schnitt.js"
+  ],
   "Wind {0} km/h, über deiner eigenen Grenze von {1} km/h": [
    "lib/pilot.js"
+  ],
+  "Wind {0} km/h, zu viel für deine Stufe (Grenze {1})": [
+   "lib/schnitt.js"
   ],
   "Wind / Böen km/h": [
    "app-dialoge.js"
@@ -9481,13 +9669,17 @@
   ],
   "Wird geladen …": [
    "app-flugbuch.js",
-   "app-plaetze.js"
+   "app-plaetze.js",
+   "app-schnitt.js"
   ],
   "wird geprüft …": [
    "app-dialoge.js"
   ],
   "Wird geprüft …": [
    "app-flugbuch.js"
+  ],
+  "Wird gerechnet …": [
+   "app-schnitt.js"
   ],
   "Wird in deinem Flugbuch gespeichert und mitgesichert.": [
    "app-dialoge.js"
@@ -9544,13 +9736,17 @@
   ],
   "Wolken": [
    "app-3d.js",
-   "app-plaetze.js"
+   "app-plaetze.js",
+   "app-schnitt.js"
   ],
   "Wolken (Satellit) {0} Uhr · letzte 2 h": [
    "app-karte.js"
   ],
   "Wolken (Satellit) {0}{1} Uhr{2}": [
    "app-karte.js"
+  ],
+  "Wolken auf deiner Flughöhe": [
+   "lib/schnitt.js"
   ],
   "Wolken aus MeteoSchweiz ICON-CH1: Basis, Dicke und Menge je Kilometer, die einzelnen Wolken sind angedeutet.": [
    "app-3d.js"
@@ -9579,6 +9775,9 @@
   ],
   "Wolkenbasis (Analyse)": [
    "app-karte.js"
+  ],
+  "Wolkenbasis etwa {0} m": [
+   "app-schnitt.js"
   ],
   "Wolkenbasis etwa {0} m.": [
    "app-3d.js"
@@ -9698,6 +9897,7 @@
    "app-karte.js"
   ],
   "Ziel": [
+   "app-schnitt.js",
    "go.js",
    "lib/route.js"
   ],
@@ -9769,7 +9969,8 @@
    "lib/logbook.js"
   ],
   "zu viel Wind": [
-   "app-karte.js"
+   "app-karte.js",
+   "lib/schnitt.js"
   ],
   "Zu viel Wind oder Böen": [
    "app-konto.js"
@@ -9897,6 +10098,9 @@
   ],
   "Zweites Modell (ECMWF) für den Modellvergleich": [
    "app-flugbuch.js"
+  ],
+  "zwischen {0} und {1} m": [
+   "lib/schnitt.js"
   ]
  },
  "server": {
@@ -10210,8 +10414,14 @@
   "ab": [
    "lib/task.js"
   ],
+  "ab {0} m": [
+   "lib/schnitt.js"
+  ],
   "ab {0} Uhr": [
    "lib/watch.js"
+  ],
+  "Ab {0} Uhr": [
+   "lib/schnitt.js"
   ],
   "Ab 80 sieht es gut aus, ab 55 nur mit Vorsicht. Unter «Kurz erklärt» steht in einem Satz, warum.": [
    "lib/warteliste.js"
@@ -10483,6 +10693,9 @@
   "Auch gut:": [
    "lib/notify.js"
   ],
+  "auf allen Höhen": [
+   "lib/schnitt.js"
+  ],
   "Auf dem Anthropic-Konto ist kein Guthaben. Der Admin muss auf platform.claude.com unter «Billing» Guthaben laden.": [
    "lib/myafc.js"
   ],
@@ -10503,6 +10716,9 @@
   ],
   "Auf diesem Server wartet der Umzug vom Mac. Erst danach (oder ohne Variable AFC_UMZUG_CODE) lässt sich ein Konto einrichten.": [
    "server.js"
+  ],
+  "auf fast der ganzen Route": [
+   "lib/schnitt.js"
   ],
   "August": [
    "lib/bahnen.js"
@@ -10580,8 +10796,14 @@
    "lib/golive.js",
    "lib/plan.js"
   ],
+  "bei {0}": [
+   "lib/schnitt.js"
+  ],
   "bei deinen Flügen lagen die Böen höchstens {0} km/h über dem Mittelwind": [
    "lib/personal.js"
+  ],
+  "bei Kilometer {0}": [
+   "lib/schnitt.js"
   ],
   "Bei mehr als {0} km/h bist du erst an {1} Tag{2} geflogen (ab {3} Tagen passt AFC die Windgrenze an)": [
    "lib/personal.js"
@@ -11046,6 +11268,9 @@
   ],
   "dem": [
    "server.js"
+  ],
+  "Den ganzen Tag": [
+   "lib/schnitt.js"
   ],
   "Den privaten Schlüssel hat nur Lars (Passwort-Manager).": [
    "server.js"
@@ -11522,7 +11747,8 @@
    "lib/auth.js"
   ],
   "fehlt": [
-   "lib/luftstatus.js"
+   "lib/luftstatus.js",
+   "lib/schnitt.js"
   ],
   "Flaches Dreieck": [
    "lib/go-task.js",
@@ -11700,6 +11926,9 @@
   ],
   "Gefahr, in die Wolke zu geraten und die Sicht zu verlieren": [
    "lib/schule.js"
+  ],
+  "Gefahrengebiet auf deiner Flughöhe": [
+   "lib/schnitt.js"
   ],
   "gefährlich": [
    "lib/genau.js"
@@ -11994,6 +12223,9 @@
   "In Ausbildung: strenge Grenzen": [
    "lib/pilot.js"
   ],
+  "In den Wolken (Basis {0} m): keine Sicht": [
+   "lib/schnitt.js"
+  ],
   "In der Inversion wird es nach oben wärmer. Aufsteigende Luft bremst dort ab: die Thermik endet, die Luft darüber ist ruhig.": [
    "lib/schule.js"
   ],
@@ -12266,6 +12498,9 @@
   "Keine Winddaten am Startplatz: Wind vor Ort prüfen": [
    "lib/scoring.js"
   ],
+  "Keine Winddaten für diese Höhe": [
+   "lib/schnitt.js"
+  ],
   "keine Winddaten für diese Zeit": [
    "server.js"
   ],
@@ -12335,6 +12570,9 @@
   "kräftiger Landewind": [
    "lib/scoring.js"
   ],
+  "kräftiger Wind": [
+   "lib/schnitt.js"
+  ],
   "Kräftiger Wind ab": [
    "lib/personal.js"
   ],
@@ -12395,6 +12633,9 @@
   ],
   "Lavey-Sattligrat": [
    "lib/slf.js"
+  ],
+  "Lee hier nicht berechnet: Gelände oder Wind fehlt": [
+   "lib/schnitt.js"
   ],
   "Leere Frage": [
    "server.js"
@@ -12464,6 +12705,12 @@
   ],
   "Longitude": [
    "lib/oev.js"
+  ],
+  "Luftraum «{0}» ab {1} m": [
+   "lib/schnitt.js"
+  ],
+  "Luftraum auf deiner Flughöhe": [
+   "lib/schnitt.js"
   ],
   "Lufträume oder Wildschutzzonen fehlen in der Antwort": [
    "server.js"
@@ -12660,6 +12907,12 @@
   ],
   "möglich": [
    "lib/scoring.js"
+  ],
+  "mögliches Lee hinter der Krete": [
+   "lib/schnitt.js"
+  ],
+  "Mögliches Lee: Krete auf {0} m, {1} gegen den Wind, dort {2} km/h": [
+   "lib/schnitt.js"
   ],
   "morgen": [
    "server.js",
@@ -13480,6 +13733,12 @@
   "stärkerer Wind": [
    "lib/scoring.js"
   ],
+  "starkes Lee hinter der Krete": [
+   "lib/schnitt.js"
+  ],
+  "Starkes Lee: Krete auf {0} m, {1} gegen den Wind, dort {2} km/h": [
+   "lib/schnitt.js"
+  ],
   "Starkwind": [
    "lib/wetterkette.js"
   ],
@@ -13669,6 +13928,9 @@
    "lib/scoring.js",
    "lib/testphase.js"
   ],
+  "Thermik bis {0} m, im Schnitt {1} m/s Steigen": [
+   "lib/schnitt.js"
+  ],
   "Thermik bis ca. {0} m ({1} m über Start){2}": [
    "lib/scoring.js"
   ],
@@ -13738,6 +14000,9 @@
   "um {0} Uhr": [
    "lib/schule.js"
   ],
+  "Um {0} Uhr": [
+   "lib/schnitt.js"
+  ],
   "Um diese Zeit oft starker Talwind: {0} misst dann an {1} von 100 Tagen Böen ab 37 km/h": [
    "lib/scoring.js"
   ],
@@ -13785,6 +14050,9 @@
   ],
   "Unter «{0}» durch: unter {1} m ü. M. bleiben": [
    "lib/route.js"
+  ],
+  "unter {0} m": [
+   "lib/schnitt.js"
   ],
   "unter deiner Grenze für kräftigen Wind": [
    "lib/personal.js"
@@ -13862,6 +14130,9 @@
   ],
   "von": [
    "server.js"
+  ],
+  "Von {0} bis {1} Uhr": [
+   "lib/schnitt.js"
   ],
   "von {0} Piloten": [
    "lib/scoring.js"
@@ -14073,8 +14344,14 @@
   "Wind {0} km/h, Böen {1} km/h {2}: Wie ist die Luft?": [
    "lib/schule.js"
   ],
+  "Wind {0} km/h, kräftig für deine Stufe": [
+   "lib/schnitt.js"
+  ],
   "Wind {0} km/h, über deiner eigenen Grenze von {1} km/h": [
    "lib/pilot.js"
+  ],
+  "Wind {0} km/h, zu viel für deine Stufe (Grenze {1})": [
+   "lib/schnitt.js"
   ],
   "Wind {0} km/h{1}, Böen {2}": [
    "lib/scoring.js"
@@ -14154,6 +14431,9 @@
   "Wolken": [
    "lib/schule.js",
    "lib/scoring.js"
+  ],
+  "Wolken auf deiner Flughöhe": [
+   "lib/schnitt.js"
   ],
   "Wolken oder Nebel am Start": [
    "lib/auth.js"
@@ -14294,6 +14574,9 @@
   "zu tief": [
    "lib/genau.js"
   ],
+  "zu viel Wind": [
+   "lib/schnitt.js"
+  ],
   "Zu viel Wind (K.-o.) ab": [
    "lib/personal.js"
   ],
@@ -14369,6 +14652,9 @@
   ],
   "Zweiter Kontakt": [
    "server.js"
+  ],
+  "zwischen {0} und {1} m": [
+   "lib/schnitt.js"
   ]
  },
  "lernen": {
