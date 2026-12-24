@@ -234,3 +234,14 @@ test('Fehlt die gröbste Kachel im Browser-Speicher (alter 404), fragt die Welt 
   assert.notEqual(w.root.st, 3, 'nicht als «gibt es nicht» abgehakt');
   assert.ok(rufe.includes('reload'));
 });
+
+test('Nach einem Fehler holt die Welt die Kachel am Speicher vorbei (die gemerkte kann kaputt sein)', async () => {
+  const rufe = [], fetch = async (u, o = {}) => { rufe.push(o.cache); return new Response('kaputt', { status: 200 }); };
+  const C = loadClient({ fetch }), w = new C.Welt('/welt', { blatt: 'beo' });
+  await w._load(w.root);
+  assert.equal(w.root.st, 4);
+  assert.ok(rufe.every(c => c === undefined), 'erster Versuch normal');
+  rufe.length = 0;
+  await w._load(w.root);
+  assert.ok(rufe.length === 2 && rufe.every(c => c === 'reload'));
+});
