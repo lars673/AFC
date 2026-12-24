@@ -1,4 +1,4 @@
-// AFC Flugfilm: der eigene Flug als 15-Sekunden-Film durch die echte 3D-Welt (welt3.js), mit Thermik und Wolken vom Tag.
+// AFC Flugfilm: der eigene Flug als Film von 15 bis 25 Sekunden durch die echte 3D-Welt (welt3.js), mit Thermik und Wolken vom Tag.
 // Regie (Kamera, Zeitraffer, Einblendungen) in flugfilm-regie.js. Hier: Szene bauen, Bild für Bild zeichnen, als Video speichern.
 // Bild für Bild heisst: jedes Gerät zeigt denselben Film, beim Speichern wird jedes Bild fertig geladen gezeichnet (ruckelfrei, auch auf älteren Handys).
 import * as THREE from './vendor/three/three.webgpu.js';
@@ -47,10 +47,12 @@ function trackMeshes(plan, ground) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P3, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C3, 3));
     g.setAttribute('sIdx', new THREE.Float32BufferAttribute(S, 1)); g.setAttribute('kBand', new THREE.Float32BufferAttribute(K, 1)); if (CI) g.setAttribute('circ', new THREE.Float32BufferAttribute(CI, 1)); g.setIndex(I);
-    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: true });
+    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: wallMode || shadow });      // die Spur selbst bleibt auch weit weg klar
     const s = attribute('sIdx', 'float'), k = attribute('kBand', 'float'), c = attribute('color', 'vec3');
     // Band: Dicke wächst mit dem Abstand zur Kamera (bleibt auf dem Bildschirm etwa gleich dünn)
-    if (!wallMode && !shadow) mat.positionNode = positionLocal.sub(vec3(0, k.mul(clamp(positionLocal.sub(cameraPosition).length().mul(0.0032), 1.2, 60)), 0));
+    // In der Übersicht eines langen Flugs (über 9 km weit weg) etwas dicker, sonst sieht man die Spur dort kaum
+    const weit = positionLocal.sub(cameraPosition).length();
+    if (!wallMode && !shadow) mat.positionNode = positionLocal.sub(vec3(0, k.mul(clamp(weit.mul(0.0032).max(weit.sub(9000).mul(0.0085)), 1.2, 300)), 0));
     // vorne (beim Schirm) sanft auslaufen, nichts hinter dem Schirm zeigen
     const head = float(1);   // wie weit die Spur reicht, regelt drawRange in seek() (zuverlässiger als ein Vergleich im Shader)
     mat.colorNode = wallMode ? mix(c, vec3(0.85, 0.92, 1), 0.55) : shadow ? c : c.mul(1.15);
@@ -150,6 +152,18 @@ function drawBar(ctx, u, ov, cond, font) {
       for (const c of p.s) { const d = /\d/.test(c), cw = ctx.measureText(c).width; ctx.fillText(c, px + (d ? (dw - cw) / 2 : 0), (BAR.y + 108) * u); px += d ? dw : cw; }
     });
   }
+  ctx.restore();
+}
+/** Kleines Wasserzeichen im exportierten Video, unten rechts: Schirm-Zeichen und «AFC», halb durchsichtig. */
+function drawMark(ctx, W, H, a, font = 'Barlow, system-ui, sans-serif') {
+  if (a <= 0) return;
+  const u = W / 1080, x = 1080 - 176, y = H / u - 118;
+  ctx.save(); ctx.scale(u, u); ctx.globalAlpha = 0.78 * a; ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 10 * u;
+  ctx.strokeStyle = ctx.fillStyle = '#fff'; ctx.lineCap = 'butt';
+  ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, 21, Math.PI, 2 * Math.PI); ctx.stroke();
+  ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 14, y - 11); ctx.lineTo(x, y + 16); ctx.lineTo(x + 14, y - 11); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y + 16, 4.5, 0, 2 * Math.PI); ctx.fill();
+  ctx.font = `700 40px ${font}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText('AFC', x + 36, y + 14);
   ctx.restore();
 }
 function drawOverlay(ctx, W, H, fr, info, plan, lift = 0) {
@@ -346,7 +360,8 @@ export class FlugFilm {
   pause() { this.playing = false; this.w.buildPerFrame = 0; cancelAnimationFrame(this.raf); }
   /**
    * Video Bild für Bild: jedes Bild wird erst gezeichnet, wenn das Gelände dafür geladen ist. MP4 (H.264) mit WebCodecs,
-   * sonst Aufnahme in Echtzeit (MediaRecorder). Ergebnis: Blob.
+   * sonst Aufnahme in Echtzeit (MediaRecorder). 1080 × 1920, am Computer mit 60 Bildern pro Sekunde wie in der App, auf dem Handy mit 30.
+   * Ergebnis: Blob.
    */
   async exportVideo({ width = 1080, height = 1920, onProgress = () => {}, maxWait = 2500 } = {}) {
     this.pause();
@@ -355,7 +370,6 @@ export class FlugFilm {
     await this.warming;
     const W3 = this.w, capKeep = W3.cap, keepX = W3.keepExtras;
     W3.keepExtras = false; W3.cap = W3.phone ? 320 : 600;
-    if (W3.phone && width * height > 720 * 1280) { width = 720; height = 1280; }
     const P = this.plan, r = this.w.renderer, cv = r.domElement;
     const keep = { pr: r.getPixelRatio(), w: this.host.clientWidth, h: this.host.clientHeight };
     const out = document.createElement('canvas'); out.width = width; out.height = height;
@@ -364,20 +378,27 @@ export class FlugFilm {
     // Zeichenfläche auf Videogrösse (sichtbar bleibt sie verkleinert)
     // feste Videogrösse: die laufende Auflösungsregelung von Welt3 (_adapt) solange aus
     const adaptKeep = this.w._adapt; this.w._adapt = () => {};
-    r.setPixelRatio(1); r.setSize(width, height, false); this.w.cam.aspect = width / height; this.w.cam.updateProjectionMatrix();
+    // Handy: Landschaft mit 864 × 1536 rechnen (mehr als sein Bildschirm zeigt, schont den Grafikspeicher), Schrift und Linien voll scharf
+    const q3 = W3.phone ? 0.8 : 1;
+    r.setPixelRatio(1); r.setSize(Math.round(width * q3), Math.round(height * q3), false); this.w.cam.aspect = width / height; this.w.cam.updateProjectionMatrix();
     cv.style.width = '100%'; cv.style.height = '100%'; cv.style.objectFit = 'contain';
     const tauKeep = this.w.tau; this.w.tau = W3.phone ? tauKeep : Math.min(tauKeep, 1.0);
-    const fps = P.FPS, N = P.N;
-    const useWC = typeof VideoEncoder === 'function' && await VideoEncoder.isConfigSupported?.({ codec: 'avc1.640028', width, height, bitrate: 12e6, framerate: fps }).then(s => s.supported).catch(() => false);
+    // bestes Format, das dieses Gerät kodieren kann
+    const wahl = [...(W3.phone ? [] : [{ codec: 'avc1.64002a', fps: 60, bitrate: 24e6 }]), { codec: 'avc1.640028', fps: P.FPS, bitrate: 14e6 }];
+    let fmt = null;
+    for (const c of typeof VideoEncoder === 'function' ? wahl : []) {
+      if (await VideoEncoder.isConfigSupported?.({ codec: c.codec, width, height, bitrate: c.bitrate, framerate: c.fps }).then(x => x.supported).catch(() => false)) { fmt = c; break; }
+    }
+    const fps = fmt?.fps || P.FPS, N = Math.round(P.T * fps);
     let blob;
     try {
-      if (useWC) {
+      if (fmt) {
         const { Muxer, ArrayBufferTarget } = await import('./vendor/mp4-muxer/mp4-muxer.mjs');
         const target = new ArrayBufferTarget();
         const muxer = new Muxer({ target, video: { codec: 'avc', width, height, frameRate: fps }, fastStart: 'in-memory' });
         let err = null;
         const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { err = e; } });
-        enc.configure({ codec: 'avc1.640028', width, height, bitrate: 12e6, framerate: fps, latencyMode: 'quality' });
+        enc.configure({ codec: fmt.codec, width, height, bitrate: fmt.bitrate, framerate: fps, latencyMode: 'quality' });
         for (let i = 0; i < N; i++) {
           if (err) throw err;
           if (this._abort) { enc.close(); throw new DOMException('Abgebrochen', 'AbortError'); }
@@ -395,7 +416,7 @@ export class FlugFilm {
         const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
         const type = types.find(t => window.MediaRecorder?.isTypeSupported?.(t)) || '';
         const stream = out.captureStream(0), track = stream.getVideoTracks()[0];
-        const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 10e6 }), parts = [];
+        const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 14e6 }), parts = [];
         rec.ondataavailable = e => e.data.size && parts.push(e.data);
         const done = new Promise(res => { rec.onstop = res; });
         rec.start();
@@ -424,11 +445,13 @@ export class FlugFilm {
     while ((busy || idle < 1) && performance.now() - t0 < maxWait) { await new Promise(r => setTimeout(r, busy ? 30 : 0)); busy = await this.w.render(); idle = busy ? 0 : idle + 1; }
   }
   _compose(ctx, ovc, W, H) {
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(this.w.renderer.domElement, 0, 0, W, H);
     if (ovc.width !== W || ovc.height !== H) { ovc.width = W; ovc.height = H; }
     const o = ovc.getContext('2d'); o.clearRect(0, 0, W, H);
     this._dot();
     drawOverlay(o, W, H, this.fr, this.info, this.plan);
+    drawMark(o, W, H, 1 - this.fr.ov.end, this.info.font);      // im Abspann steht AFC schon unten links
     ctx.drawImage(ovc, 0, 0);
   }
   destroy() { this._dead = true; this.pause(); this.w.destroy(); this.stage.remove(); this.ov.remove(); this.host.classList.remove('ff-host'); }
