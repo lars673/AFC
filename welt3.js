@@ -311,8 +311,13 @@ export class Welt3 {
   _build(e, nd) {
     const AW = this.AW, m = AW.buildMesh(nd, this.sc), V = m.V, n = V.length / AW.STRIDE;
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), flat = new Float32Array(n);
-    // Seen sind im Höhenmodell völlig eben: Punkt eben, wenn alle Nachbarn gleich hoch sind
-    const H = nd.h, NB = AW.NB, NV = AW.NV, VQ = NV + 1, fl = (i, j) => { const k = (j + 1) * NB + i + 1, h = H[k]; return Math.abs(H[k - 1] - h) < 0.05 && Math.abs(H[k + 1] - h) < 0.05 && Math.abs(H[k - NB] - h) < 0.05 && Math.abs(H[k + NB] - h) < 0.05 ? 1 : 0; };
+    // Seen sind im Höhenmodell völlig eben. Die Höhen sind auf 10 cm gerundet, mitten im See kann also eine Stufe von 10 cm liegen:
+    // Punkt eben, wenn die Nachbarn (bei feinen Kacheln auch die drei Punkte weiter) höchstens eine solche Stufe höher oder tiefer sind (sonst zogen sich helle Linien über die Seen).
+    const H = nd.h, NB = AW.NB, NV = AW.NV, VQ = NV + 1, fl = (i, j) => {
+      const h = H[(j + 1) * NB + i + 1];
+      for (const d of nd.z > 8 ? [1, 3] : [1]) for (const [a, b] of [[i + 1 - d, j + 1], [i + 1 + d, j + 1], [i + 1, j + 1 - d], [i + 1, j + 1 + d]]) if (a >= 0 && b >= 0 && a < NB && b < NB && Math.abs(H[b * NB + a] - h) > 0.15) return 0;
+      return 1;
+    };
     for (let j = 0; j < VQ; j++) for (let i = 0; i < VQ; i++) flat[j * VQ + i] = fl(i, j);
     for (let i = 0; i < n; i++) {
       const o = i * AW.STRIDE, nx = V[o + 4], nz = V[o + 5];
