@@ -364,7 +364,7 @@ function sourcesHtml() {
     ['Stationsliste', s.stations, s.stations?.note]
   ];
   const luft = [['Kabel und Hindernisse (BAZL)', s.obstacles, true], ['Lufträume und Wildschutz (SHV)', s.airspace, false], ...(PL.data?.starts.length ? [['Start- und Landeplätze (SHV)', s.plaetze, false]] : [])];
-  const offen = [['DABS und NOTAM (Skyguide)', 'nicht angebunden: vor dem Flug auf skybriefing.com prüfen'], ['Zusätzliche Kabel von Rega und Helikopterverband (SHA)', 'nicht angebunden: kein Zugang zu diesen Daten']];
+  const offen = [['DABS und NOTAM (Skyguide)', 'verlinkt (DABS heute und morgen), nicht in Karte und Score: NOTAM auf skybriefing.com prüfen'], ['Zusätzliche Kabel von Rega und Helikopterverband (SHA)', 'nicht angebunden: kein Zugang zu diesen Daten']];
   return `<div class="srcs">${items.map(([n, x, d]) => `<div><span class="dot ${x?.ok ? (x.error ? 'warn' : 'ok') : 'bad'}"></span><span>${esc(n)}<small>${x?.at ? 'Stand ' + timeOf(x.at) + ' Uhr' : 'noch nie geladen'}${d ? ' · ' + esc(d) : ''}${x?.error ? ' · ' + esc(x.error) : ''}</small></span></div>`).join('')}${luft.map(luftRow).join('')}${offen.map(([n, t]) => `<div><span class="dot"></span><span>${n}<small>${t}</small></span></div>`).join('')}</div>${regionenHtml()}`;
 }
 /** Abdeckung je Region: was da ist und was noch fehlt. Eine Lücke steht immer in Worten da. */

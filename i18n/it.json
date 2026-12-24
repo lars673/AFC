@@ -4474,4 +4474,14 @@
 "Wolkenbasis etwa {0} m":"Base delle nuvole circa {0} m",
 "zwischen {0} und {1} m":"tra {0} e {1} m",
 "Wolkenbasis {0} m":"Base delle nuvole {0} m",
-"{0} m über Meer":"{0} m s.l.m."}
+"{0} m über Meer":"{0} m s.l.m.",
+"Sperren im Luftraum (DABS)":"Restrizioni dello spazio aereo (DABS)",
+"DABS heute":"DABS oggi",
+"DABS morgen":"DABS domani",
+"Quelle: Skyguide,":"Fonte: Skyguide,",
+"(Quelle: Skyguide)":"(fonte: Skyguide)",
+"Das DABS ersetzt die NOTAM nicht: prüfe auch die NOTAM auf skybriefing.":"Il DABS non sostituisce i NOTAM: controlla anche i NOTAM su skybriefing.",
+"Das DABS für morgen erscheint am Nachmittag. In Karte und Score ist es nicht eingerechnet.":"Il DABS di domani esce nel pomeriggio. Non è considerato nella mappa né nello score.",
+"NOTAM auf skybriefing":"NOTAM su skybriefing",
+"verlinkt (DABS heute und morgen), nicht in Karte und Score: NOTAM auf skybriefing.com prüfen":"collegato (DABS di oggi e domani), non nella mappa né nello score: controlla i NOTAM su skybriefing.com",
+"{0} Gerechnet mit {1} (Gleitzahl {2}, {3} km/h){4}. {5} {6} {7} Die Route ist eine Planung, kein Fluginstrument. {8}":"{0} Calcolato con {1} (efficienza {2}, {3} km/h){4}. {5} {6} {7} Il percorso è una pianificazione, non uno strumento di volo. {8}"}

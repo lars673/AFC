@@ -4474,4 +4474,14 @@
 "Wolkenbasis etwa {0} m":"Cloud base approx. {0} m",
 "zwischen {0} und {1} m":"between {0} and {1} m",
 "Wolkenbasis {0} m":"Cloud base {0} m",
-"{0} m über Meer":"{0} m a.s.l."}
+"{0} m über Meer":"{0} m a.s.l.",
+"Sperren im Luftraum (DABS)":"Airspace restrictions (DABS)",
+"DABS heute":"DABS today",
+"DABS morgen":"DABS tomorrow",
+"Quelle: Skyguide,":"Source: Skyguide,",
+"(Quelle: Skyguide)":"(source: Skyguide)",
+"Das DABS ersetzt die NOTAM nicht: prüfe auch die NOTAM auf skybriefing.":"The DABS does not replace NOTAM: also check the NOTAM on skybriefing.",
+"Das DABS für morgen erscheint am Nachmittag. In Karte und Score ist es nicht eingerechnet.":"Tomorrow’s DABS is published in the afternoon. It is not included in the map or the score.",
+"NOTAM auf skybriefing":"NOTAM on skybriefing",
+"verlinkt (DABS heute und morgen), nicht in Karte und Score: NOTAM auf skybriefing.com prüfen":"linked (today’s and tomorrow’s DABS), not in map or score: check NOTAM on skybriefing.com",
+"{0} Gerechnet mit {1} (Gleitzahl {2}, {3} km/h){4}. {5} {6} {7} Die Route ist eine Planung, kein Fluginstrument. {8}":"{0} Calculated with {1} (glide ratio {2}, {3} km/h){4}. {5} {6} {7} The route is a plan, not a flight instrument. {8}"}

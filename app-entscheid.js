@@ -379,9 +379,10 @@ async function stormHomeLoad(ids, key) {
     const el = $('#stormHome'); if (el && el.innerHTML !== STORM.html) el.innerHTML = STORM.html;
   } finally { STORM.busy = false; }
 }
+const dabsHtml = () => window.AFCLuft?.dabsKarte(todayKey()) || '';   // jeden Tag sichtbar, auch ohne Prognose
 function renderDecide() {
   const el = $('#v-decide');
-  if (!S.plan) { el.innerHTML = stateBox(); return; }
+  if (!S.plan) { el.innerHTML = stateBox() + dabsHtml(); return; }
   const p = S.plan, h = headlineFor(S.day);
   // Schlechter Tag: direkt zum nächsten besseren Tag führen, statt den Piloten suchen zu lassen
   if (!(h.next > 0) && !(h.score >= 55)) {
@@ -409,6 +410,7 @@ function renderDecide() {
     ${stormHomeHtml(h)}
     ${surveyCard()}
     ${RUHIG() ? '' : headlineHtml(h, p.days[S.day]?.conf, p.days[S.day]?.sky)}
+    ${dabsHtml()}
     ${typeof flugtagCardHtml === 'function' ? flugtagCardHtml() : ''}
     ${myAskHtml()}
     ${feedbackHtml() || flownAskHtml()}

@@ -2600,3 +2600,8 @@ html.pilotv #mapSheet:has(.rt-kv), html.pilotv #mapSheet:has(.rt-hint) { max-hei
   .dlg-sn { width: 100vw; max-width: none; height: 100dvh; max-height: none; border-radius: 0; margin: 0; }
   .dlg-sn .dlg-in { max-height: 100dvh; padding: calc(12px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom)); }
 }
+
+/* DABS: ruhig, zwei gleich breite Knöpfe */
+.dabs .sheet-act .btn { flex: 1 1 130px; flex-direction: column; gap: 0; padding: 6px 10px; line-height: 1.25; white-space: nowrap; }
+.dabs .sheet-act .btn span + span { font-weight: 400; font-size: 13px; }
+.dabs .fine { margin-bottom: 0; }
