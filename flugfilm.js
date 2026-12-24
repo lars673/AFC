@@ -257,7 +257,7 @@ export class FlugFilm {
     // Ohne Gelände gäbe es nur weissen Himmel: lieber ehrlich sagen, warum es nicht geht
     const ohne = pts.filter(p => !w.w.covers(p[0], p[1]) || w.w.height(p[0], p[1]) == null).length;
     if (ohne > pts.length / 2) {
-      const da = w.w.covers(line[0][0], line[0][1]) && w.w.root.st !== 3;
+      const da = w.w.covers(line[0][0], line[0][1]) && w.w.root.st !== 2;   // Schweiz, aber nicht einmal die gröbste Kachel ist da: Ladefehler
       throw Object.assign(new Error(da ? 'Das Gelände liess sich nicht laden. Versuche es in einer Minute nochmals.' : 'Die echte 3D-Welt gibt es bisher nur in der Schweiz.'), { ohneWelt: !da });
     }
     const host = this.host, aspect = Math.max(0.3, host.clientWidth / Math.max(1, host.clientHeight)) || 9 / 16;
