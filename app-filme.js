@@ -645,11 +645,23 @@ async function ffOpen(id, { auto = false, then = null } = {}) {
   } catch (e) {
     if (tok !== FFM.tok) return;
     console.error(e);
+    // Spur ausserhalb der Schweiz: sagen, wo sie laut Flugdatei liegt. So sieht der Pilot auch, ob die Datei einen falschen Ort hat.
+    if (e?.ohneWelt && !auto && !then) { ffOhne(f); return; }
     toast('Flugfilm nicht möglich: ' + errTxt(e));
-    // ausserhalb der Schweiz: dafür den Flug in der einfachen 3D-Ansicht zeigen
-    if (e?.ohneWelt && !auto && !then) d.addEventListener('close', () => { ffEnd(); open3dFlight(id).then(() => setTimeout(() => toast('Flugfilm nicht möglich: ' + errTxt(e)), 1500)); }, { once: true });
     closeDlg(d);
   }
+}
+/** Statt des Films: warum es für diesen Flug keinen gibt. */
+function ffOhne(f) {
+  const l = $('#ffLoad'), [la, lo] = f.track.line[0], o = `${la.toFixed(4)}, ${lo.toFixed(4)}`;
+  try { FFM.film?.destroy(); } catch { /* schon weg */ }
+  FFM.film = null;
+  if (!l) return;
+  l.classList.add('ff-ohne');
+  l.innerHTML = `<b>Kein Flugfilm für diesen Flug</b>
+    <p>Laut der Flugdatei liegt der Start ausserhalb der Schweiz. Dort hat AFC noch kein Gelände für den Film.</p>
+    <p class="ff-ort"><span>Start laut Datei</span> <b>${esc(o)}</b></p>
+    <p>Stimmt der Ort nicht, hat das Gerät eine falsche Position aufgezeichnet.</p>`;
 }
 function ffEnd() {
   FFM.tok++;
