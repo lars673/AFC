@@ -68,6 +68,26 @@ const INTRO_FIRST = [
   ['Immer mit Begründung', 'Tippe auf einen Startplatz. Unter «Kurz erklärt» steht, warum es passt oder nicht.', 'why'],
   ['Deine Rückmeldung zählt', 'Nach jedem Flug fragt AFC kurz, ob die Prognose gestimmt hat. AFC ersetzt nie deine eigene Beurteilung am Startplatz.', 'test']
 ];
+/** Einmal beim ersten Öffnen: in welcher Sprache? Später unter Profil › Sprache änderbar.
+ * Der Dialog steht in allen Sprachen (wer kein Deutsch kann, soll ihn verstehen) und wird nicht übersetzt. */
+function askLang(then) {
+  if (ME.gate) { setTimeout(() => askLang(then), 1500); return; }   // erst nach Anmeldung und Nutzungsbedingungen
+  if (!window.AFCI18N || store.get('lang') || store.get('langAsked')) { then?.(); return; }
+  const cur = AFCI18N.lang;
+  const d = dlg('#msgDlg', `<div class="dlg-in lang-ask" translate="no"><div class="dlg-h"><h2 id="msgDlgT">Sprache · Langue · Lingua · Language</h2></div>
+    <p class="fine" style="margin:0 0 14px">Du kannst sie später im Profil ändern. · Modifiable plus tard dans le profil. · Modificabile più tardi nel profilo. · You can change it later in your profile.</p>
+    <div class="lang-ask-list">${Object.entries(AFCI18N.sprachen).map(([k, n]) => `<button type="button" class="btn${k === cur ? '' : ' sec'}" data-lang="${k}" lang="${k}">${n}</button>`).join('')}</div></div>`);
+  d.querySelector(`[data-lang="${cur}"]`)?.focus({ preventScroll: true });   // Fokus auf der erkannten Sprache, nicht auf «Deutsch»
+  d.onclick = e => {
+    const b = e.target.closest('[data-lang]'); if (!b) return;
+    const l = b.dataset.lang;
+    d.onclick = null; d.onclose = null; store.set('langAsked', true); store.set('lang', l); haptic('ok');
+    if (ME.user) jsonPost('/api/me', { prefs: prefsLocal() }, 'PUT').catch(() => {});
+    if (l !== cur) { setTimeout(() => AFCI18N.setLang(l), ME.user ? 400 : 0); return; }   // neu laden in der gewählten Sprache
+    closeDlg(d); then?.();
+  };
+  d.onclose = () => { store.set('langAsked', true); then?.(); };   // weggewischt: bleibt die erkannte Sprache
+}
 function showIntro(i = 0, list = INTRO) {
   if (ME.gate === 'terms') { setTimeout(() => showIntro(i, list), 1500); return; }   // erst nach Annahme der Nutzungsbedingungen
   const L = list, last = i === L.length - 1, [t, x, art] = L[i];
@@ -392,7 +412,7 @@ function volteClear(pts, ob) {
   return best;
 }
 const VOLTE_CLEAR = 40;                                    // so viel Abstand (m) soll die Volte von einem Kabel halten
-const SIDE4 = ['Nordseite', 'Ostseite', 'Südseite', 'Westseite'], LIE8 = ['nördlich', 'nordöstlich', 'östlich', 'südöstlich', 'südlich', 'südwestlich', 'westlich', 'nordwestlich'];
+const SIDE4 = ['auf der Nordseite', 'auf der Ostseite', 'auf der Südseite', 'auf der Westseite'], LIE8 = ['nördlich', 'nordöstlich', 'östlich', 'südöstlich', 'südlich', 'südwestlich', 'westlich', 'nordwestlich'];
 /** Volte für einen Landeplatz: eigene Angabe, sonst Vorschlag gegen den Wind; Seite nach Platzregel, sonst die Seite ohne Kabel. */
 function volteFor(l, wind) {
   const mine = LB.data?.settings?.lands?.[l.id], ob = landObst(l);
@@ -425,7 +445,7 @@ function volteCabText(v) {
   const where = `${esc(v.cab.t || 'Kabel')} ${v.cab.d < 40 ? 'direkt beim Landepunkt' : `${fmtM(v.cab.d)} ${LIE8[Math.round(v.cab.deg / 45) % 8]} vom Landepunkt`} (BAZL)`;
   const sideDeg = (v.h + (v.side === 'R' ? 90 : -90) + 360) % 360, sd = SIDE4[Math.round(sideDeg / 90) % 4];
   if (v.clear < VOLTE_CLEAR) return `<p class="volte-warn">${where}. ${v.mine ? 'Deine Volte' : 'Die Volte'} führt ${v.clear < 15 ? 'über das Kabel' : `nur ${fmtM(v.clear)} daran vorbei`}: Einteilung vor Ort klären.</p>`;
-  return `<p class="fine" style="margin:4px 0 0">${where}. ${v.mine ? 'Deine Volte bleibt davon weg.' : `Volte auf der ${sd}, weg vom Kabel${v.turn ? ', Endanflug darum etwas schräg zum Wind' : ''}.`}</p>`;
+  return `<p class="fine" style="margin:4px 0 0">${where}. ${v.mine ? 'Deine Volte bleibt davon weg.' : `Volte ${sd}, weg vom Kabel${v.turn ? ', Endanflug darum etwas schräg zum Wind' : ''}.`}</p>`;
 }
 function landingHtml(s, hr) {
   const L = nearestLanding(s);
@@ -668,7 +688,7 @@ function bahnNoteHtml(id) {
   const link = b.b?.[0]?.url ? ` <a href="${esc(b.b[0].url)}" target="_blank" rel="noopener">${x.k === 'unbekannt' ? 'Auf der Seite der Bahn prüfen' : 'Seite der Bahn'}</a>` : '';
   const src = x.live ? `${isToday() ? 'Live' : 'Fahrplan'} von den ${esc(op)}.` : x.k === 'unbekannt' ? '' : BAHN.checked ? `Fahrplan ${esc(op)}, Stand ${BAHN.checked.slice(8)}.${BAHN.checked.slice(5, 7)}.` : '';
   const weg = b.weg && x.k !== 'zu' ? ` Danach ${esc(b.weg)}.` : '';
-  return `<p class="bahn-note${x.k === 'zu' ? ' zu' : ''}" role="note">${BAHN_SVG}<span>${esc(x.txt)}${x.k === 'zu' ? ' Der Score bleibt gleich, er bewertet nur das Wetter.' : ''}${weg}<small>${src}${link}</small></span></p>`;
+  return `<p class="bahn-note${x.k === 'zu' ? ' zu' : ''}" role="note">${BAHN_SVG}<span>${esc(x.txt)}${/[.!?]$/.test(x.txt) || !(x.k === 'zu' || weg) ? '' : '.'}${x.k === 'zu' ? ' Der Score bleibt gleich, er bewertet nur das Wetter.' : ''}${weg}<small>${src}${link}</small></span></p>`;
 }
 
 /* Webcam-Check (12.14): eine Webcam je Startplatz für alle. Das Bild steht direkt unter den Zahlen, antippen vergrössert es. */
@@ -779,7 +799,7 @@ function renderSite(fresh = false) {
       ${actionsHtml}
     </div>` : `<div class="empty">Für diesen Tag gibt es keine Bewertung.</div>${actionsHtml}`;
   const whyHtml = whyList.length ? `<ul class="why">${whyList.map(f => `<li class="why-${f.lvl}"><span class="why-i" aria-label="${f.lvl === 'ok' ? 'in Ordnung' : f.lvl === 'warn' ? 'beachten' : 'nicht fliegbar'}">${f.lvl === 'ok' ? '✓' : f.lvl === 'warn' ? '!' : '✕'}</span><b>${esc(f.k)}</b><span>${esc(f.t)}</span></li>`).join('')}</ul>` : '';
-  const reasonsFold = hr ? fold('reasons', 'Warum dieser Score', hr.hard.length ? `${hr.hard.length} K.-o.-${hr.hard.length === 1 ? 'Kriterium' : 'Kriterien'}` : nWarn ? `${nWarn} ${nWarn === 1 ? 'Punkt' : 'Punkte'} beachten` : `${whyList.length || 'alle'} Punkte geprüft, alles gut`,
+  const reasonsFold = hr ? fold('reasons', 'Warum dieser Score', hr.hard.length ? (hr.hard.length === 1 ? '1 K.-o.-Kriterium' : `${hr.hard.length} K.-o.-Kriterien`) : nWarn ? (nWarn === 1 ? '1 Punkt beachten' : `${nWarn} Punkte beachten`) : `${whyList.length || 'alle'} Punkte geprüft, alles gut`,
     `${whyHtml}${hr.hard.length ? `<ul class="ko">${hr.hard.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${hr.reasons.filter(x => !x.startsWith('Für dich: ')).length ? `<ul class="rs">${hr.reasons.filter(x => !x.startsWith('Für dich: ')).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`) : '';
   const windFold = hr ? fold('windkv', 'Wind und Wolken', `${hr.speed ?? '–'} km/h aus ${dirLabel(hr.dir)}, Böen ${hr.gust ?? '–'}${hr.sky ? ', ' + SKY_T[hr.sky].toLowerCase() : ''}`, `<div class="kv">
         <div class="kv-wind"><b>${hr.speed ?? '–'} ${arrow(hr.dir)}</b><span>Wind km/h aus ${dirLabel(hr.dir)} (${hr.dir ?? '–'}°)</span>${sockHtml(hr.speed, hr.gust)}</div>

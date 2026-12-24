@@ -2,8 +2,8 @@
 // - App-Dateien: sofort aus dem Zwischenspeicher, im Hintergrund aktualisiert (neue Fassung beim nächsten Öffnen).
 // - /api/ wird nie zwischengespeichert; die App hält den letzten Plan selbst vor und kennzeichnet ihn als alt.
 // - Leaflet liegt im Projekt (/vendor/leaflet) und gehört zu den App-Dateien.
-const CACHE = 'afc-13.6';
-const CORE = ['/', '/app.js', '/app-entscheid.js', '/app-flugbuch.js', '/app-dialoge.js', '/app-karte.js', '/app-routen.js', '/app-flugtag.js', '/app-plaetze.js', '/app-aktionen.js', '/app-konto.js', '/app-3d.js', '/app-filme.js', '/app-gruppe.js', '/app-start.js', '/welt.js', '/view3d.js', '/motion.js', '/pilot.js', '/route.js', '/task.js', '/airspace.js', '/luftstatus.js', '/logbook.js', '/igc.js', '/lernen.js', '/lernen-ui.js', '/lernen-3d.js', '/lernen-3d-szenen.js', '/app.css', '/manifest.json', '/pano.json', '/icon-192.png', '/icon-512.png', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css', '/vendor/fonts/fonts.css', '/vendor/fonts/instrument-sans-latin.woff2', '/vendor/fonts/barlow-400-latin.woff2', '/vendor/fonts/barlow-500-latin.woff2', '/vendor/fonts/barlow-600-latin.woff2', '/vendor/fonts/barlow-700-latin.woff2', '/vendor/fonts/barlow-condensed-600-latin.woff2', '/vendor/fonts/barlow-condensed-700-latin.woff2'];
+const CACHE = 'afc-13.10.2';
+const CORE = ['/', '/app.js', '/app-entscheid.js', '/app-flugbuch.js', '/app-dialoge.js', '/app-karte.js', '/app-routen.js', '/app-schnitt.js', '/app-flugtag.js', '/app-plaetze.js', '/app-aktionen.js', '/app-konto.js', '/app-3d.js', '/app-filme.js', '/app-gruppe.js', '/app-start.js', '/welt.js', '/view3d.js', '/motion.js', '/i18n.js', '/pilot.js', '/route.js', '/schnitt.js', '/task.js', '/go.js', '/go.css', '/go-lib.js', '/gewitter-lib.js', '/go-upload.js', '/go-demo.js', '/go-offline.js', '/go-task.js', '/notfall.js', '/pano.js', '/airspace.js', '/luftstatus.js', '/logbook.js', '/igc.js', '/lernen.js', '/lernen-ui.js', '/lernen-3d.js', '/lernen-3d-szenen.js', '/app.css', '/manifest.json', '/pano.json', '/icon-192.png', '/icon-512.png', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css', '/vendor/fonts/fonts.css', '/vendor/fonts/instrument-sans-latin.woff2', '/vendor/fonts/barlow-400-latin.woff2', '/vendor/fonts/barlow-500-latin.woff2', '/vendor/fonts/barlow-600-latin.woff2', '/vendor/fonts/barlow-700-latin.woff2', '/vendor/fonts/barlow-condensed-600-latin.woff2', '/vendor/fonts/barlow-condensed-700-latin.woff2'];
 
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE);
@@ -13,7 +13,7 @@ self.addEventListener('install', e => e.waitUntil((async () => {
 })()));
 
 self.addEventListener('activate', e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== CACHE && k !== 'afc-dem' && !k.startsWith('afc-welt-')) await caches.delete(k);   // afc-dem: Höhenkacheln der 3D-Ansicht (view3d.js)
+  for (const k of await caches.keys()) if (k !== CACHE && k !== 'afc-dem' && !k.startsWith('afc-welt-') && !k.startsWith('afc-go-')) await caches.delete(k);   // afc-dem: Höhenkacheln der 3D-Ansicht (view3d.js), afc-go-: Gebiet ohne Empfang (go-offline.js)
   await self.clients.claim();
 })()));
 

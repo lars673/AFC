@@ -43,7 +43,7 @@ import { parseLive, makeTracker } from './lib/live.js';
 import { measuredWind } from './lib/windnow.js';
 import { readGrid, elevAt } from './lib/pano.js';
 import { watchCheck, WATCH_FROM, WATCH_TO, WATCH_MAX } from './lib/watch.js';
-import { chooseLearnMode, thermalLearn, stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS, siteLearn, siteLearnCheck } from './lib/learn.js';
+import { chooseLearnMode, thermalLearn, stationLearn, simplifyLearned, pressureLearn, modelLearn, STATION_DAYS, PRESSURE_DAYS, siteLearn, siteLearnCheck, boeDerStunde } from './lib/learn.js';
 import { fetchRegionalHistory, eventDays } from './lib/backfill.js';
 import { cleanPost, siteDay, POST_KINDS } from './lib/community.js';
 import { parseShv } from './lib/shvluft.js';
@@ -78,9 +78,18 @@ import { newSecret, verifyTotp, otpauthUrl, newRecoveryCodes, hashRecovery, useR
 import { encryptFile, publicKeyOk } from './lib/backupcrypt.js';
 import { cleanClass, cleanBrief, briefSnapshot, studentVerdict, quizFor, quizPublic, gradeQuiz, readStatus, briefNotice, CLASS_MAX } from './lib/schule.js';
 import { applyPendingImport, umzugCodeOk, UMZUG_FILE, UMZUG_MAX } from './lib/umzug.js';
+import { newLive, parseLiveHeader, keyOk, cleanFixes, mergeFixes, asFix, placeName, phoneKey, publicView, LIVE } from './lib/golive.js';
+import { thermalsFromFixes, recentThermals } from './lib/thermik.js';
+import { sosText, REASON_TEXT } from './lib/notfall.js';
+import { smsConfig, sendSms, smsBlocked, e164, alarmSms, clearSms, smsCredits } from './lib/sms.js';
+import { parseIgc } from './lib/igc.js';
 import { hashPassword, verifyPassword, passwordProblem, newToken, tokenHash, newCode, newId, parseCookies, cleanEmail, cleanName, cleanProfile, cleanUserPrefs, cleanPhoto, cleanFeedback, cleanClientError, wingLoading, FEEDBACK_KINDS, NOFLY_REASONS, LICENSES, STYLES } from './lib/auth.js';
+import { serverT, istSprache } from './lib/i18n.js';
 import { normTask } from './lib/task.js';
 import { createOev } from './lib/oev.js';
+import { KI_TABELLEN, archivZeilen, kiStunde, kiVergleich, druckBei } from './lib/ki-betrieb.js';
+import { ortsMerkmale } from './lib/ki-orte.js';
+import { heuteAnwenden } from './lib/ki-pruefung.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // Version: eine Quelle (package.json); test/version.test.js prüft, dass App und Service Worker dieselbe tragen
@@ -196,6 +205,7 @@ if (umzug?.ok) { db.exec('DELETE FROM push_subs; DELETE FROM push_sent;'); conso
 const dbAll = (sql, p = []) => db.prepare(sql).all(...p);
 const dbGet = (sql, p = []) => db.prepare(sql).get(...p);
 const dbRun = (sql, p = []) => db.prepare(sql).run(...p);
+db.exec(KI_TABELLEN);
 
 /* ------------------------------------------------------------------ Konten (Testphase) */
 // Solange es kein Konto gibt, läuft AFC wie bisher ohne Anmeldung (ein Pilot, eigener Mac). Das erste Konto wird
@@ -319,6 +329,7 @@ const ingest = {
 };
 /* ÖV-Reiseplaner (OJP 2.0): kostenloser Schlüssel von opentransportdata.swiss in AFC_OJP_KEY, sonst nur Schätzungen */
 const OEV = createOev({ key: process.env.AFC_OJP_KEY || '', url: process.env.AFC_OJP_URL || 'https://api.opentransportdata.swiss/ojp20' });
+if (OEV.on && !process.env.AFC_TEST) { setTimeout(() => OEV.selfTest().catch(() => {}), 20000).unref?.(); setInterval(() => OEV.selfTest().catch(() => {}), 6 * 3600000).unref?.(); }
 
 const state = {
   raw: null, windgrid: null, obs: {}, slf: {}, slfStations: SLF_STATIONS, foehnIndex: {}, regional: null, trend: null,
@@ -450,6 +461,7 @@ async function collectForecast() {
   ingest.pressure = { ok: Object.keys(plR.byId).length > 0, at, error: plR.errors[0] || null };
   ingest.ecmwf = { ok: Object.keys(ecR.byId).length > 0, at, error: ecR.errors[0] || null };
   storePredictions(raw);
+  kiMitlaufen(raw);
   invalidate();
   fs.writeFile(path.join(dataDir, 'raw.json.tmp'), JSON.stringify(raw)).then(() => fs.rename(path.join(dataDir, 'raw.json.tmp'), path.join(dataDir, 'raw.json'))).catch(() => {});
 }
@@ -785,6 +797,7 @@ async function collectMsDirect(now = Date.now()) {
     ingest.msdirect = { ...ingest.msdirect, ok: !!state.rawMs, at: nowIso(), error: errMsg(e) };
   }
   storeCompare(now);
+  kiArchivieren(state.rawMs?.stations, state.rawMs?.grad, code => kiHoehe(state.rawMs, code), now, state.rawMs?.sites);
 }
 /**
  * Was beide Quellen jetzt für die Stationen sagen, je 3 und 24 Stunden voraus (es bleibt je Stunde die Prognose,
@@ -1116,7 +1129,7 @@ async function collectPlatzWetter(now = Date.now()) {
   }
   const { ch1, ch2 } = PLATZ.cache;
   if (ch1 || ch2) PLATZ.wetter = { at: now, ch1: ch1?.ref ?? null, ch2: ch2?.ref ?? null, day0, byId: Object.fromEntries(pts.map(p => [p.id, mergeSeries(ch1?.byId[p.id], ch2?.byId[p.id], { day0 })])) };
-  if (neu) { ZON.setWetter(PLATZ.wetter); ZON.vorhersagen(now); }
+  if (neu) { ZON.setWetter(PLATZ.wetter); ZON.vorhersagen(now); kiArchivZonen(PLATZ.wetter, now); }
   if (neu) await fs.writeFile(PLATZ_WETTER_FILE() + '.tmp', JSON.stringify(PLATZ.wetter)).then(() => fs.rename(PLATZ_WETTER_FILE() + '.tmp', PLATZ_WETTER_FILE())).catch(() => {});   // nach einem Neustart sofort wieder da
   ingest.platzwetter = { ok: !!PLATZ.wetter, at: nowIso(), error: fehler, run: ch1 || ch2 ? new Date(Math.max(ch1?.ref || 0, ch2?.ref || 0)).toISOString() : null };
 }
@@ -1473,6 +1486,98 @@ function storePredictions(raw, now = Date.now()) {
   }
 }
 
+/* ------------------------------------------------------------------ Wetter-KI (lib/ki*.js), versteckt, Score unverändert
+ * 1. Archiv: Prognosen von MeteoSchweiz direkt an Stationen und Startplätzen dauerhaft speichern (lizenzfreie Lerndaten),
+ *    7 bis 20 Uhr. Die Plätze des SHV fehlen bewusst: dort misst niemand, und sie wären drei Viertel der Datenmenge.
+ *    Ausschalten mit AFC_KI_ARCHIV=0. Wird nie gelöscht (rund 1 MB pro Tag).
+ * 2. Mitlaufen: Mit lib/ki-modell.json (gelernt auf dem Mac, tools/ki/) rechnet AFC an den Stationen die KI mit und
+ *    vergleicht täglich mit der Messung (kiStatus). Die KI ändert nichts in der App, bis Lars sie freigibt.
+ */
+const KI_ARCHIV_ON = process.env.AFC_KI_ARCHIV !== '0';
+const KI_MODELL = (() => { try { return JSON.parse(readFileSync(path.join(ROOT, 'lib', 'ki-modell.json'), 'utf8')); } catch { return null; } })();
+const kiOrte = new Map();
+function kiOrt(key, p) {
+  if (kiOrte.has(key)) return kiOrte.get(key);
+  liveElev(p.lat, p.lon);   // lädt das Geländeraster beim ersten Mal
+  const o = liveGrid?.elev && isNum(p.lat) && isNum(p.lon) ? ortsMerkmale(liveGrid, p) : null;
+  kiOrte.set(key, o);
+  return o;
+}
+/** Höhenwind und Temperatur auf 700 hPa: aus dem nächsten Gebiet (Druckflächen), für Archiv und KI. */
+function kiHoehe(raw, code) {
+  const m = state.stationList?.[code] || RANKED.find(x => x.id === code);
+  if (!m || !raw?.areas) return null;
+  let best = null, bd = Infinity;
+  for (const a of AREAS) { const pl = raw.areas[a.id]?.pl, d = haversineKm(m.lat, m.lon, a.lat, a.lon); if (pl?.t && d < bd) { bd = d; best = pl; } }
+  return best;
+}
+function kiArchivieren(punkte, grad, hoehe, now = Date.now(), sites = null) {
+  if (!KI_ARCHIV_ON || !punkte) return;
+  const up = db.prepare(`INSERT INTO ki_archiv(code,target,lc,lead,w,g,d,t2,sw,cl,fdp,bdp,t700,w850) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(code,target,lc) DO UPDATE SET lead=excluded.lead, w=excluded.w, g=excluded.g, d=excluded.d, t2=excluded.t2, sw=excluded.sw, cl=excluded.cl, fdp=excluded.fdp, bdp=excluded.bdp, t700=coalesce(excluded.t700, ki_archiv.t700), w850=coalesce(excluded.w850, ki_archiv.w850)
+    WHERE abs(excluded.lead - excluded.lc) < abs(ki_archiv.lead - ki_archiv.lc)`);
+  const alle = { ...punkte, ...Object.fromEntries(Object.entries(sites || {}).map(([id, s]) => ['site:' + id, s])) };
+  const rows = archivZeilen(alle, grad, c => hoehe?.(c.replace(/^site:/, '')), now);
+  db.exec('BEGIN');
+  try { for (const r of rows) up.run(...r); db.exec('COMMIT'); }
+  catch (e) { try { db.exec('ROLLBACK'); } catch { /* schon zu */ } console.warn('KI-Archiv', errMsg(e)); }
+}
+/** Zonen der ganzen Schweiz: Messstationen ('s:CODE') aus dem Platzwetter von MeteoSchweiz direkt. */
+function kiArchivZonen(w, now = Date.now()) {
+  if (!w?.byId) return;
+  const punkte = {}, grad = {};
+  for (const [id, s] of Object.entries(w.byId)) {
+    if (id.startsWith('g:')) grad[id.slice(2)] = s;
+    else if (id.startsWith('s:')) punkte[id.slice(2)] = s;
+  }
+  kiArchivieren(punkte, grad, null, now);
+}
+/** KI an den Stationen mitrechnen, 1 bis 6 Stunden voraus (es bleibt die Prognose am nächsten bei 3 h, wie fc_pred). */
+function kiMitlaufen(raw, now = Date.now()) {
+  if (!KI_MODELL || !raw?.stations) return;
+  const up = db.prepare(`INSERT INTO ki_pred(code,target,lead,lage,w,g,d,hw,hg,kw,kg,kd,kgw) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(code,target) DO UPDATE SET lead=excluded.lead, lage=excluded.lage, w=excluded.w, g=excluded.g, d=excluded.d, hw=excluded.hw, hg=excluded.hg, kw=excluded.kw, kg=excluded.kg, kd=excluded.kd, kgw=excluded.kgw
+    WHERE abs(excluded.lead - 3) < abs(ki_pred.lead - 3)`);
+  const h0 = Math.ceil(now / 3600000) * 3600000;
+  let learned = null; try { learned = learnedBias(); } catch { /* ohne 30-Tage-Lernen */ }
+  db.exec('BEGIN');
+  try {
+    {
+      for (const [code, s] of Object.entries(raw.stations)) {
+        const m = state.stationList?.[code], ort = m ? kiOrt('st:' + code, m) : null;
+        if (!ort || !s?.t) continue;
+        const hs = kiHoehe(raw, code);
+        for (let k = 0; k < 6; k++) {
+          const ms = h0 + k * 3600000, i = s.t.indexOf(ms), lead = (ms - now) / 3600000;
+          if (i < 0 || lead < 1) continue;
+          const j = hs?.t ? hs.t.indexOf(ms) : -1;
+          const lage = { ...druckBei(raw.grad, ms), t700: j >= 0 ? hs.temperature_700hPa?.[j] ?? null : null, w850: j >= 0 ? hs.wind_speed_850hPa?.[j] ?? null : null };
+          const r = kiStunde(KI_MODELL, s, i, ort, lage, ms);
+          if (!r) continue;
+          const h = heuteAnwenden(r.basis, learned?.[code], { alt: m.alt, hour: zurichParts(ms).hour });
+          up.run(code, new Date(ms).toISOString(), lead, r.lage, r.basis.w, r.basis.g, r.basis.d, h.w, h.g, r.ki.w, r.ki.g, r.ki.d, r.ki.gWarn);
+        }
+      }
+    }
+    db.exec('COMMIT');
+  } catch (e) { try { db.exec('ROLLBACK'); } catch { /* schon zu */ } console.warn('KI', errMsg(e)); }
+}
+/** Täglicher Vergleich der KI mit der Messung, letzte 30 Tage (Admin und /status.json). */
+function kiStatus() {
+  if (state.kiSum && Date.now() - state.kiSumAt < 10 * 60000) return state.kiSum;
+  const archiv = dbGet('SELECT count(*) n, min(target) von FROM ki_archiv');
+  if (!KI_MODELL) { state.kiSum = { modell: null, urteil: 'kein Modell', archiv }; state.kiSumAt = Date.now(); return state.kiSum; }
+  const since = new Date(Date.now() - 30 * 86400000).toISOString();
+  // Gemessen wird die ganze Stunde vor der Prognosezeit, wie beim Lernen: höchste Böe und mittlerer Wind aus den
+  // 10-Minuten-Werten (mindestens 5 von 6), nicht nur der letzte Wert zur vollen Stunde
+  const rows = dbAll(`SELECT k.*, avg(o.wind) ow, max(o.gust) og, max(CASE WHEN o.time=k.target THEN o.dir END) od, r.odp, r.obdp
+    FROM ki_pred k JOIN observations o ON o.code=k.code AND o.time>strftime('%Y-%m-%dT%H:%M:%fZ', k.target, '-1 hour') AND o.time<=k.target
+    LEFT JOIN reg_obs r ON r.time=k.target WHERE k.target>=? GROUP BY k.code, k.target HAVING count(o.wind)>=5 AND count(o.gust)>=5`, [since]).filter(r => { const h = zurichParts(Date.parse(r.target)).hour; return h >= 7 && h <= 20; });
+  state.kiSum = { modell: { art: KI_MODELL.art, quelle: KI_MODELL.modell, gelernt: KI_MODELL.gelernt, pruefung: KI_MODELL.pruefung?.urteil ?? null }, archiv, ...kiVergleich(rows, { dayOf: ms => zurichDay(ms) }) };
+  state.kiSumAt = Date.now();
+  return state.kiSum;
+}
+
 /** Prognosegüte je Station (Prognose 3 h voraus gegen Messung, letzte 7 Tage). */
 function qualitySummary() {
   if (state.quality && Date.now() - state.qualityAt < 10 * 60000) return state.quality;
@@ -1505,7 +1610,7 @@ function qualitySummary() {
 function learnedBias() {
   if (state.learned && Date.now() - state.learnedAt < 3600000) return state.learned;
   const since = new Date(Date.now() - STATION_DAYS * 86400000).toISOString();
-  const rows = dbAll('SELECT p.code, p.target, p.wind pw, p.gust pg, p.dir pd, o.wind ow, o.gust og FROM fc_pred p JOIN observations o ON o.code=p.code AND o.time=p.target WHERE p.target>=?', [since])
+  const rows = dbAll(`SELECT p.code, p.target, p.wind pw, p.gust pg, p.dir pd, o.wind ow, ${boeDerStunde('p.code', 'p.target')} og FROM fc_pred p JOIN observations o ON o.code=p.code AND o.time=p.target WHERE p.target>=?`, [since])
     .map(r => { const ms = Date.parse(r.target); return { ...r, ms, hour: zurichParts(ms).hour }; });
   state.learned = stationLearn(rows);
   state.learnedAt = Date.now();
@@ -1555,7 +1660,7 @@ function modelLearned() {
   }
   const since = new Date(Date.now() - STATION_DAYS * 86400000).toISOString(), rows = [];
   for (const [area, code] of Object.entries(near)) {
-    for (const r of dbAll('SELECT m.target, m.ig, m.eg, o.gust og FROM model_fc m JOIN observations o ON o.code=? AND o.time=m.target WHERE m.area=? AND m.target>=?', [code, area, since])) rows.push({ ...r, area, code, ms: Date.parse(r.target) });
+    for (const r of dbAll(`SELECT m.target, m.ig, m.eg, ${boeDerStunde('o.code', 'm.target')} og FROM model_fc m JOIN observations o ON o.code=? AND o.time=m.target WHERE m.area=? AND m.target>=?`, [code, area, since])) rows.push({ ...r, area, code, ms: Date.parse(r.target) });
   }
   state.models = modelLearn(rows); state.modelsAt = Date.now();
   return state.models;
@@ -1702,7 +1807,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self'",
   "img-src 'self' data: blob: https://wmts.geo.admin.ch https://*.tile.openstreetmap.org" + (SRC.kk7 ? " https://thermal.kk7.ch" : ""),
-  "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/ https://api3.geo.admin.ch", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
+  "connect-src 'self' https://s3.amazonaws.com/elevation-tiles-prod/ https://api3.geo.admin.ch https://wmts.geo.admin.ch", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "form-action 'self'"
 ].join('; ');
 const SEC = { ...(HOSTED ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), ...(STAGING ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}), 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Permissions-Policy': 'geolocation=(self), camera=(), microphone=()' };
 const corsHeaders = req => {
@@ -2092,7 +2197,7 @@ function meResponse(u) {
   // Abschluss-Umfrage: sobald der Admin sie freischaltet, bis der Pilot sie beantwortet hat
   const survey = !!kvGet('survey') && !dbGet("SELECT 1 x FROM feedback WHERE uid=? AND kind='survey'", [u.id]);
   const tm = termsOf(u);
-  return { ok: true, auth: true, terms: { v: TERMS_VER, ok: tm?.v === TERMS_VER, due: TERMS_PROMPT && u.role !== 'admin' && tm?.v !== TERMS_VER }, goOk: goOkOf(u), go: GO_ALL() || u.role === 'admin', twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
+  return { ok: true, auth: true, terms: { v: TERMS_VER, ok: tm?.v === TERMS_VER, due: TERMS_PROMPT && u.role !== 'admin' && tm?.v !== TERMS_VER }, goOk: goOkOf(u), go: GO_ALL() || u.role === 'admin', sms: !!smsConfig(), twofa: { on: has2fa(u), required: ADMIN_2FA && u.role === 'admin' }, user: publicUser(u), profile: cleanProfile(JSON.parse(u.profile || '{}')), prefs: cleanUserPrefs(JSON.parse(u.prefs || '{}')), prefsSet: u.prefs !== '{}', stats: userStats(u.id), survey, test: testState(u.id).progress, src: SRC, schule: { teacher: isTeacher(u), classes: dbGet('SELECT COUNT(*) n FROM class_members WHERE uid=?', [u.id]).n } };
 }
 /* ------------------------------------------------------------------ Flugschul-Modus (lib/schule.js) */
 function dropClass(id) {
@@ -2308,9 +2413,14 @@ async function schoolRoute(req, res, p, u, me, body) {
   return J(404, { error: 'unbekannt' });
 }
 function deleteUserData(uid) {
+  const email = dbGet('SELECT email FROM users WHERE id=?', [uid])?.email;
   db.exec('BEGIN');
   try {
-    for (const sql of ['DELETE FROM logbook WHERE uid=?', 'DELETE FROM igc_files WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM widget_keys WHERE uid=?', 'DELETE FROM routen WHERE uid=?', 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
+    // Eintrag auf der Warteliste mit derselben Adresse gehört auch zur Person
+    if (email) dbRun('DELETE FROM waitlist WHERE lower(email)=lower(?)', [email]);
+    // Briefings in Klassen, die weiterbestehen, bleiben für die Schüler, aber ohne Verweis auf die Person
+    dbRun("UPDATE briefs SET uid='' WHERE uid=?", [uid]); dbRun("UPDATE classes SET owner='' WHERE owner=?", [uid]);
+    for (const sql of ['DELETE FROM flight_wx WHERE uid=?', 'DELETE FROM wl_codes WHERE uid=?', 'DELETE FROM logbook WHERE uid=?', 'DELETE FROM igc_files WHERE uid=?', 'DELETE FROM watch WHERE uid=?', 'DELETE FROM sessions WHERE uid=?', 'DELETE FROM photos WHERE uid=?', 'DELETE FROM feedback WHERE uid=?', 'DELETE FROM client_errors WHERE uid=?', 'DELETE FROM post_likes WHERE uid=?', 'DELETE FROM user_days WHERE uid=?', 'DELETE FROM usage_ev WHERE uid=?', 'DELETE FROM posts WHERE uid=?', 'DELETE FROM invites WHERE uid=? AND used_by IS NULL', 'DELETE FROM brief_views WHERE uid=?', 'DELETE FROM class_members WHERE uid=?', 'DELETE FROM teachers WHERE uid=?', 'DELETE FROM widget_keys WHERE uid=?', 'DELETE FROM routen WHERE uid=?', "UPDATE invites SET uid='' WHERE uid=?", "UPDATE invites SET used_by='geloescht' WHERE used_by=?", "UPDATE teachers SET by_uid='' WHERE by_uid=?", 'DELETE FROM users WHERE id=?']) dbRun(sql, [uid]);
     // Klassen ohne Fluglehrer gibt es nicht: mit dem letzten Fluglehrer verschwinden sie samt Briefings
     for (const c of dbAll("SELECT id FROM classes WHERE id NOT IN (SELECT class_id FROM class_members WHERE role='teacher')")) dropClass(c.id);
     for (const r of dbAll('SELECT endpoint FROM push_subs WHERE uid=?', [uid])) { dbRun('DELETE FROM push_sent WHERE endpoint=?', [r.endpoint]); dbRun('DELETE FROM push_subs WHERE endpoint=?', [r.endpoint]); }
@@ -2817,20 +2927,22 @@ function clientErrorRoute(req, res, body) {
 /* ------------------------------------------------------------------ Statische Dateien */
 const STATIC = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']], ['/index.html', ['index.html', 'text/html; charset=utf-8']],
-  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/app-entscheid.js', ['app-entscheid.js', 'text/javascript; charset=utf-8']], ['/app-flugbuch.js', ['app-flugbuch.js', 'text/javascript; charset=utf-8']], ['/app-dialoge.js', ['app-dialoge.js', 'text/javascript; charset=utf-8']], ['/app-karte.js', ['app-karte.js', 'text/javascript; charset=utf-8']], ['/app-routen.js', ['app-routen.js', 'text/javascript; charset=utf-8']], ['/app-flugtag.js', ['app-flugtag.js', 'text/javascript; charset=utf-8']], ['/app-plaetze.js', ['app-plaetze.js', 'text/javascript; charset=utf-8']], ['/app-aktionen.js', ['app-aktionen.js', 'text/javascript; charset=utf-8']], ['/app-konto.js', ['app-konto.js', 'text/javascript; charset=utf-8']], ['/app-3d.js', ['app-3d.js', 'text/javascript; charset=utf-8']], ['/app-filme.js', ['app-filme.js', 'text/javascript; charset=utf-8']], ['/app-gruppe.js', ['app-gruppe.js', 'text/javascript; charset=utf-8']], ['/app-start.js', ['app-start.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/welt.js', ['welt.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']], ['/app-entscheid.js', ['app-entscheid.js', 'text/javascript; charset=utf-8']], ['/app-flugbuch.js', ['app-flugbuch.js', 'text/javascript; charset=utf-8']], ['/app-dialoge.js', ['app-dialoge.js', 'text/javascript; charset=utf-8']], ['/app-karte.js', ['app-karte.js', 'text/javascript; charset=utf-8']], ['/app-routen.js', ['app-routen.js', 'text/javascript; charset=utf-8']], ['/app-schnitt.js', ['app-schnitt.js', 'text/javascript; charset=utf-8']], ['/app-flugtag.js', ['app-flugtag.js', 'text/javascript; charset=utf-8']], ['/app-plaetze.js', ['app-plaetze.js', 'text/javascript; charset=utf-8']], ['/app-aktionen.js', ['app-aktionen.js', 'text/javascript; charset=utf-8']], ['/app-konto.js', ['app-konto.js', 'text/javascript; charset=utf-8']], ['/app-3d.js', ['app-3d.js', 'text/javascript; charset=utf-8']], ['/app-filme.js', ['app-filme.js', 'text/javascript; charset=utf-8']], ['/app-gruppe.js', ['app-gruppe.js', 'text/javascript; charset=utf-8']], ['/app-start.js', ['app-start.js', 'text/javascript; charset=utf-8']], ['/view3d.js', ['view3d.js', 'text/javascript; charset=utf-8']], ['/welt.js', ['welt.js', 'text/javascript; charset=utf-8']], ['/motion.js', ['motion.js', 'text/javascript; charset=utf-8']], ['/app.css', ['app.css', 'text/css; charset=utf-8']],
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8', true]], ['/sw_7.2.js', ['sw.js', 'text/javascript; charset=utf-8', true]],
   ['/manifest.json', ['manifest.json', 'application/manifest+json; charset=utf-8']],
   ['/seite.css', ['seite.css', 'text/css; charset=utf-8']],
   ['/privacy', ['privacy.html', 'text/html; charset=utf-8']], ['/nutzung', ['nutzung.html', 'text/html; charset=utf-8']], ['/impressum', ['impressum.html', 'text/html; charset=utf-8']], ['/quellen', ['quellen.html', 'text/html; charset=utf-8']], ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
   ['/pilot.js', ['lib/pilot.js', 'text/javascript; charset=utf-8']],
-  ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']], ['/task.js', ['lib/task.js', 'text/javascript; charset=utf-8']],
+  // Sprachen (lib/i18n.js): Übersetzer und Wörterbücher für Französisch und Italienisch
+  ['/i18n.js', ['lib/i18n.js', 'text/javascript; charset=utf-8']], ...['fr', 'it', 'en', 'fr-lernen', 'it-lernen', 'en-lernen'].map(f => ['/i18n/' + f + '.json', ['i18n/' + f + '.json', 'application/json; charset=utf-8']]),
+  ['/route.js', ['lib/route.js', 'text/javascript; charset=utf-8']], ['/schnitt.js', ['lib/schnitt.js', 'text/javascript; charset=utf-8']], ['/task.js', ['lib/task.js', 'text/javascript; charset=utf-8']], ['/go-task.js', ['lib/go-task.js', 'text/javascript; charset=utf-8']],
   ['/airspace.js', ['lib/airspace.js', 'text/javascript; charset=utf-8']], ['/luftstatus.js', ['lib/luftstatus.js', 'text/javascript; charset=utf-8']],
   ['/logbook.js', ['lib/logbook.js', 'text/javascript; charset=utf-8']],
   ['/igc.js', ['lib/igc.js', 'text/javascript; charset=utf-8']],
   // AFC Go: Flugkarte (lädt erst beim Öffnen), Flug-Logik, Gelände, Demo-Flug, Hochladen vom iPhone
   ['/go.js', ['go.js', 'text/javascript; charset=utf-8']], ['/go.css', ['go.css', 'text/css; charset=utf-8']],
   ['/go-lib.js', ['lib/go.js', 'text/javascript; charset=utf-8']], ['/gewitter-lib.js', ['lib/gewitter.js', 'text/javascript; charset=utf-8']], ['/pano.js', ['lib/pano.js', 'text/javascript; charset=utf-8']],
-  ['/go-demo.js', ['lib/go-demo.js', 'text/javascript; charset=utf-8']], ['/go-upload.js', ['lib/go-upload.js', 'text/javascript; charset=utf-8']],
+  ['/go-demo.js', ['lib/go-demo.js', 'text/javascript; charset=utf-8']], ['/notfall.js', ['lib/notfall.js', 'text/javascript; charset=utf-8']], ['/go-offline.js', ['lib/go-offline.js', 'text/javascript; charset=utf-8']], ['/golive.js', ['golive.js', 'text/javascript; charset=utf-8']], ['/go-upload.js', ['lib/go-upload.js', 'text/javascript; charset=utf-8']],
   ['/lernen.js', ['lib/lernen.js', 'text/javascript; charset=utf-8']], ['/lernen-ui.js', ['lernen-ui.js', 'text/javascript; charset=utf-8']], ['/lernen-3d.js', ['lernen-3d.js', 'text/javascript; charset=utf-8']], ['/lernen-3d-szenen.js', ['lernen-3d-szenen.js', 'text/javascript; charset=utf-8']],
   // Realistische Lern-Szenen (Three.js, MIT) mit Gelände und Wind
   ['/lernen-real.js', ['lernen-real.js', 'text/javascript; charset=utf-8']], ['/lernen-real-szenen.js', ['lernen-real-szenen.js', 'text/javascript; charset=utf-8']], ['/lernen-schirm.js', ['lernen-schirm.js', 'text/javascript; charset=utf-8']], ['/schirm-modell.js', ['schirm-modell.js', 'text/javascript; charset=utf-8']], ['/lernen-real-helfer.js', ['lernen-real-helfer.js', 'text/javascript; charset=utf-8']], ['/lernen-real-manoever.js', ['lernen-real-manoever.js', 'text/javascript; charset=utf-8']],
@@ -2960,6 +3072,8 @@ const server = http.createServer(async (req, res) => {
       kvSet('backup-mac', nowIso());
       return sendFullBackup(req, res, 'mac');
     }
+    // AFC Go: Live-Link, Notfall und Bärte anderer AFC-Piloten (eigene Anmeldung je Route, Senden mit geheimem Schlüssel)
+    if (p === '/api/go/live' || p.startsWith('/api/go/live/') || p.startsWith('/api/l/') || p === '/api/go/thermik') return goLiveRoute(req, res, p, u);
     // iPhone-Widget: ohne Anmeldung, aber mit persönlichem Schlüssel (Profil › iPhone-Widget); liefert nur den besten Startplatz
     if (p === '/api/widget' && req.method === 'GET') {
       if (limited(req, 'widget', 30)) return sendJson(req, res, 429, { ok: false, error: 'Zu viele Anfragen' });
@@ -2971,7 +3085,7 @@ const server = http.createServer(async (req, res) => {
       if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       const st = currentStatus();
       // für den Uptime-Wächter auf GitHub: Zustand und Stand des Vergleichs MeteoSchweiz direkt gegen Open-Meteo (nur Summen)
-      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()) });
+      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], sms: { on: !!smsConfig(), credits: SMS_CREDITS.n, at: SMS_CREDITS.at }, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), oev: { on: OEV.on, heute: OEV.used(), letzte: OEV.last(), selbsttest: OEV.selbsttest() }, scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()), ki: (({ modell, urteil, tage, minTage, archiv }) => ({ modell: modell ? `${modell.art} ${modell.quelle} ${modell.gelernt}` : null, urteil, tage: tage ?? 0, minTage: minTage ?? null, archiv: archiv?.n ?? 0 }))(kiStatus()) });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...SEC });
       return res.end(Buffer.from(statusHtml(st)));
     }
@@ -3246,7 +3360,7 @@ const server = http.createServer(async (req, res) => {
         // Verbrauch und Update-Stand für die Anzeige unter Profil
         // Piloten ohne Admin-Rechte sehen Version und Gelerntes, aber keine Update- und Betriebsdetails des Macs
         if (!isAdmin(req)) return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: false, hosted: HOSTED, learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck() });
-        return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: true, openMeteo: { ...openMeteoUsage(), plan: omPlanStatus() }, update: { ...updater.status(), hosted: HOSTED, canApply: AUTOSTART && canOperate(req) }, backtest: backtestStatus(), learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck(), iconch: iconchStatus(), msDirect: { ...msDirectStatus(), score: scoreVergleich() }, nowcast: nowcastStatus(), siteLearn: (({ learned, ...x }) => x)(siteLearnStatus()), myafc: myafcUsage(), awake: awakeStatus(), problems: healthProblems().map(p => ({ id: p.id, title: p.title, body: p.body })) });
+        return sendJson(req, res, 200, { ok: true, version: SERVER_VERSION, admin: true, openMeteo: { ...openMeteoUsage(), plan: omPlanStatus() }, update: { ...updater.status(), hosted: HOSTED, canApply: AUTOSTART && canOperate(req) }, backtest: backtestStatus(), learned: learnedList(), learnGuard: learnGuard(), thermal: thermalLearned(), siteFeedback: feedbackSummary(), pressure: pressureLearned(), backfill: backfillInfo(), models: modelLearnedList(), ensCheck: ensCheck(), iconch: iconchStatus(), msDirect: { ...msDirectStatus(), score: scoreVergleich() }, nowcast: nowcastStatus(), ki: kiStatus(), siteLearn: (({ learned, ...x }) => x)(siteLearnStatus()), myafc: myafcUsage(), awake: awakeStatus(), problems: healthProblems().map(p => ({ id: p.id, title: p.title, body: p.body })) });
       }
       if (req.method === 'POST' && p === '/api/backtest') {
         if (!canOperate(req) || req.headers['x-afc-client'] === undefined) return sendJson(req, res, 403, { error: 'nur auf diesem Rechner' });
@@ -3359,7 +3473,10 @@ const server = http.createServer(async (req, res) => {
           dbRun('INSERT INTO push_subs(endpoint,keys,prefs,created,uid) VALUES(?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET keys=excluded.keys, prefs=excluded.prefs, uid=excluded.uid', [sub.endpoint, JSON.stringify(sub.keys), JSON.stringify(prefs), nowIso(), uidOf(req)]);
           return sendJson(req, res, 200, { ok: true, prefs });
         }
-        const row = dbGet('SELECT * FROM push_subs WHERE endpoint=?', [String(b.endpoint || '')]);
+        // Das Abo gehört dem Konto, das es eingeschaltet hat: ein anderes Konto auf demselben Gerät sieht dessen Einstellungen nicht.
+        // Abmelden darf, wer die Geräteadresse kennt (das ist das Gerät selbst); Einschalten übernimmt das Abo für das neue Konto.
+        const found = dbGet('SELECT * FROM push_subs WHERE endpoint=?', [String(b.endpoint || '')]);
+        const row = found && (!found.uid || found.uid === uidOf(req)) ? found : null;
         if (p === '/api/push/unsubscribe') {
           dbRun('DELETE FROM push_subs WHERE endpoint=?', [String(b.endpoint || '')]);
           dbRun('DELETE FROM push_sent WHERE endpoint=?', [String(b.endpoint || '')]);
@@ -3433,6 +3550,8 @@ const server = http.createServer(async (req, res) => {
             if (!IGC_B.test(raw.toString('latin1'))) return sendJson(req, res, 400, { error: 'Das ist keine IGC-Datei (keine Positionen).' });
             const nm = cleanText(u.searchParams.get('name'), 80);
             dbRun('INSERT INTO igc_files(uid,flight_id,name,size,gz,created) VALUES(?,?,?,?,?,?) ON CONFLICT(uid,flight_id) DO UPDATE SET name=excluded.name, size=excluded.size, gz=excluded.gz, created=excluded.created', [uid, fid, /\.igc$/i.test(nm) ? nm : null, raw.length, zlib.gzipSync(raw), nowIso()]);
+            // Wetterstation: wer mitmacht, gibt die Bärte des Flugs ohne Namen weiter (auch Flüge ohne Empfang)
+            try { if (cleanUserPrefs(JSON.parse(dbGet('SELECT prefs FROM users WHERE id=?', [uid])?.prefs || '{}')).station === true) { const fx = parseIgc(raw.toString('latin1')).fixes; if (fx.length) saveObs(obsSid(uid, zDay(fx[0].t)), thermalsFromFixes(fx), 'igc'); } } catch (er) { console.error('Wetterstation IGC', errMsg(er)); }
             return sendJson(req, res, 200, { ok: true, size: raw.length });
           }
           return sendJson(req, res, 405, { error: 'Methode nicht erlaubt' });
@@ -3490,6 +3609,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(req.method === 'HEAD' ? undefined : buf);
     }
     if (RASTER_DATEI[p] && (req.method === 'GET' || req.method === 'HEAD')) return rasterRoute(req, res, p, u);
+    if (/^\/l\/[\w-]{16}$/.test(p) && (req.method === 'GET' || req.method === 'HEAD')) return serveStatic(req, res, ['golive.html', 'text/html; charset=utf-8']);   // Live-Link (ohne Konto)
     const route = STATIC.get(p);
     if (route && (req.method === 'GET' || req.method === 'HEAD')) return serveStatic(req, res, route);
     return sendJson(req, res, 404, { error: 'not found' });
@@ -3589,8 +3709,15 @@ let vapidKeys = null;
 const vapid = () => (vapidKeys ||= loadVapid(path.join(dataDir, 'vapid.json')));
 // Nur für die Tests: Push-Dienst durch einen lokalen Empfänger ersetzen
 const pushFetch = process.env.AFC_PUSH_TEST_URL ? (u, o) => fetch(process.env.AFC_PUSH_TEST_URL + new URL(u).pathname, o) : undefined;
+/** Sprache des Piloten (Profil › Sprache) für Mitteilungen; ohne Konto oder Wahl: Deutsch. */
+function langOf(uid) {
+  if (!uid) return 'de';
+  try { const l = JSON.parse(dbGet('SELECT prefs FROM users WHERE id=?', [uid])?.prefs || '{}').lang; return istSprache(l) ? l : 'de'; } catch { return 'de'; }
+}
 async function pushTo(row, msg) {
   if (STAGING && row.uid !== adminUid()) return { ok: false, skipped: 'staging' };   // Testserver: nur der Admin bekommt Mitteilungen
+  const lang = langOf(row.uid);
+  if (lang !== 'de') { const t = await serverT(lang, path.join(ROOT, 'i18n')), tt = v => (typeof v === 'string' ? v.split('\n').map(t).join('\n') : v); msg = { ...msg, title: tt(msg.title), body: tt(msg.body) }; }
   const r = await sendPush({ endpoint: row.endpoint, keys: JSON.parse(row.keys) }, msg, vapid(), pushFetch ? { fetchImpl: pushFetch } : {});
   if (r.gone) { dbRun('DELETE FROM push_subs WHERE endpoint=?', [row.endpoint]); dbRun('DELETE FROM push_sent WHERE endpoint=?', [row.endpoint]); }
   else dbRun('UPDATE push_subs SET last_ok=COALESCE(?,last_ok), last_error=? WHERE endpoint=?', [r.ok ? nowIso() : null, r.ok ? null : `${nowIso()} ${r.status || r.error}`, row.endpoint]);
@@ -3613,6 +3740,215 @@ async function groupPush(post) {
   }
   return sent;
 }
+/* ------------------------------------------------------------------ AFC Go: Live-Link, Notfall, Piloten als Wetterstation */
+// Live-Link (lib/golive.js): das Handy schickt Punkte mit einem geheimen Schlüssel, die Seite /l/<token> zeigt sie ohne Konto.
+// Notfall: Meldung an die Seite und als Mitteilung an AFC-Konten, deren Telefonnummer der Pilot als Notfallkontakt hat.
+// Wetterstation (lib/thermik.js): Bärte und Wind aus den Kreisen, ohne Namen, nur wer mitmacht (prefs.station), Score unverändert.
+db.exec(`CREATE TABLE IF NOT EXISTS go_live (token TEXT PRIMARY KEY, key_hash TEXT NOT NULL, uid TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER, expires INTEGER NOT NULL, share INTEGER NOT NULL DEFAULT 0, obs INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'ground', data TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS go_live_uid ON go_live(uid);
+CREATE TABLE IF NOT EXISTS pilot_obs (sid TEXT NOT NULL, t0 INTEGER NOT NULL, t1 INTEGER NOT NULL, day TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, bottom REAL, top REAL, climb REAL, wdir REAL, wspd REAL, walt REAL, src TEXT NOT NULL, PRIMARY KEY(sid, t0));
+CREATE INDEX IF NOT EXISTS pilot_obs_t1 ON pilot_obs(t1);
+CREATE TABLE IF NOT EXISTS sms_log (at INTEGER NOT NULL, uid TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, ok INTEGER NOT NULL, err TEXT);`);
+const LIVE_MEM = new Map();   // token -> { row, data, views: Set }
+const LIVE_PLACES = SITES.filter(s => isNum(s.lat) && isNum(s.lon)).map(s => ({ name: s.name, lat: s.lat, lon: s.lon, type: s.type === 'landing' ? 'landing' : 'site' }));
+const zDay = ms => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
+function liveGet(token) {
+  let e = LIVE_MEM.get(token);
+  if (e && e.row.expires < Date.now()) { LIVE_MEM.delete(token); e = null; }
+  if (e) return e;
+  const row = dbGet('SELECT * FROM go_live WHERE token=? AND expires>?', [token, Date.now()]);
+  if (!row) return null;
+  let data = {}; try { data = JSON.parse(row.data || '{}'); } catch { data = {}; }
+  e = { row, data, views: new Set() };
+  LIVE_MEM.set(token, e);
+  return e;
+}
+/** Speichern: der Zustand jedes Mal, die ganze Spur höchstens alle 2 Minuten (sie liegt im Speicher; ein Neustart verliert höchstens das). */
+function liveSave(e, full = false) {
+  const now = e.row.updated = Date.now();
+  if (full || !e.fullAt || now - e.fullAt > 120000 || e.row.state !== e.stateSaved) {
+    e.fullAt = now; e.stateSaved = e.row.state;
+    dbRun('UPDATE go_live SET updated=?, expires=?, share=?, obs=?, state=?, data=? WHERE token=?', [now, e.row.expires, e.row.share, e.row.obs, e.row.state, JSON.stringify(e.data), e.row.token]);
+  } else dbRun('UPDATE go_live SET updated=?, expires=? WHERE token=?', [now, e.row.expires, e.row.token]);
+}
+const liveUrl = (req, token) => (PUBLIC_APP || `${req.headers['x-forwarded-proto'] === 'https' || HOSTED ? 'https' : 'http'}://${req.headers.host}`).replace(/\/$/, '') + '/l/' + token;
+/** Pseudonym je Pilot und Tag: verbindet Live und IGC desselben Flugs (keine Doppelten), ohne dass jemand den Piloten sieht. */
+const obsSid = (uid, day) => crypto.createHmac('sha256', SECRET_KEY()).update('obs|' + uid + '|' + day).digest('base64url').slice(0, 16);
+function saveObs(sid, list, src) {
+  let n = 0;
+  for (const th of list) {
+    // gleicher Bart aus Live und IGC: Beginn bis eine Minute auseinander
+    const dup = dbGet('SELECT t0 FROM pilot_obs WHERE sid=? AND t0 BETWEEN ? AND ? AND t0<>?', [sid, th.t0 - 60000, th.t0 + 60000, th.t0]);
+    if (dup && src === 'igc') continue;
+    dbRun(`INSERT INTO pilot_obs(sid,t0,t1,day,lat,lon,bottom,top,climb,wdir,wspd,walt,src) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(sid,t0) DO UPDATE SET t1=excluded.t1, lat=excluded.lat, lon=excluded.lon, bottom=excluded.bottom, top=excluded.top, climb=excluded.climb, wdir=excluded.wdir, wspd=excluded.wspd, walt=excluded.walt`,
+    [sid, th.t0, th.t1, zDay(th.t0), th.lat, th.lon, th.bottom, th.top, th.climb, th.wind?.dir ?? null, th.wind?.speed ?? null, th.wind?.alt ?? null, src]);
+    n++;
+  }
+  return n;
+}
+function liveObs(e) {
+  if (!e.row.obs || !e.data.fx?.length) return;
+  const end = e.data.fx[e.data.fx.length - 1][0];
+  const th = thermalsFromFixes(e.data.fx.filter(f => f[0] >= end - 2 * 3600000).map(asFix));
+  if (th.length) saveObs(obsSid(e.row.uid, zDay(end)), th.slice(-6), 'live');
+}
+/** AFC-Konten, deren Telefonnummer der Pilot als Notfallkontakt eingetragen hat (Profil). */
+function sosContacts(uid) {
+  const u = dbGet('SELECT profile FROM users WHERE id=?', [uid]);
+  const pr = cleanProfile(JSON.parse(u?.profile || '{}'));
+  const keys = new Set([pr.emergPhone, pr.emerg2Phone].map(phoneKey).filter(Boolean));
+  if (!keys.size) return [];
+  return dbAll('SELECT id, profile FROM users WHERE id<>?', [uid]).filter(x => { try { return keys.has(phoneKey(JSON.parse(x.profile || '{}').phone)); } catch { return false; } }).map(x => x.id);
+}
+async function sosPush(e, req, clear = false) {
+  if (!PUSH_ON) return 0;
+  const ids = sosContacts(e.row.uid);
+  if (!ids.length) return 0;
+  const s = e.data.sos || {}, nm = e.data.name || 'Pilot';
+  const msg = clear
+    ? { title: `Entwarnung: ${nm}`, body: `${nm} hat gemeldet: alles in Ordnung.`, tag: 'sos-' + e.row.token, url: '/l/' + e.row.token }
+    : { title: `NOTFALL: ${nm}`, body: `${REASON_TEXT[s.reason] || 'Hilfe nötig'}. Tippe für die Position. Rega 1414.`, tag: 'sos-' + e.row.token, url: '/l/' + e.row.token };
+  let n = 0;
+  for (const row of dbAll(`SELECT * FROM push_subs WHERE uid IN (${ids.map(() => '?').join(',')})`, ids)) { const r = await pushTo(row, msg); if (r.ok) n++; }
+  return n;
+}
+/** Notfall-SMS an die Notfallkontakte aus dem Profil (lib/sms.js). Nur Anzahl und Zeit kommen ins Protokoll, keine Nummern.
+ *  Alarm: einmal pro Notfall. Entwarnung: nur an die, die den Alarm per SMS bekommen haben. -> { n, names, error } */
+const SMS_CREDITS = { n: null, at: null };   // Guthaben bei ASPSMS, einmal am Tag geprüft (Statusseite)
+async function smsCheck() {
+  const cfg = smsConfig(); if (!cfg) return;
+  const n = await smsCredits(cfg);
+  if (n === null) return console.error('Notfall-SMS: Guthaben nicht lesbar (Schlüssel falsch?)');
+  Object.assign(SMS_CREDITS, { n, at: new Date().toISOString() });
+  if (n < 50) console.error(`Notfall-SMS: nur noch ${n} Credits bei ASPSMS. Bitte aufladen.`);
+}
+async function sosSms(e, clear = false) {
+  const cfg = smsConfig();
+  if (!cfg) return { n: 0, names: [], error: 'aus' };
+  const s = e.data.sos || {}, kind = clear ? 'clear' : 'alarm', now = Date.now();
+  // Nur gültige Nummern: sonst hiesse es «Beat hat eine SMS bekommen», obwohl keine rausging. Im Notfall gemerkt wird nur der Platz im Profil (0, 1), nie die Nummer.
+  const u = dbGet('SELECT profile FROM users WHERE id=?', [e.row.uid]);
+  const pr = cleanProfile(JSON.parse(u?.profile || '{}')), seen = new Set();
+  const to = [[pr.emergName, pr.emergPhone], [pr.emerg2Name, pr.emerg2Phone]].map(([name, phone], slot) => ({ name: name || (slot ? 'Zweiter Kontakt' : 'Notfallkontakt'), phone: e164(phone), slot }))
+    .filter(c => c.phone && !seen.has(c.phone) && seen.add(c.phone) && (!clear || s.sms?.to?.some(x => x.slot === c.slot)));
+  if (!to.length) return { n: 0, names: [], error: 'keine Kontakte' };
+  dbRun('DELETE FROM sms_log WHERE at<?', [now - 90 * 86400000]);
+  const log = dbAll('SELECT uid, at, n, kind FROM sms_log WHERE at>? AND ok=1', [now - 86400000]);
+  const block = smsBlocked(log, e.row.uid, kind, to.length, now);
+  if (block) { dbRun('INSERT INTO sms_log VALUES (?,?,?,?,?,?)', [now, e.row.uid, kind, 0, 0, block]); console.error('Notfall-SMS gesperrt:', block); return { n: 0, names: [], error: block }; }
+  const text = clear ? clearSms(e.data.name) : alarmSms(sosText({ name: e.data.name, reason: s.reason, lat: s.lat, lon: s.lon, alt: s.alt, t: s.at, link: e.data.link }));
+  const r = await sendSms(cfg, to.map(c => c.phone), text);
+  dbRun('INSERT INTO sms_log VALUES (?,?,?,?,?,?)', [now, e.row.uid, kind, r.sent.length, r.ok ? 1 : 0, r.error]);
+  if (!r.ok) { console.error('Notfall-SMS', r.error); return { n: 0, names: [], error: r.error }; }
+  if (!clear) { s.sms = { at: now, to: to.map(({ name, slot }) => ({ name, slot })) }; liveSave(e, true); }
+  return { n: r.sent.length, names: to.map(c => c.name), error: null };
+}
+function liveFrom(req) {
+  const h = parseLiveHeader(req.headers['x-afc-live']);
+  if (!h) return null;
+  const e = liveGet(h.token);
+  return e && keyOk(e.row, h.key) ? e : null;
+}
+async function goLiveRoute(req, res, p, u) {
+  // öffentliche Seite des Links (ohne Konto): nur wenn geteilt oder im Notfall
+  const lm = p.match(/^\/api\/l\/([\w-]{16})$/);
+  if (lm && req.method === 'GET') {
+    if (limited(req, 'live-view', 120)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
+    const e = liveGet(lm[1]);
+    if (!e || !(e.row.share || (e.data.sos && !e.data.sos.cleared))) return sendJson(req, res, 404, { error: 'Dieser Live-Link ist abgelaufen oder nicht geteilt.' });
+    e.views.add(crypto.createHash('sha256').update(clientIp(req)).digest('base64url').slice(0, 10));
+    res.setHeader('Cache-Control', 'no-store');
+    return sendJson(req, res, 200, publicView(e.row, e.data));
+  }
+  // vom Handy: Punkte, Notfall, Entwarnung, Ende (Schlüssel im Header, ohne Anmeldung)
+  if (req.method === 'POST' && ['/api/go/live/pos', '/api/go/live/sos', '/api/go/live/ok', '/api/go/live/end'].includes(p)) {
+    if (limited(req, 'live-post', 30)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
+    const e = liveFrom(req);
+    if (!e) return sendJson(req, res, 403, { error: 'Live-Link unbekannt oder abgelaufen' });
+    const b = await readBody(req, 256 * 1024), now = Date.now();
+    if (p === '/api/go/live/pos') {
+      const add = cleanFixes(b.fx, now);
+      e.data.fx = mergeFixes(e.data.fx, add, now);
+      const ph = ['ground', 'flying', 'landed'].includes(b.phase) ? b.phase : null;
+      if (ph && e.row.state !== 'ended') {
+        if (ph === 'landed' && e.row.state !== 'landed') { const l = e.data.fx[e.data.fx.length - 1]; e.data.place = l ? placeName(LIVE_PLACES, { lat: l[1], lon: l[2] }) : null; }
+        if (ph === 'flying') e.data.place = null;
+        e.row.state = ph;
+      }
+      for (const k of ['takeoffAt', 'landedAt']) if (b[k] === null || (isNum(b[k]) && Math.abs(b[k] - now) < 86400000)) e.data[k] = b[k];
+      if (isNum(b.batt) && b.batt >= 0 && b.batt <= 1) e.data.batt = b.batt;
+      if (b.target === null) e.data.target = null;
+      else if (b.target && isNum(b.target.lat) && isNum(b.target.lon)) e.data.target = { name: cleanText(b.target.name, 60), lat: +b.target.lat, lon: +b.target.lon };
+      e.row.expires = Math.max(e.row.expires, Math.min(e.row.created + 2 * LIVE.lifeMs, now + 6 * 3600000));
+      liveSave(e);
+      try { liveObs(e); } catch (er) { console.error('Wetterstation', errMsg(er)); }
+      return sendJson(req, res, 200, { ok: true, share: !!e.row.share, obs: !!e.row.obs, sos: !!(e.data.sos && !e.data.sos.cleared), views: e.views.size });
+    }
+    if (p === '/api/go/live/sos') {
+      const reason = ['aufprall', 'still', 'knopf'].includes(b.reason) ? b.reason : 'knopf';
+      const last = e.data.fx?.[e.data.fx.length - 1];
+      const lat = isNum(b.lat) ? +b.lat : last?.[1], lon = isNum(b.lon) ? +b.lon : last?.[2], alt = isNum(b.alt) ? Math.round(b.alt) : last?.[3] ?? null;
+      const again = e.data.sos && !e.data.sos.cleared, had = again ? e.data.sos.sms : null;
+      e.data.sos = { reason, at: now, lat: isNum(lat) ? lat : null, lon: isNum(lon) ? lon : null, alt, cleared: null, ...(had ? { sms: had } : {}) };
+      liveSave(e, true);
+      console.log('AFC Go Notfall', e.row.token.slice(0, 4), reason);
+      e.data.link = liveUrl(req, e.row.token);
+      const n = again ? 0 : await sosPush(e, req);
+      // SMS: beim ersten Mal, oder nochmals versuchen, wenn sie beim ersten Mal nicht rausging
+      const sms = had ? { n: had.to.length, names: had.to.map(c => c.name) } : await sosSms(e);
+      return sendJson(req, res, 200, { ok: true, link: e.data.link, notified: n, sms: sms.n, smsTo: sms.names, smsOn: !!smsConfig(), text: sosText({ name: e.data.name, reason, lat, lon, alt, t: now, link: liveUrl(req, e.row.token) }) });
+    }
+    if (p === '/api/go/live/ok') {
+      const had = e.data.sos && !e.data.sos.cleared;
+      if (had) { e.data.sos.cleared = now; liveSave(e, true); await sosPush(e, req, true); if (e.data.sos.sms) await sosSms(e, true); }
+      return sendJson(req, res, 200, { ok: true });
+    }
+    e.row.state = 'ended'; e.row.expires = now + LIVE.afterMs; liveSave(e, true);
+    return sendJson(req, res, 200, { ok: true });
+  }
+  // mit Konto: Link anlegen oder ändern (neuer Schlüssel), Bärte anderer AFC-Piloten
+  const me = userOf(req) || (!authOn() ? { id: '', name: 'Pilot', prefs: '{}', profile: '{}' } : null);   // AFC ohne Konten (Mac): ein Pilot
+  if (!me) return sendJson(req, res, 401, { error: 'Bitte anmelden', login: true });
+  if (p === '/api/go/live' && req.method === 'GET') {
+    const row = dbGet('SELECT * FROM go_live WHERE uid=? AND expires>? AND state<>? ORDER BY created DESC LIMIT 1', [me.id, Date.now(), 'ended']);
+    if (!row) return sendJson(req, res, 200, { ok: true, live: null });
+    const e = liveGet(row.token);
+    return sendJson(req, res, 200, { ok: true, live: { token: row.token, url: liveUrl(req, row.token), share: !!row.share, obs: !!row.obs, state: row.state, views: e?.views.size || 0, sos: !!(e?.data.sos && !e.data.sos.cleared) } });
+  }
+  if (p === '/api/go/live' && req.method === 'POST') {
+    if (limited(req, 'live-new', 20)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
+    const b = await readBody(req, 4096), now = Date.now();
+    const prefs = cleanUserPrefs(JSON.parse(me.prefs || '{}'));
+    const obs = b.obs === undefined ? prefs.station === true : b.obs === true;
+    if (b.obs !== undefined && (b.obs === true) !== (prefs.station === true)) dbRun('UPDATE users SET prefs=? WHERE id=?', [JSON.stringify(cleanUserPrefs({ ...JSON.parse(me.prefs || '{}'), station: b.obs === true })), me.id]);
+    let row = dbGet('SELECT * FROM go_live WHERE uid=? AND expires>? AND state<>? ORDER BY created DESC LIMIT 1', [me.id, now, 'ended']);
+    const k = newLive();
+    if (row) {
+      dbRun('UPDATE go_live SET key_hash=?, share=?, obs=? WHERE token=?', [k.keyHash, b.share ? 1 : 0, obs ? 1 : 0, row.token]);
+      const e = LIVE_MEM.get(row.token); if (e) Object.assign(e.row, { key_hash: k.keyHash, share: b.share ? 1 : 0, obs: obs ? 1 : 0 });
+    } else {
+      const data = { name: String(me.name || '').split(/\s+/)[0] || 'Pilot', fx: [] };
+      dbRun('INSERT INTO go_live(token,key_hash,uid,created,updated,expires,share,obs,state,data) VALUES(?,?,?,?,?,?,?,?,?,?)', [k.token, k.keyHash, me.id, now, now, now + LIVE.lifeMs, b.share ? 1 : 0, obs ? 1 : 0, 'ground', JSON.stringify(data)]);
+      row = { token: k.token };
+    }
+    const pr = cleanProfile(JSON.parse(me.profile || '{}'));
+    return sendJson(req, res, 200, { ok: true, token: row.token, key: k.key, header: `${row.token}.${k.key}`, url: liveUrl(req, row.token), share: !!b.share, obs, post: '/api/go/live/pos',
+      contacts: [[pr.emergName, pr.emergPhone], [pr.emerg2Name, pr.emerg2Phone]].filter(c => c[1]).map(([name, phone]) => ({ name: name || '', phone })), name: String(me.name || '').split(/\s+/)[0] || '' });
+  }
+  if (p === '/api/go/thermik' && req.method === 'GET') {
+    const lat = Number(u.searchParams.get('lat')), lon = Number(u.searchParams.get('lon')), now = Date.now();
+    if (!isNum(lat) || !isNum(lon)) return sendJson(req, res, 400, { error: 'lat und lon fehlen' });
+    const rows = dbAll('SELECT * FROM pilot_obs WHERE t1>? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?', [now - 60 * 60000, lat - 0.4, lat + 0.4, lon - 0.6, lon + 0.6]);
+    return sendJson(req, res, 200, { ok: true, thermals: recentThermals(rows, now).slice(0, 80) });
+  }
+  return sendJson(req, res, 404, { error: 'unbekannt' });
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, e] of LIVE_MEM) if (e.row.expires < now || now - (e.row.updated || 0) > 3600000) LIVE_MEM.delete(k);
+  dbRun('DELETE FROM go_live WHERE expires<?', [now]);
+}, 30 * 60000).unref();
 function pushPhase(ms = Date.now()) {
   const h = zurichParts(ms).hour;
   return h >= 19 && h <= 21 ? 'evening' : h >= 7 && h <= 9 ? 'morning' : null;
@@ -3839,7 +4175,7 @@ function healthProblems(now = Date.now()) {
   let bc = null; try { bc = JSON.parse(kvGet('backup-check') || 'null'); } catch {}
   if (bc && !bc.ok) out.push({ id: 'backupcheck', title: 'AFC: Sicherung fehlerhaft', body: `Die Prüfung der letzten Sicherung (${bc.at?.slice(0, 16).replace('T', ' ')}) hat nicht gepasst${bc.error ? ': ' + String(bc.error).slice(0, 80) : ''}. Bitte Claude Bescheid geben.` });
   if (disk.total && disk.free / disk.total < 0.15) out.push({ id: 'disk', title: 'AFC: Speicher fast voll', body: `Auf dem Server sind nur noch ${Math.round(disk.free / 1e6)} von ${Math.round(disk.total / 1e6)} MB frei. Bitte Claude Bescheid geben, bevor AFC nichts mehr speichern kann.` });
-  if (storageProblem.degraded) out.push({ id: 'storage', title: 'AFC: Speicher nicht beschreibbar', body: 'AFC speichert gerade nur vorübergehend. Bitte auf dem Mac «AFC neu starten» doppelklicken.' });
+  if (storageProblem.degraded) out.push({ id: 'storage', title: 'AFC: Speicher nicht beschreibbar', body: process.platform === 'darwin' ? 'AFC speichert gerade nur vorübergehend. Bitte auf dem Mac «AFC neu starten» doppelklicken.' : 'AFC speichert gerade nur vorübergehend. Bitte den Speicher (Volume) des Servers prüfen und den Server neu starten.' });
   // Das Kontingent teilt AFC selber über den Tag ein (lib/budget.js). Melden muss es sich nur, wenn Open-Meteo trotzdem sperrt.
   const blk = openMeteoBlocked(now);
   if (blk) out.push({ id: 'quota', title: 'AFC: Wetterdienst sperrt kurz', body: `Open-Meteo nimmt bis ${new Date(blk).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' })} Uhr keine Abfragen an. AFC zeigt so lange die Prognose von ${state.raw ? new Date(state.raw.fetchedAt).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' }) : '–'} Uhr.` });
@@ -3944,7 +4280,7 @@ function backupLogbookSoon() {
   lbBackupT = setTimeout(() => backupLogbook().catch(e => console.warn('Flugbuch-Sicherung', errMsg(e))), Number(process.env.AFC_LB_BACKUP_DELAY_MS ?? 120000));
   lbBackupT.unref?.();
 }
-const lbBackupStatus = () => ({ at: lbBackup.at, flights: lbBackup.flights, cloud: lbBackup.cloud, cloudDir: lbBackup.cloudDir ? lbBackup.cloudDir.replace(ICLOUD, 'iCloud Drive').replace(os.homedir(), '~') : null, cloudError: lbBackup.cloudError });
+const lbBackupStatus = () => ({ at: lbBackup.at, flights: lbBackup.flights, cloud: lbBackup.cloud, cloudDir: lbBackup.cloudDir ? lbBackup.cloudDir.replace(ICLOUD, 'iCloud Drive').replace(os.homedir(), '~') : null, cloudError: lbBackup.cloudError, mac: process.platform === 'darwin' });
 
 async function maintenance() {
   try {
@@ -4027,6 +4363,7 @@ async function start() {
     timers.push(setInterval(() => { try { ZON.pruefen(Date.now(), zonenWahrheit()); } catch (e) { console.warn('Zonen vergleichen', errMsg(e)); } }, 3600000));
   }
   setTimeout(() => { try { snapshotDayPred(); checkTreffer(); } catch (e) { console.warn('Trefferquote', errMsg(e)); } }, 5 * 60000).unref();
+  if (smsConfig()) { setTimeout(() => smsCheck().catch(() => {}), 60000).unref(); timers.push(setInterval(() => smsCheck().catch(() => {}), 86400000)); }
   if (STAY_AWAKE) { awakeTick(); timers.push(setInterval(() => awakeTick(), 10 * 60000)); }
   updater.start();
 }

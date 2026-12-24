@@ -25,7 +25,11 @@ public class AFCGoPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "varioScanStop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "varioConnect", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "varioForget", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "configure", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "emergencyStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "emergencyAnswer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "sos", returnType: CAPPluginReturnPromise)
     ]
 
     override public func load() {
@@ -39,6 +43,7 @@ public class AFCGoPlugin: CAPPlugin, CAPBridgedPlugin {
         r.onFlight = { [weak self] m in self?.notifyListeners("flight", data: AFCGoPlugin.flight(m)) }
         VarioLink.shared.onChange = { [weak self] in self?.notifyListeners("vario", data: AFCGoPlugin.vario()) }
         r.onBattery = { [weak self] level in self?.notifyListeners("battery", data: ["level": level]) }
+        r.onEmergency = { [weak self] e in self?.notifyListeners("emergency", data: e, retainUntilConsumed: true) }
     }
 
     // MARK: Methoden (Capacitor ruft sie auf einem eigenen Thread auf, die Aufnahme lebt auf dem Hauptthread)
@@ -175,6 +180,51 @@ public class AFCGoPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async {
             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             call.resolve()
+        }
+    }
+
+    // Notfall und Live-Link (die Erkennung läuft in GoRecorder, auch mit dunklem Bildschirm)
+
+    /// { live: { pos, sos, ok, header, url, name, contacts:[{name, phone}] } | null, landings: [[lat, lon]] }
+    @objc func configure(_ call: CAPPluginCall) {
+        var cfg: GoRecorder.LiveConfig? = nil
+        if let l = call.getObject("live"), let pos = l["pos"] as? String, let sos = l["sos"] as? String,
+           let ok = l["ok"] as? String, let header = l["header"] as? String {
+            let contacts = (l["contacts"] as? [[String: Any]] ?? []).compactMap { c -> GoRecorder.LiveContact? in
+                guard let phone = c["phone"] as? String, !phone.isEmpty else { return nil }
+                return GoRecorder.LiveContact(name: c["name"] as? String ?? "", phone: phone)
+            }
+            cfg = GoRecorder.LiveConfig(pos: pos, sos: sos, ok: ok, header: header, url: l["url"] as? String ?? "",
+                                        name: l["name"] as? String ?? "", contacts: contacts,
+                                        at: Date().timeIntervalSince1970 * 1000)
+        }
+        let lands: [EmergencyPos] = (call.getArray("landings") ?? []).compactMap { v in
+            guard let a = v as? [Any], a.count == 2, let lat = (a[0] as? NSNumber)?.doubleValue,
+                  let lon = (a[1] as? NSNumber)?.doubleValue else { return nil }
+            return EmergencyPos(lat: lat, lon: lon)
+        }
+        DispatchQueue.main.async {
+            GoRecorder.shared.configure(live: cfg, landings: lands)
+            call.resolve()
+        }
+    }
+
+    @objc func emergencyStatus(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { call.resolve(GoRecorder.shared.emergencyStatus()) }
+    }
+
+    @objc func emergencyAnswer(_ call: CAPPluginCall) {
+        let ok = call.getBool("ok") ?? true
+        DispatchQueue.main.async {
+            GoRecorder.shared.emergencyAnswer(ok: ok)
+            call.resolve(GoRecorder.shared.emergencyStatus())
+        }
+    }
+
+    @objc func sos(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            GoRecorder.shared.sosNow()
+            call.resolve(GoRecorder.shared.emergencyStatus())
         }
     }
 

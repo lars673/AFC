@@ -87,7 +87,7 @@ function plBahn(j) {
   const b = j.bahn, x = b?.days?.[PL.date] || b?.days?.[S.plan?.dates?.[S.day]];
   if (!x) return '';
   const weg = b.weg && x.k !== 'zu' ? ` Der Start liegt rund ${Math.round(b.weg / 50) * 50} m von der Bergstation entfernt.` : '';
-  return `<p class="bahn-note${x.k === 'zu' ? ' zu' : ''}" role="note">${BAHN_SVG}<span>${esc(x.txt)}${x.k === 'zu' ? ' Der Score bleibt gleich, er bewertet nur das Wetter.' : ''}${weg}<small>Offizieller Fahrplan${b.betreiber ? ' (' + esc(b.betreiber) + ')' : ''}, Stand ${+b.stand.slice(8)}.${+b.stand.slice(5, 7)}. Bei Wind oder Revision bitte bei der Bahn nachfragen.</small></span></p>`;
+  return `<p class="bahn-note${x.k === 'zu' ? ' zu' : ''}" role="note">${BAHN_SVG}<span>${esc(x.txt)}${/[.!?]$/.test(x.txt) || !(x.k === 'zu' || weg) ? '' : '.'}${x.k === 'zu' ? ' Der Score bleibt gleich, er bewertet nur das Wetter.' : ''}${weg}<small>Offizieller Fahrplan${b.betreiber ? ' (' + esc(b.betreiber) + ')' : ''}, Stand ${+b.stand.slice(8)}.${+b.stand.slice(5, 7)}. Bei Wind oder Revision bitte bei der Bahn nachfragen.</small></span></p>`;
 }
 const plRow = x => `<button type="button" class="sheet-row" data-act="platz" data-id="${esc(x.id)}"><span><b>${esc(x.n)}</b><small>${x.alt ?? '–'} m · ${esc(plAsp(x))} · ${esc(regName(x.r))}${plBahnZu(x)}</small></span>${plTag(x)}</button>`;
 function sheetShow(h) { const el = $('#mapSheet'); el.innerHTML = h; el.hidden = false; }
