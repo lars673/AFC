@@ -646,6 +646,8 @@ async function ffOpen(id, { auto = false, then = null } = {}) {
     if (tok !== FFM.tok) return;
     console.error(e);
     toast('Flugfilm nicht möglich: ' + errTxt(e));
+    // ausserhalb der Schweiz: dafür den Flug in der einfachen 3D-Ansicht zeigen
+    if (e?.ohneWelt && !auto && !then) d.addEventListener('close', () => { ffEnd(); open3dFlight(id).then(() => setTimeout(() => toast('Flugfilm nicht möglich: ' + errTxt(e)), 1500)); }, { once: true });
     closeDlg(d);
   }
 }

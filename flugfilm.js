@@ -254,6 +254,12 @@ export class FlugFilm {
     for (const p of pts) { await w.w.prefetch(p[0], p[1], 1800, 7, 4000); prog('Welt laden', 0.05 + 0.3 * (++k / pts.length)); }
     const ground = (x, z) => { const la = this.w.lat - z / 111320, lo = this.w.lon + x / this.w.mLon; return w.w.height(la, lo); };
     this.ground = ground;
+    // Ohne Gelände gäbe es nur weissen Himmel: lieber ehrlich sagen, warum es nicht geht
+    const ohne = pts.filter(p => !w.w.covers(p[0], p[1]) || w.w.height(p[0], p[1]) == null).length;
+    if (ohne > pts.length / 2) {
+      const da = w.w.covers(line[0][0], line[0][1]) && w.w.root.st !== 3;
+      throw Object.assign(new Error(da ? 'Das Gelände liess sich nicht laden. Versuche es in einer Minute nochmals.' : 'Die echte 3D-Welt gibt es bisher nur in der Schweiz.'), { ohneWelt: !da });
+    }
     const host = this.host, aspect = Math.max(0.3, host.clientWidth / Math.max(1, host.clientHeight)) || 9 / 16;
     this.plan = planFilm({ line, durMin: f.durMin, speeds: this.o.speeds, thermals: tr.thermals, km: f.km, maxAlt: f.maxAlt, climbMax: tr.climbMax, fc: f.afcFc }, { ground, fovV: 46, aspect: this.o.aspect || aspect });
     this._scene();
