@@ -17,7 +17,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { httpGet, openMeteoUsage } from '../lib/http.js';
+import { httpGet, openMeteoUsage, openMeteoBlocked } from '../lib/http.js';
 // Verbrauch am Schluss melden (der Server zählt ihn zum Tageskontingent)
 process.on('exit', () => { const c = openMeteoUsage().calls; if (c) process.stderr.write(`\nAFC_OM_CALLS ${c}\n`); });
 import { PlanModel, areasOf, isRanked, REF_POINT, FOEHN_POINTS } from '../lib/plan.js';
@@ -121,7 +121,12 @@ async function history(art, points, vars, models) {
           lastErr = null;
         } catch (e) {
           lastErr = e;
-          if (/HTTP 429|Kontingent/.test(e.message)) { process.stdout.write(' (Open-Meteo bremst, warte 1 Minute) '); await new Promise(r => setTimeout(r, 65000)); continue; }
+          if (/HTTP 429|Kontingent/.test(e.message)) {
+            // lib/http.js fragt nach einer Bremse bis zum Ende der Sperre nicht mehr: so lange warten, sonst sind alle Versuche umsonst
+            const warte = Math.max(65000, openMeteoBlocked() - Date.now() + 5000);
+            process.stdout.write(` (Open-Meteo bremst, warte ${Math.ceil(warte / 60000)} Minuten) `);
+            await new Promise(r => setTimeout(r, warte)); continue;
+          }
           if (attempt < 8 && /timeout|Zeitüberschreitung|fetch failed|HTTP 5/i.test(e.message)) { process.stdout.write(' (Archiv antwortet nicht, nochmals) '); await new Promise(r => setTimeout(r, 20000)); continue; }
         }
         break;

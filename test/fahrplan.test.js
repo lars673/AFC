@@ -81,8 +81,8 @@ test('mitgelieferter Fahrplan ist vollständig und stimmt mit den Angaben der Be
 test('Fahrplan füllt nur Tage ohne eigene Angabe', () => {
   const B = createBahnen(lies('bahnen.json')); B.setFahrplan(PLAN);
   const tag = (s, d) => B.forSite(s, [d], '2026-12-22').days[d];
-  assert.match(tag('niederhorn-1', '2027-03-10').txt, /geschlossen, wieder ab 1\. Mai/);
-  assert.match(tag('allmenalp', '2026-12-23').txt, /Winterpause\), wieder ab 6\. Mai/);
+  assert.match(tag('niederhorn-1', '2027-03-10').txt, /geschlossen, wieder ab 1\.\sMai/);
+  assert.match(tag('allmenalp', '2026-12-23').txt, /Winterpause\), wieder ab 6\.\sMai/);
   assert.equal(tag('ramslauen', '2026-12-26').k, 'offen');
   B.setFahrplan(null);
   assert.equal(tag('ramslauen', '2026-12-26').k, 'unbekannt');
