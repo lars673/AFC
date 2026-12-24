@@ -101,7 +101,10 @@ async function history(art, points, vars, models) {
   const start = ymd(from - 2 * DAY), end = ymd(Math.min(to + 5 * DAY, today.getTime() - DAY));
   // Open-Meteo gewichtet Abrufe nach Orten, Variablen und Zeitraum und erlaubt rund 600 pro Minute.
   // Deshalb kleine Pakete mit Pause nach Gewicht und bei «HTTP 429» (zu viele Abrufe) warten und wiederholen.
-  const SIZE = 5;
+  // --paket 1: ein Ort pro Abruf, wenn das Archiv bei grossen Paketen nicht antwortet (gleich viele Abrufe im Kontingent)
+  const SIZE = Math.max(1, Math.min(5, Number(arg('paket')) || 5));
+  // --ein-modell: lieber abbrechen als still auf ein anderes Wettermodell ausweichen (Regionen bleiben vergleichbar)
+  if (process.argv.includes('--ein-modell')) models = models.slice(0, 1);
   const weight = SIZE * Math.max(1, vars.length / 10) * Math.max(1, (Date.parse(end) - Date.parse(start)) / DAY / 14);
   // art gehört in den Namen: Gebiet und Startplatz können gleich heissen (Niesen, Schilthorn).
   // Nach jedem Paket sichern, damit ein Abbruch (langsames Archiv, Mac schläft) nichts kostet
