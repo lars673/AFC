@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeIgc } from '../lib/igc.js';
-import { planFilm, bestThermal, localFrame, varioRGB, FILM } from '../flugfilm-regie.js';
+import { planFilm, bestThermal, localFrame, varioRGB, speedOf, FILM } from '../flugfilm-regie.js';
 import { camGeoOk } from '../lib/media.js';
 import { makeFirstIgc } from './flugfilm-fixture.js';
 import { makeIgc } from './igc-fixture.js';
@@ -45,6 +45,40 @@ test('Kamera bleibt über dem Gelände und der Schirm bleibt im Bild', () => {
     if (!(z > 0 && Math.abs(x) < tanH && Math.abs(y) < tanV)) out++;
   }
   assert.ok(out <= 3, `Schirm ausserhalb des Bildes in ${out} Bildern`);
+});
+
+test('Leiste mit Flugdaten: Flugzeit und Distanz laufen mit, Tempo stimmt auch beim Kreisen', () => {
+  const f = flight(makeFirstIgc()), p = planFilm(f, { ground }), last = p.frames.at(-1).ov, live = p.frames.filter(fr => fr.ov.live > 0.99);
+  assert.ok(live[0].t < 1 && live.at(-1).t > 12, 'fast den ganzen Film sichtbar');
+  assert.equal(p.frames[0].ov.air, 0);
+  assert.equal(p.frames[0].ov.dist, 0);
+  for (let i = 1; i < p.N; i++) assert.ok(p.frames[i].ov.air >= p.frames[i - 1].ov.air - 1e-9, 'Flugzeit läuft nie zurück');
+  assert.ok(Math.abs(last.air / 60 - f.durMin) < 1, 'am Ende die ganze Flugzeit');
+  assert.ok(Math.abs(last.dist - f.km) < 0.15, 'am Ende die Luftlinie vom Start zur Landung');
+  // im starken Bart fliegt der Schirm im Film-Flug mit 8 m/s im Kreis (29 km/h)
+  const th = p.frames.filter(fr => fr.ov.thermal > 0.9).map(fr => fr.ov.speed);
+  assert.ok(th.every(v => v >= 24 && v <= 34), 'Tempo im Bart: ' + th.join(' '));
+});
+
+test('Tempo: ohne Original-IGC nur zeigen, wenn die Spur fein genug ist', () => {
+  const P = [[0, 0, 0], [100, 0, 0], [200, 0, 0], [300, 0, 0]];
+  assert.ok(speedOf(P, 10, null).every(v => Math.abs(v - 36) < 0.01));
+  assert.equal(speedOf(P, 24, null), null, 'zu grob: lieber nichts als eine falsche Zahl');
+  assert.deepEqual(speedOf(P, 24, [30, 31, 32, 33]), [30, 31, 32, 33], 'aus der Original-IGC');
+  assert.equal(speedOf(P, 24, [30, 31]), null, 'passt nicht zur Spur');
+});
+
+test('Punkt lässt oben Platz für die Leiste und den Namen', () => {
+  const p = planFilm(flight(makeFirstIgc()), { ground, aspect: 9 / 16, fovV: 46 }), tanV = Math.tan(23 * Math.PI / 180);
+  let out = 0;
+  for (const fr of p.frames) {
+    if (fr.t < 2.2 || fr.t > 10.2) continue;
+    const f = fr.target.map((v, k) => v - fr.eye[k]), fl = Math.hypot(...f), fd = f.map(v => v / fl), rl = Math.hypot(fd[0], fd[2]);
+    const r = [-fd[2] / rl, 0, fd[0] / rl], u = [r[1] * fd[2] - r[2] * fd[1], r[2] * fd[0] - r[0] * fd[2], r[0] * fd[1] - r[1] * fd[0]];
+    const q = fr.g.p.map((v, k) => v - fr.eye[k]), y = (q[0] * u[0] + q[1] * u[1] + q[2] * u[2]) / (q[0] * fd[0] + q[1] * fd[1] + q[2] * fd[2]) / tanV;
+    if (y > 0.5) out++;                                 // Unterkante der Leiste liegt bei 0,56
+  }
+  assert.ok(out <= 3, `Punkt unter der Leiste in ${out} Bildern`);
 });
 
 test('Kamera springt nicht (weiche Fahrt von Bild zu Bild)', () => {

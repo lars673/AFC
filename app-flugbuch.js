@@ -1174,7 +1174,8 @@ async function importIgc(files) {
     let r = null, text = null;
     try { if (file.size < 20e6) { text = await file.text(); r = await flightFromIgc(text, file.name, d); } } catch {}
     if (!r) { bad++; continue; }
-    if (r.dup) { dup++; continue; }
+    // schon im Flugbuch, aber noch ohne Original: nachreichen (daraus kommt das Tempo im Flugfilm)
+    if (r.dup) { dup++; if (!r.dup.igc && r.dup.track?.file === file.name) await igcKeep(r.dup.id, text, file.name); continue; }
     try { lastId = (await lbSave('flight', r.item, true)).id; added++; } catch { bad++; continue; }
     await igcKeep(lastId, text, file.name);   // Original dazu (Download im Flugbuch); klappt es nicht, bleibt der Flug trotzdem
   }

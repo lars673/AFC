@@ -607,6 +607,14 @@ function ffHtml(f) {
     <div class="ff-exp" id="ffExp" hidden><div class="ff-bar"><i id="ffExpBar"></i></div><p id="ffExpT">Video wird erstellt …</p><button class="btn sec btn-sm" type="button" data-act="ffstop">Abbrechen</button></div>
   </div>`;
 }
+/** Tempo je Spurpunkt aus der Original-IGC, wenn sie auf dem Server liegt. null: der Film rechnet es aus der vereinfachten Spur, soweit das geht. */
+async function ffSpeeds(f) {
+  if (!f.igc || !window.AFCIgc) return null;
+  try {
+    const r = await lbFetch('/api/logbook/igc/' + encodeURIComponent(f.id), { signal: AbortSignal.timeout(6000) });
+    return r.ok ? window.AFCIgc.analyzeIgc(await r.text())?.speeds || null : null;
+  } catch { return null; }                                   // ohne Empfang läuft der Film trotzdem
+}
 /** Film zu einem Flug zeigen. auto: nach dem Import (spielt sofort); then: danach (zum Beispiel das Flugformular). */
 async function ffOpen(id, { auto = false, then = null } = {}) {
   const f = LB.data?.flights.find(x => x.id === id);
@@ -620,10 +628,10 @@ async function ffOpen(id, { auto = false, then = null } = {}) {
   if (!d.open) d.showModal();
   try {
     const tFilm = performance.now();
-    const { FlugFilm } = await import('/flugfilm.js');
+    const [{ FlugFilm }, speeds] = await Promise.all([import('/flugfilm.js'), ffSpeeds(f)]);
     if (tok !== FFM.tok) return;
     const film = FFM.film = new FlugFilm($('#ffFilm'), f, {
-      webgl: !navigator.gpu, aspect: 9 / 16,
+      webgl: !navigator.gpu, aspect: 9 / 16, name: String(ME.user?.name || '').trim().split(/\s+/)[0], speeds,
       onProgress: (_, k) => { const b = $('#ffBar'); if (b) b.style.width = Math.round(k * 100) + '%'; },
       onEnd: () => { const c = $('#ffCtl'); if (c) c.hidden = false; }
     });

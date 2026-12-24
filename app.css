@@ -2037,6 +2037,7 @@ button.pers-chip:hover { background: color-mix(in srgb, var(--accent) 20%, trans
 .ff-bar i { display: block; height: 100%; width: 0; background: #fff; border-radius: 2px; transition: width .3s ease; }
 .ff-ctl, .ff-exp { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; padding: 18px 16px max(18px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(5,9,13,.85)); animation: ffUp .4s ease both; }
 .ff-ctl[hidden], .ff-exp[hidden] { display: none; }
+.ff-ctl svg { fill: currentColor; } .ff-ctl .i-pause { display: none; } .ff-ctl .btn { display: inline-flex; align-items: center; gap: 7px; }
 .ff-auto { flex-basis: 100%; text-align: center; color: #c9d6e2; }
 .ff-exp p { flex-basis: 100%; margin: 0; text-align: center; color: #e6eef5; }
 @keyframes ffUp { from { opacity: 0; transform: translateY(12px); } }

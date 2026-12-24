@@ -102,7 +102,22 @@ function smoothSeries(A, k) {
 }
 
 /**
- * Film planen. f: { line: [[lat, lon, alt], …], durMin, thermals, date, start, siteName, km, maxAlt, climbMax, fc: { base } }.
+ * Tempo über Grund (km/h) je Punkt. speeds: aus der Original-IGC (analyzeIgc), sonst aus der vereinfachten Spur gerechnet.
+ * Liegen deren Punkte weiter als 10 s auseinander, schneidet sie beim Kreisen ab und das Tempo wäre zu klein: dann null (nicht zeigen).
+ */
+export function speedOf(P, dtp, speeds) {
+  if (Array.isArray(speeds) && speeds.length === P.length && speeds.every(Number.isFinite)) return speeds;
+  if (dtp > 10) return null;
+  const k = Math.max(1, Math.round(6 / dtp));
+  return P.map((_, i) => {
+    const a = Math.max(0, i - k), b = Math.min(P.length - 1, i + k);
+    let w = 0; for (let j = a + 1; j <= b; j++) w += Math.hypot(P[j][0] - P[j - 1][0], P[j][2] - P[j - 1][2]);
+    return w / ((b - a) * dtp) * 3.6;
+  });
+}
+
+/**
+ * Film planen. f: { line: [[lat, lon, alt], …], durMin, speeds, thermals, date, start, siteName, km, maxAlt, climbMax, fc: { base } }.
  * o: { ground(x, z) -> Höhe (m) oder null, fovV (Grad), aspect (Breite/Höhe), T, FPS }.
  * Ergebnis: { F, frames: [{ t, g: { p, head, bank, scale }, eye, target, fov, upto, ov }], thermal, clouds, stats, track: { P, V } }.
  */
@@ -113,7 +128,7 @@ export function planFilm(f, o = {}) {
   const F = localFrame(line[0][0], line[0][1]);
   const P = line.map(p => F.to(p[0], p[1], p[2])), n = P.length;
   const dur = Math.max(60, (f.durMin || 0) * 60 || n * 10), dtp = dur / (n - 1);
-  const V = varioOf(P, dtp);
+  const V = varioOf(P, dtp), Sp = speedOf(P, dtp, f.speeds);
   const groundRaw = o.ground || (() => null);
   const ground = (x, z) => { const g = groundRaw(x, z); return Number.isFinite(g) ? g : null; };
   const th = bestThermal(P, V, f.thermals, F, dtp);
@@ -266,7 +281,8 @@ export function planFilm(f, o = {}) {
   const E = smoothSeries(E1, 0.5).map((o, i) => { const e = abs(o, i), ge = ground(e[0], e[2]); if (ge != null) e[1] = Math.max(e[1], ge + 25); return e; });
   const G = Go.map((o, i) => v3.add(frames[i].a, o));
   // Schirm im Bild halten: liegt er ausserhalb des inneren Bildbereichs, wird der Blick zu ihm gedreht
-  const limV = tanV * 0.6, limH = tanH * 0.66;
+  // oben mehr Platz: dort stehen die Leiste mit den Flugdaten und der Name über dem Punkt
+  const limV = tanV * 0.6, limUp = tanV * 0.34, limH = tanH * 0.66;
   const keepInView = (G, hard) => {
     for (let i = 0; i < N; i++) {
       const k = hard ? Math.min(1, frames[i].focus * 1.5) : frames[i].focus; if (k <= 0.01) continue;
@@ -276,7 +292,7 @@ export function planFilm(f, o = {}) {
         const rl = Math.hypot(fd[0], fd[2]) || 1, r = [-fd[2] / rl, 0, fd[0] / rl], u = [r[1] * fd[2] - r[2] * fd[1], r[2] * fd[0] - r[0] * fd[2], r[0] * fd[1] - r[1] * fd[0]];
         const q = v3.sub(gp, e), z = q[0] * fd[0] + q[1] * fd[1] + q[2] * fd[2];
         const x = (q[0] * r[0] + q[2] * r[2]) / Math.max(1, z), y = (q[0] * u[0] + q[1] * u[1] + q[2] * u[2]) / Math.max(1, z);
-        if (z > 0 && Math.abs(x) <= limH && Math.abs(y) <= limV) break;
+        if (z > 0 && Math.abs(x) <= limH && y >= -limV && y <= limUp) break;
         G[i] = v3.mix(G[i], gp, 0.3 * k);
       }
     }
@@ -290,17 +306,23 @@ export function planFilm(f, o = {}) {
 
   // --- Einblendungen
   const iMax = P.reduce((m, p, i) => (p[1] > P[m][1] ? i : m), 0);
-  const tMax = (() => { for (let i = 0; i < N; i++) if (frames[i].s >= iMax) return frames[i].t; return null; })();
+  let tMax = (() => { for (let i = 0; i < N; i++) if (frames[i].s >= iMax) return frames[i].t; return null; })();
+  // «Höchster Punkt» steht am selben Ort wie «Bester Bart»: erst zeigen, wenn dieser weg ist
+  if (tMax != null && thFilm && tMax > thFilm.t0 - 2 && tMax < thFilm.t1 + 0.2) tMax = thFilm.t1 + 0.2;
   const stats = {
     dur: Math.round(dur / 60), km: Number.isFinite(f.km) ? f.km : Math.round(Math.hypot(P[n - 1][0], P[n - 1][2]) / 100) / 10,
     maxAlt: Math.round(Number.isFinite(f.maxAlt) ? f.maxAlt : P[iMax][1]), climb: Number.isFinite(f.climbMax) ? f.climbMax : Math.round(Math.max(0, ...V) * 10) / 10,
     gain: Math.round(P[iMax][1] - P[0][1]), start: Math.round(P[0][1])
   };
   // Der Punkt sitzt immer genau auf der echten Spur (die Linie endet bei ihm); die Kamera folgt der geglätteten Bahn, damit sie ruhig bleibt
+  // Tempo und Steigen in der Leiste: Mittel über je 6 Bilder (0,2 s Film), sonst flackern die Zahlen im Zeitraffer
+  const HOLD = 6, mean = (A, i) => {
+    const h = i - i % HOLD, a = clamp(Math.round(frames[h].s), 0, n - 1), b = clamp(Math.round(frames[Math.min(N - 1, h + HOLD)].s), a, n - 1);
+    let q = 0; for (let j = a; j <= b; j++) q += A[j]; return q / (b - a + 1);
+  };
   const out = [];
   for (let i = 0; i < N; i++) {
     const fr = frames[i], t = fr.t, d = v3.len(v3.sub(fr.g, E[i]));
-    const vi = V[clamp(Math.round(fr.s), 0, n - 1)];
     const inTh = thFilm ? ease((t - thFilm.t0) / 0.4) * (1 - ease((t - thFilm.t1 + 0.2) / 0.4)) : 0;
     out.push({
       t, s: fr.s, eye: E[i], target: G[i], fov: fovV,
@@ -308,7 +330,10 @@ export function planFilm(f, o = {}) {
       upto: fr.s,
       ov: {
         title: ease(t / 0.5) * (1 - ease((t - 2.6) / 0.5)),
-        alt: Math.round(fr.g[1]), vario: Math.round(vi * 10) / 10, live: ease((t - C0 + 0.3) / 0.5) * (1 - ease((t - D0) / 0.5)),
+        // Leiste oben, der ganze Flug: Flugzeit (s), Distanz ab Start (Luftlinie, km), Höhe, Tempo (null = nicht bekannt), Steigen
+        live: ease((t - 0.2) / 0.5) * (1 - ease((t - 12.7) / 0.4)),
+        air: fr.s * dtp, dist: Math.hypot(fr.g[0] - P[0][0], fr.g[2] - P[0][2]) / 1000,
+        alt: Math.round(fr.g[1]), speed: Sp ? Math.round(mean(Sp, i)) : null, vario: Math.round(mean(V, i) * 10) / 10,
         thermal: inTh, thermalGain: th && inTh > 0 ? Math.round(clamp(fr.g[1] - climbFrom, 0, th.top - th.base)) : 0,
         top: tMax != null ? ease((t - tMax) / 0.3) * (1 - ease((t - tMax - 1.6) / 0.4)) * (t < E0 ? 1 : 0) : 0,
         end: ease((t - 12.9) / 0.6)
