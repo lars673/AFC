@@ -9,8 +9,8 @@ import vm from 'node:vm';
 import { packOf, parseIndex, buildPack, createWelt, weltSpeicher, serveWelt, s3Sign, remoteFromUrl } from '../lib/welt.js';
 
 // welt.js läuft im Browser (window.AFCWelt); hier in einer kleinen Sandbox laden
-function loadClient() {
-  const ctx = { window: {}, performance: { now: () => 0 }, console, URL, Math };
+function loadClient(extra = {}) {
+  const ctx = { window: {}, performance: { now: () => 0 }, console, URL, Math, ...extra };
   vm.runInNewContext(fs.readFileSync(new URL('../welt.js', import.meta.url), 'utf8'), ctx);
   return ctx.window.AFCWelt;
 }
@@ -112,6 +112,7 @@ test('Server: Kachel aus Paket, gzip-Kopf, 404 und Namen-Datei', async () => {
     assert.match(r.headers.get('cache-control'), /immutable/);
     r = await fetch(base + '/welt/v1/0/0/0.webp'); assert.equal(r.headers.get('content-type'), 'image/webp');
     r = await fetch(base + '/welt/v1/5/1/1.h'); assert.equal(r.status, 404);
+    assert.equal(r.headers.get('cache-control'), 'no-store', 'fehlende grobe Kachel nie merken, sonst fehlt das Gelände noch einen Tag lang');
     r = await fetch(base + '/welt/v1/namen.v'); assert.equal(r.status, 200); assert.deepEqual(await r.json(), { namen: [] });
     r = await fetch(base + '/welt/v1/../../x.v'); assert.notEqual(r.status, 200);
   } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
@@ -224,4 +225,23 @@ test('Blätter: der Server liefert je Blatt aus seinem Ordner', async () => {
   assert.equal((await antwort(W, '/welt/v1/3/1/2.webp')).body, 'BE');
   assert.equal((await antwort(W, '/welt/v1-vs/3/1/2.webp')).body, 'VS');
   assert.equal((await antwort(W, '/welt/v1-gr/3/1/2.webp')).code, 404);
+});
+
+test('Fehlt die gröbste Kachel im Browser-Speicher (alter 404), fragt die Welt noch einmal frisch', async () => {
+  const rufe = [], fetch = async (u, o = {}) => { rufe.push(o.cache); return o.cache === 'reload' ? new Response('da', { status: 200 }) : new Response(null, { status: 404 }); };
+  const C = loadClient({ fetch }), w = new C.Welt('/welt', { blatt: 'beo' });
+  await w._load(w.root);
+  assert.notEqual(w.root.st, 3, 'nicht als «gibt es nicht» abgehakt');
+  assert.ok(rufe.includes('reload'));
+});
+
+test('Nach einem Fehler holt die Welt die Kachel am Speicher vorbei (die gemerkte kann kaputt sein)', async () => {
+  const rufe = [], fetch = async (u, o = {}) => { rufe.push(o.cache); return new Response('kaputt', { status: 200 }); };
+  const C = loadClient({ fetch }), w = new C.Welt('/welt', { blatt: 'beo' });
+  await w._load(w.root);
+  assert.equal(w.root.st, 4);
+  assert.ok(rufe.every(c => c === undefined), 'erster Versuch normal');
+  rufe.length = 0;
+  await w._load(w.root);
+  assert.ok(rufe.length === 2 && rufe.every(c => c === 'reload'));
 });

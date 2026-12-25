@@ -587,7 +587,7 @@ function recapDraw(dt) {
 }
 
 /* ------------------------------------------------------------------ Flugfilm (Lars 2026-12-12): nach dem Flug läuft die eigene Spur
-   als 15-Sekunden-Film durch die echte 3D-Welt (welt3.js), mit den Bärten des Flugs und Wolken an der prognostizierten Basis.
+   als Film von 15 bis 25 Sekunden durch die echte 3D-Welt (welt3.js), mit den Bärten des Flugs und Wolken an der prognostizierten Basis.
    Bild für Bild gezeichnet (flugfilm.js, Regie in flugfilm-regie.js), als MP4 speicher- und teilbar. Nach einem IGC-Import startet er von selbst. */
 const FFM = { film: null, tok: 0, blob: null, busy: false };
 const ffAutoOn = () => store.get('ffAuto') !== false;
@@ -607,6 +607,16 @@ function ffHtml(f) {
     <div class="ff-exp" id="ffExp" hidden><div class="ff-bar"><i id="ffExpBar"></i></div><p id="ffExpT">Video wird erstellt …</p><button class="btn sec btn-sm" type="button" data-act="ffstop">Abbrechen</button></div>
   </div>`;
 }
+/** Feine Spur und Tempo je Punkt aus der Original-IGC, wenn sie auf dem Server liegt (bei langen Flügen hat das Flugbuch nur einen Punkt je Minute,
+    Kreise wären Zacken). null: der Film nimmt die vereinfachte Spur. */
+async function ffFein(f) {
+  if (!f.igc || !window.AFCIgc) return null;
+  try {
+    const r = await lbFetch('/api/logbook/igc/' + encodeURIComponent(f.id), { signal: AbortSignal.timeout(6000) });
+    const a = r.ok ? window.AFCIgc.analyzeIgc(await r.text(), '', 2000) : null, p = a?.track.line[0], q = f.track.line[0];
+    return a && a.durMin === f.durMin && Math.abs(p[0] - q[0]) < 1e-4 && Math.abs(p[1] - q[1]) < 1e-4 ? { line: a.track.line, speeds: a.speeds } : null;
+  } catch { return null; }                                   // ohne Empfang läuft der Film trotzdem
+}
 /** Film zu einem Flug zeigen. auto: nach dem Import (spielt sofort); then: danach (zum Beispiel das Flugformular). */
 async function ffOpen(id, { auto = false, then = null } = {}) {
   const f = LB.data?.flights.find(x => x.id === id);
@@ -620,10 +630,10 @@ async function ffOpen(id, { auto = false, then = null } = {}) {
   if (!d.open) d.showModal();
   try {
     const tFilm = performance.now();
-    const { FlugFilm } = await import('/flugfilm.js');
+    const [{ FlugFilm }, fein] = await Promise.all([import('/flugfilm.js'), ffFein(f)]);
     if (tok !== FFM.tok) return;
-    const film = FFM.film = new FlugFilm($('#ffFilm'), f, {
-      webgl: !navigator.gpu, aspect: 9 / 16,
+    const film = FFM.film = new FlugFilm($('#ffFilm'), fein ? { ...f, track: { ...f.track, line: fein.line } } : f, {
+      webgl: !navigator.gpu, aspect: 9 / 16, name: String(ME.user?.name || '').trim().split(/\s+/)[0], speeds: fein?.speeds,
       onProgress: (_, k) => { const b = $('#ffBar'); if (b) b.style.width = Math.round(k * 100) + '%'; },
       onEnd: () => { const c = $('#ffCtl'); if (c) c.hidden = false; }
     });
@@ -637,9 +647,23 @@ async function ffOpen(id, { auto = false, then = null } = {}) {
   } catch (e) {
     if (tok !== FFM.tok) return;
     console.error(e);
+    // Spur ausserhalb der Schweiz: sagen, wo sie laut Flugdatei liegt. So sieht der Pilot auch, ob die Datei einen falschen Ort hat.
+    if (e?.ohneWelt && !auto && !then) { ffOhne(f); return; }
     toast('Flugfilm nicht möglich: ' + errTxt(e));
     closeDlg(d);
   }
+}
+/** Statt des Films: warum es für diesen Flug keinen gibt. */
+function ffOhne(f) {
+  const l = $('#ffLoad'), [la, lo] = f.track.line[0], o = `${la.toFixed(4)}, ${lo.toFixed(4)}`;
+  try { FFM.film?.destroy(); } catch { /* schon weg */ }
+  FFM.film = null;
+  if (!l) return;
+  l.classList.add('ff-ohne');
+  l.innerHTML = `<b>Kein Flugfilm für diesen Flug</b>
+    <p>Laut der Flugdatei liegt der Start ausserhalb der Schweiz. Dort hat AFC noch kein Gelände für den Film.</p>
+    <p class="ff-ort"><span>Start laut Datei</span> <b>${esc(o)}</b></p>
+    <p>Stimmt der Ort nicht, hat das Gerät eine falsche Position aufgezeichnet.</p>`;
 }
 function ffEnd() {
   FFM.tok++;
@@ -654,8 +678,7 @@ async function ffSave() {
   const ex = $('#ffExp'), bar = $('#ffExpBar'), tx = $('#ffExpT'), ctl = $('#ffCtl');
   ex.hidden = false; ctl.hidden = true;
   try {
-    const small = (navigator.deviceMemory || 4) < 4 || /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)) || innerWidth < 700;
-    FFM.blob = await film.exportVideo({ width: small ? 720 : 1080, height: small ? 1280 : 1920, onProgress: k => { bar.style.width = Math.round(k * 100) + '%'; tx.textContent = `Video wird erstellt … ${Math.round(k * 100)} %`; } });
+    FFM.blob = await film.exportVideo({ onProgress: k => { bar.style.width = Math.round(k * 100) + '%'; tx.textContent = `Video wird erstellt … ${Math.round(k * 100)} %`; } });
     FFM.name = `AFC-Flugfilm-${f?.date || 'flug'}${f?.start ? '-' + f.start.replace(':', '') : ''}.${FFM.blob.type.includes('mp4') ? 'mp4' : 'webm'}`;
     const b = $('#ffSave'); if (b) b.textContent = navigator.canShare ? 'Video teilen' : 'Video sichern';
     toast('Video fertig');

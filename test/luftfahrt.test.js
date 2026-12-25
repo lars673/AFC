@@ -162,3 +162,11 @@ test('Server: Ausfall, beschädigter und geschrumpfter Datensatz lassen den gute
     db.close();
   } finally { if (child) await stop(); await mock.close(); }
 });
+
+test('DABS: heute und morgen verlinkt, Quelle und NOTAM-Hinweis sichtbar', async () => {
+  const { dabsKarte, dabsZeile } = await import('../lib/luftstatus.js');
+  const h = dabsKarte('2026-12-31');
+  assert.match(h, /o\/dabs\?today"[\s\S]*31\.12\.[\s\S]*o\/dabs\?tomorrow"[\s\S]*01\.01\./);
+  for (const t of [h, dabsZeile()]) assert.match(t, /Quelle: Skyguide/);
+  assert.match(h, /ersetzt die NOTAM nicht/);
+});

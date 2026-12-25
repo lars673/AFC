@@ -95,11 +95,16 @@
     if (++cacheN % 200) return;
     try { const ks = await c.keys(); for (let i = 0; i < ks.length - 6000; i++) await c.delete(ks[i]); } catch { /* egal */ }
   }
-  async function getBuf(url, signal) {
+  /**
+   * frisch: bei «gibt es nicht» noch einmal am Browser-Speicher vorbei fragen (er merkte sich alte 404 bis zu einem Tag).
+   * neu: beide Speicher übergehen (nach einem Fehler kann die gemerkte Kachel selbst kaputt sein).
+   */
+  async function getBuf(url, signal, frisch = false, neu = false) {
     const c = await cacheOpen();
-    let r = c ? await c.match(url).catch(() => null) : null;
+    let r = c && !neu ? await c.match(url).catch(() => null) : null;
     if (!r) {
-      r = await fetch(url, { signal, credentials: 'same-origin' });
+      r = await fetch(url, { signal, credentials: 'same-origin', ...(neu ? { cache: 'reload' } : {}) });
+      if (r.status === 404 && frisch) r = await fetch(url, { signal, credentials: 'same-origin', cache: 'reload' });
       if (r.status === 404) return null;
       if (!r.ok) throw new Error('HTTP ' + r.status);
       if (c) c.put(url, r.clone()).then(() => cacheTrim(c)).catch(() => {});
@@ -166,7 +171,7 @@
       nd.st = 1; this.loading++;
       try {
         const u = `${this.base}/${nd.z}/${nd.x}/${nd.y}`;
-        const [rh, ri] = await Promise.all([getBuf(u + '.h'), getBuf(u + '.webp')]);
+        const [rh, ri] = await Promise.all(['.h', '.webp'].map(x => getBuf(u + x, undefined, nd.z <= 2, nd.tries > 0)));   // ohne die groben Stufen fehlt das ganze Gelände
         if (!rh || !ri) { nd.st = 3; return; }
         const d = decodeH(await rh.arrayBuffer());
         nd.h = d.h; nd.min = d.min; nd.max = d.max; nd.mask = d.kids; nd.flags = d.flags;

@@ -364,7 +364,7 @@ function sourcesHtml() {
     ['Stationsliste', s.stations, s.stations?.note]
   ];
   const luft = [['Kabel und Hindernisse (BAZL)', s.obstacles, true], ['Lufträume und Wildschutz (SHV)', s.airspace, false], ...(PL.data?.starts.length ? [['Start- und Landeplätze (SHV)', s.plaetze, false]] : [])];
-  const offen = [['DABS und NOTAM (Skyguide)', 'nicht angebunden: vor dem Flug auf skybriefing.com prüfen'], ['Zusätzliche Kabel von Rega und Helikopterverband (SHA)', 'nicht angebunden: kein Zugang zu diesen Daten']];
+  const offen = [['DABS und NOTAM (Skyguide)', 'verlinkt (DABS heute und morgen), nicht in Karte und Score: NOTAM auf skybriefing.com prüfen'], ['Zusätzliche Kabel von Rega und Helikopterverband (SHA)', 'nicht angebunden: kein Zugang zu diesen Daten']];
   return `<div class="srcs">${items.map(([n, x, d]) => `<div><span class="dot ${x?.ok ? (x.error ? 'warn' : 'ok') : 'bad'}"></span><span>${esc(n)}<small>${x?.at ? 'Stand ' + timeOf(x.at) + ' Uhr' : 'noch nie geladen'}${d ? ' · ' + esc(d) : ''}${x?.error ? ' · ' + esc(x.error) : ''}</small></span></div>`).join('')}${luft.map(luftRow).join('')}${offen.map(([n, t]) => `<div><span class="dot"></span><span>${n}<small>${t}</small></span></div>`).join('')}</div>${regionenHtml()}`;
 }
 /** Abdeckung je Region: was da ist und was noch fehlt. Eine Lücke steht immer in Worten da. */
@@ -1174,7 +1174,8 @@ async function importIgc(files) {
     let r = null, text = null;
     try { if (file.size < 20e6) { text = await file.text(); r = await flightFromIgc(text, file.name, d); } } catch {}
     if (!r) { bad++; continue; }
-    if (r.dup) { dup++; continue; }
+    // schon im Flugbuch, aber noch ohne Original: nachreichen (daraus kommt das Tempo im Flugfilm)
+    if (r.dup) { dup++; if (!r.dup.igc && r.dup.track?.file === file.name) await igcKeep(r.dup.id, text, file.name); continue; }
     try { lastId = (await lbSave('flight', r.item, true)).id; added++; } catch { bad++; continue; }
     await igcKeep(lastId, text, file.name);   // Original dazu (Download im Flugbuch); klappt es nicht, bleibt der Flug trotzdem
   }

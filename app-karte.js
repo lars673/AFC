@@ -1714,7 +1714,7 @@ function mapSheet(kind, id) {
   } else if (kind === 'route') {
     h = routeSheetHtml();
   } else if (kind === 'air') {
-    h = `<div class="sheet-top"><div><h3>Luftraum</h3><p class="fine" style="margin:0">Quelle SHV/FSVL, ${esc(airState().text)}</p></div></div>${airHere(id.lat, id.lng)}<p class="fine">${NICHT_ENTHALTEN()}</p><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
+    h = `<div class="sheet-top"><div><h3>Luftraum</h3><p class="fine" style="margin:0">Quelle SHV/FSVL, ${esc(airState().text)}</p></div></div>${airHere(id.lat, id.lng)}<p class="fine">${NICHT_ENTHALTEN()}<br>${window.AFCLuft?.dabsZeile() || ''}</p><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   } else if (kind === 'thermal') {
     const t = thermalWhy(id.lat, id.lng);
     if (!t) { el.hidden = true; return; }

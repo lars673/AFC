@@ -1,4 +1,4 @@
-// AFC Flugfilm: der eigene Flug als 15-Sekunden-Film durch die echte 3D-Welt (welt3.js), mit Thermik und Wolken vom Tag.
+// AFC Flugfilm: der eigene Flug als Film von 15 bis 25 Sekunden durch die echte 3D-Welt (welt3.js), mit Thermik und Wolken vom Tag.
 // Regie (Kamera, Zeitraffer, Einblendungen) in flugfilm-regie.js. Hier: Szene bauen, Bild für Bild zeichnen, als Video speichern.
 // Bild für Bild heisst: jedes Gerät zeigt denselben Film, beim Speichern wird jedes Bild fertig geladen gezeichnet (ruckelfrei, auch auf älteren Handys).
 import * as THREE from './vendor/three/three.webgpu.js';
@@ -47,10 +47,12 @@ function trackMeshes(plan, ground) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P3, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C3, 3));
     g.setAttribute('sIdx', new THREE.Float32BufferAttribute(S, 1)); g.setAttribute('kBand', new THREE.Float32BufferAttribute(K, 1)); if (CI) g.setAttribute('circ', new THREE.Float32BufferAttribute(CI, 1)); g.setIndex(I);
-    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: true });
+    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: wallMode || shadow });      // die Spur selbst bleibt auch weit weg klar
     const s = attribute('sIdx', 'float'), k = attribute('kBand', 'float'), c = attribute('color', 'vec3');
     // Band: Dicke wächst mit dem Abstand zur Kamera (bleibt auf dem Bildschirm etwa gleich dünn)
-    if (!wallMode && !shadow) mat.positionNode = positionLocal.sub(vec3(0, k.mul(clamp(positionLocal.sub(cameraPosition).length().mul(0.0032), 1.2, 60)), 0));
+    // In der Übersicht eines langen Flugs (über 9 km weit weg) etwas dicker, sonst sieht man die Spur dort kaum
+    const weit = positionLocal.sub(cameraPosition).length();
+    if (!wallMode && !shadow) mat.positionNode = positionLocal.sub(vec3(0, k.mul(clamp(weit.mul(0.0032).max(weit.sub(9000).mul(0.0085)), 1.2, 300)), 0));
     // vorne (beim Schirm) sanft auslaufen, nichts hinter dem Schirm zeigen
     const head = float(1);   // wie weit die Spur reicht, regelt drawRange in seek() (zuverlässiger als ein Vergleich im Shader)
     mat.colorNode = wallMode ? mix(c, vec3(0.85, 0.92, 1), 0.55) : shadow ? c : c.mul(1.15);
@@ -119,64 +121,115 @@ function cloudMeshes(plan) {
 /* ---- Einblendungen (2D über dem Bild). ov aus der Regie, W/H Pixel. */
 const fmtInt = v => String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '’');
 const fmtDec = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1).replace('.', ',');
-function drawOverlay(ctx, W, H, fr, info, plan) {
+/** Leiste mit den Flugdaten (Einheiten: Bildbreite 1080). Oben bleibt Platz für den Schliessen-Knopf und die Anzeige von Instagram und Co. */
+const BAR = { x: 40, y: 236, w: 1000, h: 138, bottom: 424 };
+function drawBar(ctx, u, ov, cond, font) {
+  const T = s => (window.AFCI18N ? window.AFCI18N.T(s) : s).toUpperCase(), min = Math.floor(ov.air / 60 + 1e-6);
+  // [Beschriftung, [Zahl, Einheit, …], Breite]
+  const cells = [['Flugzeit', [String(Math.floor(min / 60)), 'h', String(min % 60).padStart(2, '0'), 'm'], 1.1], ['Distanz', [ov.dist.toFixed(1).replace('.', ','), 'km'], 1], ['Höhe', [fmtInt(ov.alt), 'm'], 1.05],
+    ...(ov.speed != null ? [['Tempo', [String(ov.speed), 'km/h'], 1]] : []), ['Steigen', [fmtDec(ov.vario), 'm/s'], 1.12]];
+  ctx.save(); ctx.globalAlpha = ov.live; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = 'rgba(16,24,34,.74)'; ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 2 * u;
+  ctx.beginPath(); ctx.roundRect(BAR.x * u, BAR.y * u, BAR.w * u, BAR.h * u, 22 * u); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.roundRect(470 * u, (BAR.y + BAR.h) * u, 140 * u, (BAR.bottom - BAR.y - BAR.h) * u, [0, 0, 16 * u, 16 * u]); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = `700 ${30 * u}px ${font}`; ctx.fillText('AFC', 540 * u, (BAR.bottom - 14) * u);
+  const sum = cells.reduce((m, c) => m + c[2], 0), big = `700 ${58 * u}px ${cond}`, small = `600 ${31 * u}px ${cond}`;
+  ctx.font = big; const dw = Math.max(...'0123456789'.split('').map(d => ctx.measureText(d).width));
+  // Ziffern in gleich breiten Feldern, damit die Zahlen beim Laufen nicht zittern
+  const numW = s => [...s].reduce((m, c) => m + (/\d/.test(c) ? dw : ctx.measureText(c).width), 0);
+  let x = BAR.x + 14; const wAll = BAR.w - 28;
+  for (const [k, v, share] of cells) {
+    const w = wAll * share / sum, cx = (x + w / 2) * u; x += w;
+    ctx.textAlign = 'center'; ctx.globalAlpha = ov.live * 0.8; ctx.font = `600 ${29 * u}px ${cond}`; ctx.fillText(T(k), cx, (BAR.y + 44) * u, (w - 10) * u);
+    ctx.globalAlpha = ov.live;
+    const parts = v.map((s, i) => { ctx.font = i % 2 ? small : big; return { s, unit: i % 2 === 1, w: i % 2 ? ctx.measureText(s).width : numW(s) }; });
+    const gapU = 6 * u, gapN = 12 * u, tot = parts.reduce((m, p, i) => m + p.w + (i ? (p.unit ? gapU : gapN) : 0), 0);
+    let px = cx - tot / 2; ctx.textAlign = 'left';
+    parts.forEach((p, i) => {
+      if (i) px += p.unit ? gapU : gapN;
+      ctx.font = p.unit ? small : big; ctx.globalAlpha = ov.live * (p.unit ? 0.8 : 1);
+      if (p.unit) { ctx.fillText(p.s, px, (BAR.y + 108) * u); px += p.w; return; }
+      for (const c of p.s) { const d = /\d/.test(c), cw = ctx.measureText(c).width; ctx.fillText(c, px + (d ? (dw - cw) / 2 : 0), (BAR.y + 108) * u); px += d ? dw : cw; }
+    });
+  }
+  ctx.restore();
+}
+/** Kleines Wasserzeichen im exportierten Video, unten rechts: Schirm-Zeichen und «AFC», halb durchsichtig. */
+function drawMark(ctx, W, H, a, font = 'Barlow, system-ui, sans-serif') {
+  if (a <= 0) return;
+  const u = W / 1080, x = 1080 - 176, y = H / u - 118;
+  ctx.save(); ctx.scale(u, u); ctx.globalAlpha = 0.78 * a; ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 10 * u;
+  ctx.strokeStyle = ctx.fillStyle = '#fff'; ctx.lineCap = 'butt';
+  ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, 21, Math.PI, 2 * Math.PI); ctx.stroke();
+  ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 14, y - 11); ctx.lineTo(x, y + 16); ctx.lineTo(x + 14, y - 11); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y + 16, 4.5, 0, 2 * Math.PI); ctx.fill();
+  ctx.font = `700 40px ${font}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText('AFC', x + 36, y + 14);
+  ctx.restore();
+}
+function drawOverlay(ctx, W, H, fr, info, plan, lift = 0) {
   const ov = fr.ov, u = W / 1080, font = info.font || 'Barlow, system-ui, sans-serif', cond = info.fontCond || `'Barlow Condensed', ${font}`;
   ctx.save(); ctx.textBaseline = 'alphabetic';
   const shade = (y0, y1, a) => { const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, `rgba(6,14,24,${a})`); g.addColorStop(1, 'rgba(6,14,24,0)'); ctx.fillStyle = g; ctx.fillRect(0, Math.min(y0, y1), W, Math.abs(y1 - y0)); };
   const txt = (s, x, y, size, w = 600, a = 1, al = 'left', f = font) => { ctx.globalAlpha = a; ctx.font = `${w} ${size * u}px ${f}`; ctx.textAlign = al; ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 10 * u; ctx.fillText(window.AFCI18N ? window.AFCI18N.T(String(s)) : s, x, y); ctx.shadowBlur = 0; ctx.globalAlpha = 1; };
+  const panel = (x, y, w, h, r, a, fill = 'rgba(8,16,28,.62)') => { ctx.globalAlpha = a; ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x * u, y * u, w * u, h * u, r * u); ctx.fill(); ctx.globalAlpha = 1; };
+  const HU = H / u;                                         // Bildhöhe in den Einheiten der Breite 1080
+  // Name über dem Punkt, senkrecht wie ein Fähnchen; liegt der Punkt zu weit oben, hängt es darunter
+  if (info.name && info.dot && fr.g.vis > 0.02) {
+    const x = info.dot[0] * W, y = info.dot[1] * H, w = 58 * u, gap = 28 * u, tip = 13 * u;
+    ctx.font = `700 ${36 * u}px ${font}`;
+    const h = ctx.measureText(info.name).width + 40 * u, up = y - gap - tip - h > BAR.bottom * u ? -1 : 1, y0 = y + up * (gap + tip);
+    ctx.globalAlpha = fr.g.vis; ctx.fillStyle = 'rgba(10,14,20,.94)';
+    ctx.beginPath(); ctx.roundRect(x - w / 2, up < 0 ? y0 - h : y0, w, h, 10 * u); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x - tip, y0 + up); ctx.lineTo(x + tip, y0 + up); ctx.lineTo(x, y + up * gap); ctx.closePath(); ctx.fill();
+    ctx.save(); ctx.translate(x, y0 + up * h / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(info.name, 0, 2 * u); ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+  // Flugdaten in Echtzeit: Leiste oben
+  if (ov.live > 0) drawBar(ctx, u, ov, cond, font);
   // Titel
   if (ov.title > 0) {
-    shade(0, 520 * u, 0.55 * ov.title);
     const dy = (1 - ov.title) * 30 * u;
-    txt('FLUGFILM', 80 * u, 190 * u - dy, 30, 700, ov.title * 0.85, 'left', cond);
-    txt(info.site || 'Mein Flug', 80 * u, 270 * u - dy, 76, 700, ov.title);
-    txt(info.when || '', 80 * u, 330 * u - dy, 38, 500, ov.title * 0.9);
+    ctx.globalAlpha = 1; { const g = ctx.createLinearGradient(0, 400 * u, 0, 760 * u); g.addColorStop(0, 'rgba(6,14,24,0)'); g.addColorStop(0.45, `rgba(6,14,24,${0.42 * ov.title})`); g.addColorStop(1, 'rgba(6,14,24,0)'); ctx.fillStyle = g; ctx.fillRect(0, 400 * u, W, 360 * u); }
+    txt('FLUGFILM', 80 * u, 505 * u - dy, 30, 700, ov.title * 0.85, 'left', cond);
+    txt(info.site || 'Mein Flug', 80 * u, 585 * u - dy, 76, 700, ov.title);
+    txt(info.when || '', 80 * u, 645 * u - dy, 38, 500, ov.title * 0.9);
   }
-  // Höhe und Steigen live
-  if (ov.live > 0 && ov.end <= 0) {
-    shade(H, H - 360 * u, 0.5 * ov.live);
-    txt(fmtInt(ov.alt) + ' m', 80 * u, H - 150 * u, 84, 700, ov.live, 'left', cond);
-    const c = varioRGB(ov.vario);
-    ctx.globalAlpha = ov.live; ctx.fillStyle = `rgb(${c.map(x => Math.round(x * 255)).join(',')})`;
-    ctx.beginPath(); ctx.arc(92 * u, H - 92 * u, 12 * u, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
-    txt(fmtDec(ov.vario) + ' m/s', 120 * u, H - 80 * u, 40, 600, ov.live * 0.95);
-  }
-  // stärkste Thermik
+  // stärkste Thermik und höchster Punkt: unten links, dort verdecken sie weder Leiste noch Punkt
+  const by = HU - 560;
   if (ov.thermal > 0 && plan.thermal) {
-    const a = ov.thermal, y = 470 * u, x = 80 * u;
-    ctx.globalAlpha = a * 0.9; ctx.fillStyle = 'rgba(8,16,28,.55)';
-    const r = 26 * u, w = 560 * u, h = 170 * u; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); ctx.globalAlpha = 1;
-    txt('BESTER BART', x + 34 * u, y + 52 * u, 26, 700, a * 0.8, 'left', cond);
-    txt(fmtDec(plan.thermal.rate) + ' m/s', x + 34 * u, y + 128 * u, 70, 700, a, 'left', cond);
-    txt('+' + fmtInt(ov.thermalGain) + ' m', x + w - 34 * u, y + 128 * u, 44, 600, a * 0.9, 'right', cond);
+    const a = ov.thermal;
+    panel(60, by, 560, 170, 26, a * 0.9);
+    txt('BESTER BART', 94 * u, (by + 52) * u, 26, 700, a * 0.8, 'left', cond);
+    txt(fmtDec(plan.thermal.rate) + ' m/s', 94 * u, (by + 128) * u, 70, 700, a, 'left', cond);
+    txt('+' + fmtInt(ov.thermalGain) + ' m', 586 * u, (by + 128) * u, 44, 600, a * 0.9, 'right', cond);
   }
-  // höchster Punkt
   if (ov.top > 0) {
     const a = ov.top;
-    txt('HÖCHSTER PUNKT', W / 2, 260 * u, 28, 700, a * 0.85, 'center', cond);
-    txt(fmtInt(plan.stats.maxAlt) + ' m', W / 2, 350 * u, 88, 700, a, 'center', cond);
+    panel(60, by, 400, 170, 26, a * 0.9);
+    txt('HÖCHSTER PUNKT', 94 * u, (by + 52) * u, 26, 700, a * 0.8, 'left', cond);
+    txt(fmtInt(plan.stats.maxAlt) + ' m', 94 * u, (by + 128) * u, 70, 700, a, 'left', cond);
   }
   // Abspann
   if (ov.end > 0) {
-    const a = ov.end, s = plan.stats;
-    shade(H, H - 860 * u, 0.78 * a);
+    const a = ov.end, s = plan.stats, E = H - lift * u;     // lift: in der App über den Knöpfen, im Video ganz unten
+    shade(H, E - 860 * u, 0.78 * a);
     const dy = (1 - a) * 40 * u;
-    txt(info.site || 'Mein Flug', 80 * u, H - 640 * u + dy, 64, 700, a);
-    txt(info.when || '', 80 * u, H - 585 * u + dy, 34, 500, a * 0.85);
+    txt(info.site || 'Mein Flug', 80 * u, E - 640 * u + dy, 64, 700, a);
+    txt(info.when || '', 80 * u, E - 585 * u + dy, 34, 500, a * 0.85);
     const cells = [['DAUER', s.dur >= 60 ? `${Math.floor(s.dur / 60)}:${String(s.dur % 60).padStart(2, '0')} h` : `${s.dur} min`], ['STRECKE', `${String(s.km).replace('.', ',')} km`], ['MAX. HÖHE', `${fmtInt(s.maxAlt)} m`], ['BESTES STEIGEN', `${fmtDec(s.climb)} m/s`]];
     cells.forEach(([k, v], i) => {
-      const x = 80 * u + (i % 2) * 470 * u, y = H - 450 * u + Math.floor(i / 2) * 170 * u + dy;
+      const x = 80 * u + (i % 2) * 470 * u, y = E - 450 * u + Math.floor(i / 2) * 170 * u + dy;
       txt(k, x, y, 26, 700, a * 0.75, 'left', cond); txt(v, x, y + 66 * u, 64, 700, a, 'left', cond);
     });
-    txt('AFC · Advanced Flight Check', 80 * u, H - 90 * u + dy, 28, 600, a * 0.7);
-    txt('Gelände © swisstopo', W - 80 * u, H - 90 * u + dy, 22, 500, a * 0.55, 'right');
+    txt('AFC · Advanced Flight Check', 80 * u, E - 90 * u + dy, 28, 600, a * 0.7);
+    txt('Gelände © swisstopo', W - 80 * u, E - 90 * u + dy, 22, 500, a * 0.55, 'right');
   }
   ctx.restore();
 }
 
 /**
  * Flugfilm in host. flight: Flug aus dem Flugbuch ({ track: { line, thermals, climbMax }, durMin, date, start, siteName, km, maxAlt, afcFc }).
- * o: { webgl (WebGL2 erzwingen), base ('/welt'), onProgress(text, k) }.
+ * o: { webgl (WebGL2 erzwingen), base ('/welt'), name (Vorname über dem Punkt), speeds (Tempo je Spurpunkt aus der Original-IGC), onProgress(text, k) }.
  * Methoden: ready (Promise), play(), pause(), seek(t), exportVideo({ width, height, onProgress }) -> Blob (MP4), destroy().
  */
 export class FlugFilm {
@@ -195,6 +248,7 @@ export class FlugFilm {
     this.t0 = Number.isFinite(t0) ? t0 : Date.now();
     this.w.setSun(this.t0);
     this.info = {
+      name: String(o.name || '').trim().slice(0, 14),
       site: flight.siteName || 'Mein Flug',
       when: (() => { try { return new Date(this.t0).toLocaleDateString('de-CH', { day: 'numeric', month: 'long', year: 'numeric' }) + (flight.start ? ' · ' + flight.start + ' Uhr' : ''); } catch { return flight.date || ''; } })()
     };
@@ -206,14 +260,22 @@ export class FlugFilm {
     const w = this.w, f = this.f, tr = f.track, line = tr.line, prog = this.o.onProgress || (() => {});
     prog('Welt laden', 0.05);
     await w.ready;
+    // Schriften der Einblendungen laden, sonst haben die ersten Bilder eine Ersatzschrift
+    if (document.fonts?.load) await Promise.race([Promise.all(["700 40px 'Barlow Condensed'", "600 40px 'Barlow Condensed'", '700 40px Barlow', '500 40px Barlow'].map(x => document.fonts.load(x))).catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
     // Gelände entlang der Spur: grob für die Übersicht, fein dort, wo die Kamera nah ist
     const AW = w.AW, pts = line.filter((_, i) => i % Math.max(1, Math.floor(line.length / 24)) === 0).concat([line[line.length - 1]]);
     let k = 0;
     for (const p of pts) { await w.w.prefetch(p[0], p[1], 1800, 7, 4000); prog('Welt laden', 0.05 + 0.3 * (++k / pts.length)); }
     const ground = (x, z) => { const la = this.w.lat - z / 111320, lo = this.w.lon + x / this.w.mLon; return w.w.height(la, lo); };
     this.ground = ground;
+    // Ohne Gelände gäbe es nur weissen Himmel: lieber ehrlich sagen, warum es nicht geht
+    const ohne = pts.filter(p => !w.w.covers(p[0], p[1]) || w.w.height(p[0], p[1]) == null).length;
+    if (ohne > pts.length / 2) {
+      const da = w.w.covers(line[0][0], line[0][1]) && w.w.root.st !== 2;   // Schweiz, aber nicht einmal die gröbste Kachel ist da: Ladefehler
+      throw Object.assign(new Error(da ? 'Das Gelände liess sich nicht laden. Versuche es in einer Minute nochmals.' : 'Die echte 3D-Welt gibt es bisher nur in der Schweiz.'), { ohneWelt: !da });
+    }
     const host = this.host, aspect = Math.max(0.3, host.clientWidth / Math.max(1, host.clientHeight)) || 9 / 16;
-    this.plan = planFilm({ line, durMin: f.durMin, thermals: tr.thermals, km: f.km, maxAlt: f.maxAlt, climbMax: tr.climbMax, fc: f.afcFc }, { ground, fovV: 46, aspect: this.o.aspect || aspect });
+    this.plan = planFilm({ line, durMin: f.durMin, speeds: this.o.speeds, thermals: tr.thermals, km: f.km, maxAlt: f.maxAlt, climbMax: tr.climbMax, fc: f.afcFc }, { ground, fovV: 46, aspect: this.o.aspect || aspect });
     this._scene();
     // Jedes Bild des Films schon vorher scharf: die Kamerafahrt ist bekannt, also genau die Kacheln laden, die sie braucht
     // Zuerst die ersten 3 Sekunden ganz scharf (dann startet der Film), den Rest lädt der Vorlauf im Hintergrund weiter,
@@ -263,6 +325,11 @@ export class FlugFilm {
     }
     this.w.setSun(this.t0 + (P.track.dtp * fr.s) * 1000);
   }
+  /** Lage des Punkts im Bild (0..1 von links und oben) nach dem Zeichnen, null = nicht im Bild. */
+  _dot() {
+    const v = new THREE.Vector3(...this.fr.g.p).project(this.w.cam);
+    this.info.dot = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 ? [(v.x + 1) / 2, (1 - v.y) / 2] : null;
+  }
   async renderFrame() {
     const busy = await this.w.render();
     this._overlay(this.ov, this.host.clientWidth, this.host.clientHeight, devicePixelRatio || 1);
@@ -273,7 +340,8 @@ export class FlugFilm {
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, W, H);
     // Einblendungen sind für 1080 Breite gesetzt; im Querformat schmaler Streifen wie im Hochformat
-    drawOverlay(ctx, W, H, this.fr, this.info, this.plan);
+    this._dot();
+    drawOverlay(ctx, W, H, this.fr, this.info, this.plan, 270);
   }
   play() {
     if (this.playing || !this.plan) return;
@@ -292,7 +360,8 @@ export class FlugFilm {
   pause() { this.playing = false; this.w.buildPerFrame = 0; cancelAnimationFrame(this.raf); }
   /**
    * Video Bild für Bild: jedes Bild wird erst gezeichnet, wenn das Gelände dafür geladen ist. MP4 (H.264) mit WebCodecs,
-   * sonst Aufnahme in Echtzeit (MediaRecorder). Ergebnis: Blob.
+   * sonst Aufnahme in Echtzeit (MediaRecorder). 1080 × 1920, am Computer mit 60 Bildern pro Sekunde wie in der App, auf dem Handy mit 30.
+   * Ergebnis: Blob.
    */
   async exportVideo({ width = 1080, height = 1920, onProgress = () => {}, maxWait = 2500 } = {}) {
     this.pause();
@@ -301,7 +370,6 @@ export class FlugFilm {
     await this.warming;
     const W3 = this.w, capKeep = W3.cap, keepX = W3.keepExtras;
     W3.keepExtras = false; W3.cap = W3.phone ? 320 : 600;
-    if (W3.phone && width * height > 720 * 1280) { width = 720; height = 1280; }
     const P = this.plan, r = this.w.renderer, cv = r.domElement;
     const keep = { pr: r.getPixelRatio(), w: this.host.clientWidth, h: this.host.clientHeight };
     const out = document.createElement('canvas'); out.width = width; out.height = height;
@@ -310,20 +378,27 @@ export class FlugFilm {
     // Zeichenfläche auf Videogrösse (sichtbar bleibt sie verkleinert)
     // feste Videogrösse: die laufende Auflösungsregelung von Welt3 (_adapt) solange aus
     const adaptKeep = this.w._adapt; this.w._adapt = () => {};
-    r.setPixelRatio(1); r.setSize(width, height, false); this.w.cam.aspect = width / height; this.w.cam.updateProjectionMatrix();
+    // Handy: Landschaft mit 864 × 1536 rechnen (mehr als sein Bildschirm zeigt, schont den Grafikspeicher), Schrift und Linien voll scharf
+    const q3 = W3.phone ? 0.8 : 1;
+    r.setPixelRatio(1); r.setSize(Math.round(width * q3), Math.round(height * q3), false); this.w.cam.aspect = width / height; this.w.cam.updateProjectionMatrix();
     cv.style.width = '100%'; cv.style.height = '100%'; cv.style.objectFit = 'contain';
     const tauKeep = this.w.tau; this.w.tau = W3.phone ? tauKeep : Math.min(tauKeep, 1.0);
-    const fps = P.FPS, N = P.N;
-    const useWC = typeof VideoEncoder === 'function' && await VideoEncoder.isConfigSupported?.({ codec: 'avc1.640028', width, height, bitrate: 12e6, framerate: fps }).then(s => s.supported).catch(() => false);
+    // bestes Format, das dieses Gerät kodieren kann
+    const wahl = [...(W3.phone ? [] : [{ codec: 'avc1.64002a', fps: 60, bitrate: 24e6 }]), { codec: 'avc1.640028', fps: P.FPS, bitrate: 14e6 }];
+    let fmt = null;
+    for (const c of typeof VideoEncoder === 'function' ? wahl : []) {
+      if (await VideoEncoder.isConfigSupported?.({ codec: c.codec, width, height, bitrate: c.bitrate, framerate: c.fps }).then(x => x.supported).catch(() => false)) { fmt = c; break; }
+    }
+    const fps = fmt?.fps || P.FPS, N = Math.round(P.T * fps);
     let blob;
     try {
-      if (useWC) {
+      if (fmt) {
         const { Muxer, ArrayBufferTarget } = await import('./vendor/mp4-muxer/mp4-muxer.mjs');
         const target = new ArrayBufferTarget();
         const muxer = new Muxer({ target, video: { codec: 'avc', width, height, frameRate: fps }, fastStart: 'in-memory' });
         let err = null;
         const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { err = e; } });
-        enc.configure({ codec: 'avc1.640028', width, height, bitrate: 12e6, framerate: fps, latencyMode: 'quality' });
+        enc.configure({ codec: fmt.codec, width, height, bitrate: fmt.bitrate, framerate: fps, latencyMode: 'quality' });
         for (let i = 0; i < N; i++) {
           if (err) throw err;
           if (this._abort) { enc.close(); throw new DOMException('Abgebrochen', 'AbortError'); }
@@ -341,7 +416,7 @@ export class FlugFilm {
         const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
         const type = types.find(t => window.MediaRecorder?.isTypeSupported?.(t)) || '';
         const stream = out.captureStream(0), track = stream.getVideoTracks()[0];
-        const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 10e6 }), parts = [];
+        const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 14e6 }), parts = [];
         rec.ondataavailable = e => e.data.size && parts.push(e.data);
         const done = new Promise(res => { rec.onstop = res; });
         rec.start();
@@ -370,10 +445,13 @@ export class FlugFilm {
     while ((busy || idle < 1) && performance.now() - t0 < maxWait) { await new Promise(r => setTimeout(r, busy ? 30 : 0)); busy = await this.w.render(); idle = busy ? 0 : idle + 1; }
   }
   _compose(ctx, ovc, W, H) {
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(this.w.renderer.domElement, 0, 0, W, H);
     if (ovc.width !== W || ovc.height !== H) { ovc.width = W; ovc.height = H; }
     const o = ovc.getContext('2d'); o.clearRect(0, 0, W, H);
+    this._dot();
     drawOverlay(o, W, H, this.fr, this.info, this.plan);
+    drawMark(o, W, H, 1 - this.fr.ov.end, this.info.font);      // im Abspann steht AFC schon unten links
     ctx.drawImage(ovc, 0, 0);
   }
   destroy() { this._dead = true; this.pause(); this.w.destroy(); this.stage.remove(); this.ov.remove(); this.host.classList.remove('ff-host'); }
