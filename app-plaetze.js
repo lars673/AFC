@@ -169,6 +169,7 @@ function plBewertung(j) {
     <ul class="why">${hr.why.map(f => { const [z, a] = zeichen[f.lvl] || zeichen.warn; return `<li class="why-${f.lvl}"><span class="why-i" aria-label="${a}">${z}</span><b>${esc(f.k)}</b><span>${esc(f.t)}</span></li>`; }).join('')}</ul>
     ${hr.hard.length ? `<ul class="ko">${hr.hard.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     ${hr.reasons.length ? fold('plr', 'Alle Punkte', `${hr.reasons.length} ${hr.reasons.length === 1 ? 'Hinweis' : 'Hinweise'} zu dieser Stunde`, `<ul class="rs">${hr.reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`) : ''}
+    ${B.zone.hoechstens ? `<p class="fine" style="margin:6px 0 0"><b>Region in der Testphase.</b> Im Rückblick war AFC hier noch nicht streng genug oder ist noch nicht fertig geprüft. Darum zeigt es höchstens ${B.zone.hoechstens} Punkte, also nie mehr als «Prüfen».</p>` : ''}
     <p class="fine" style="margin:6px 0 10px">Regeln für ${esc(B.zone.name)}, Prognose von MeteoSchweiz (Lauf ${new Date(B.stand).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })} Uhr). Entscheiden musst du am Start selbst.</p></div>`;
 }
 function plRender(j) {
@@ -228,7 +229,7 @@ function regGo(id) {
   const [a, b] = regBox(r), at = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   M.map.setView(at, Math.max(9, M.map.getBoundsZoom([a, b])));
 }
-const regRows = () => regList().map(r => { const mit = S.plan.sites.filter(s => regFor(s.lat, s.lon) === r.id).length, neu = PL.data?.starts.filter(x => x.r === r.id).length || 0; return `<div class="reg-row"><button type="button" class="sheet-row" data-act="reggo" data-id="${r.id}"><span><b>${esc(r.name)}</b><small>${[mit && `${mit} mit Score`, neu && `${neu} in Prüfung`].filter(Boolean).join(', ') || 'Wetter und Karte'}</small></span></button><button type="button" class="reg-heim" data-act="regheim" data-id="${r.id}" aria-pressed="${heim() === r.id}" aria-label="${esc(r.name)} als meine Region">${heim() === r.id ? 'Meine Region' : 'Wählen'}</button></div>`; }).join('');
+const regRows = () => regList().map(r => { const L = PL.data?.starts.filter(x => x.r === r.id) || [], n = L.filter(x => PL.sc?.s?.[x.id]).length, mit = S.plan.sites.filter(s => regFor(s.lat, s.lon) === r.id).length + n, neu = L.length - n; return `<div class="reg-row"><button type="button" class="sheet-row" data-act="reggo" data-id="${r.id}"><span><b>${esc(r.name)}</b><small>${[mit && `${mit} mit Score`, neu && `${neu} in Prüfung`].filter(Boolean).join(', ') || 'Wetter und Karte'}</small></span></button><button type="button" class="reg-heim" data-act="regheim" data-id="${r.id}" aria-pressed="${heim() === r.id}" aria-label="${esc(r.name)} als meine Region">${heim() === r.id ? 'Meine Region' : 'Wählen'}</button></div>`; }).join('');
 function regSheet() {
   if (!S.plan || !initMap()) return;
   plLoad().then(() => { const l = $('#regList'); if (l && !$('#plSuche')?.value) l.innerHTML = regRows(); });

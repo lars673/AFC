@@ -4495,4 +4495,7 @@
 "Das DABS für morgen erscheint am Nachmittag. In Karte und Score ist es nicht eingerechnet.":"Le DABS de demain paraît l’après-midi. Il n’est pas pris en compte dans la carte ni dans le score.",
 "NOTAM auf skybriefing":"NOTAM sur skybriefing",
 "verlinkt (DABS heute und morgen), nicht in Karte und Score: NOTAM auf skybriefing.com prüfen":"lié (DABS d’aujourd’hui et de demain), pas dans la carte ni le score : vérifie les NOTAM sur skybriefing.com",
-"{0} Gerechnet mit {1} (Gleitzahl {2}, {3} km/h){4}. {5} {6} {7} Die Route ist eine Planung, kein Fluginstrument. {8}":"{0} Calculé avec {1} (finesse {2}, {3} km/h){4}. {5} {6} {7} La route est une planification, pas un instrument de vol. {8}"}
+"{0} Gerechnet mit {1} (Gleitzahl {2}, {3} km/h){4}. {5} {6} {7} Die Route ist eine Planung, kein Fluginstrument. {8}":"{0} Calculé avec {1} (finesse {2}, {3} km/h){4}. {5} {6} {7} La route est une planification, pas un instrument de vol. {8}",
+"Im Rückblick war AFC hier noch nicht streng genug oder ist noch nicht fertig geprüft. Darum zeigt es höchstens {0} Punkte, also nie mehr als «Prüfen».":"Dans notre test rétrospectif, AFC n’était pas encore assez strict ici, ou la vérification n’est pas terminée. Il affiche donc au plus {0} points, jamais plus que «À vérifier».",
+"Region in der Testphase.":"Région en phase de test.",
+"Region noch in der Testphase: Score höchstens 79, Wind und Wetter vor Ort besonders genau prüfen":"Région encore en phase de test : score de 79 au maximum, vérifie le vent et la météo sur place avec un soin particulier"}

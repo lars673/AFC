@@ -22,7 +22,7 @@ import { regionalFromObs } from './lib/regional.js';
 import { PlanModel, areasOf, isRanked, REF_POINT, FOEHN_POINTS, MOUNTAIN_ALT, LEARN_DAYS, LEARN_MIN_N, LEARN_WEIGHT } from './lib/plan.js';
 import { fetchWindGrid, windSlice, thermalSlice, WIND_LEVELS } from './lib/windgrid.js';
 import { createZonen } from './lib/zonenscore.js';
-import { FREIGEGEBEN } from './lib/wetterzonen.js';
+import { FREIGEGEBEN, VORSICHTIG } from './lib/wetterzonen.js';
 import { fetchMsWindGrid, uebernehmen, neuerLauf } from './lib/mswind.js';
 import { fetchFein, feinWind, feinWolken, feinSchnee, packen as feinPacken, auspacken as feinAuspacken } from './lib/feinfeld.js';
 import { REGIONEN, START_REGION, regionById, regionVon, regionenListe, gitterVon, zuschneiden, platzRegion } from './lib/regionen.js';
@@ -1042,22 +1042,23 @@ function airspacePayload() {
   return state.airPacked.pk;
 }
 
-/* ---- Start- und Landeplätze der ganzen Schweiz (SHV, lib/shvplaetze.js). Bis der SHV schriftlich zustimmt, sieht
-   sie nur der Admin (Lars, 22.12.2026). AFC_PLAETZE=1 schaltet sie für alle frei, AFC_PLAETZE=0 ganz aus. Diese Plätze haben noch keinen Score: Die App zeigt Prognose, Messungen und Angaben des
-   Vereins. Die 43 Plätze aus lib/sites.json bleiben, wie sie sind, und bekommen nur die Angaben des SHV dazu. */
-const PLAETZE_ON = process.env.AFC_PLAETZE !== '0', PLAETZE_ALLE = process.env.AFC_PLAETZE === '1';
+/* ---- Start- und Landeplätze der ganzen Schweiz (SHV, lib/shvplaetze.js). Seit 25.12.2026
+   sieht sie jeder angemeldete Pilot (Entscheid von Lars für die Testphase, die Zustimmung des SHV ist noch offen).
+   AFC_PLAETZE=admin zeigt sie wieder nur dem Admin, AFC_PLAETZE=0 schaltet sie ganz aus. Die 43 Plätze aus lib/sites.json bleiben, wie sie sind, und bekommen nur die Angaben des SHV dazu. */
+const PLAETZE_ON = process.env.AFC_PLAETZE !== '0', PLAETZE_ALLE = process.env.AFC_PLAETZE !== 'admin';
 const darfPlaetze = req => PLAETZE_ON && (PLAETZE_ALLE || isAdmin(req));
 const GELAENDE_FILE = () => path.join(dataDir, 'plaetze-gelaende.json');
 const PLATZ_WETTER_FILE = () => path.join(dataDir, 'platz-wetter.json');
 const PLATZ = { byId: new Map(), bySite: {}, belegt: new Set(), gelaende: {}, wetter: null, cache: {}, pk: null };
 /* Score je Wetterzone (lib/zonenscore.js). Gerechnet, mit der Messung verglichen und gelernt wird für alle Zonen; in der
-   App steht der Score nur für freigegebene Zonen. AFC_ZONEN=gr,tessin gibt weitere frei (alle = alle), AFC_ZONEN=aus schaltet alles ab. */
+   App steht der Score nur für freigegebene Zonen. AFC_ZONEN=gr,tessin gibt weitere ganz frei, AFC_ZONEN=aus schaltet alles ab. */
 const ZONEN_ON = PLAETZE_ON && process.env.AFC_ZONEN !== 'aus';
 const ZONEN_HOEHE_FILE = () => path.join(dataDir, 'zonen-hoehe.json');
 const ZON = createZonen({
   db, stationen: () => ({ ...state.mapStations, ...state.stationList }), obs: () => state.obs, foehnIndex: () => state.foehnIndex, qff: () => state.qff,
   lernen: () => { const g = learnGuard(); return g.off || g.mode === 'off' ? 'off' : 'simple'; }, feedback: () => siteFeedbackByLevel(feedbackRecords()),
-  frei: new Set([...FREIGEGEBEN, ...(process.env.AFC_ZONEN || '').split(',').map(x => x.trim()).filter(x => x && x !== 'aus')])
+  frei: new Set([...FREIGEGEBEN, ...(process.env.AFC_ZONEN || '').split(',').map(x => x.trim()).filter(x => x && x !== 'aus')]),
+  vorsicht: new Set(VORSICHTIG)
 });
 ZON.setEc((id, t) => (ecFrisch() && state.ecDirekt.byId?.[id] ? gleicheStunden(state.ecDirekt.byId[id], t) : null));
 /** Urteile der Piloten und Live-Flüge eines Tages für die Startplätze eines Gebiets. */

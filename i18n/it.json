@@ -4495,4 +4495,7 @@
 "Das DABS für morgen erscheint am Nachmittag. In Karte und Score ist es nicht eingerechnet.":"Il DABS di domani esce nel pomeriggio. Non è considerato nella mappa né nello score.",
 "NOTAM auf skybriefing":"NOTAM su skybriefing",
 "verlinkt (DABS heute und morgen), nicht in Karte und Score: NOTAM auf skybriefing.com prüfen":"collegato (DABS di oggi e domani), non nella mappa né nello score: controlla i NOTAM su skybriefing.com",
-"{0} Gerechnet mit {1} (Gleitzahl {2}, {3} km/h){4}. {5} {6} {7} Die Route ist eine Planung, kein Fluginstrument. {8}":"{0} Calcolato con {1} (efficienza {2}, {3} km/h){4}. {5} {6} {7} Il percorso è una pianificazione, non uno strumento di volo. {8}"}
+"{0} Gerechnet mit {1} (Gleitzahl {2}, {3} km/h){4}. {5} {6} {7} Die Route ist eine Planung, kein Fluginstrument. {8}":"{0} Calcolato con {1} (efficienza {2}, {3} km/h){4}. {5} {6} {7} Il percorso è una pianificazione, non uno strumento di volo. {8}",
+"Im Rückblick war AFC hier noch nicht streng genug oder ist noch nicht fertig geprüft. Darum zeigt es höchstens {0} Punkte, also nie mehr als «Prüfen».":"Nel nostro test retrospettivo AFC qui non era ancora abbastanza severo, oppure la verifica non è terminata. Per questo mostra al massimo {0} punti, mai più di «Da verificare».",
+"Region in der Testphase.":"Regione in fase di test.",
+"Region noch in der Testphase: Score höchstens 79, Wind und Wetter vor Ort besonders genau prüfen":"Regione ancora in fase di test: punteggio massimo 79, controlla con particolare attenzione vento e meteo sul posto"}

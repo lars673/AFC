@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { ZONEN, FREIGEGEBEN, zoneVon, zoneById, foehnFuerZone, regionalFuerZone, zonenPlaetze } from '../lib/wetterzonen.js';
+import { ZONEN, FREIGEGEBEN, VORSICHTIG, zoneVon, zoneById, foehnFuerZone, regionalFuerZone, zonenPlaetze } from '../lib/wetterzonen.js';
 import { createZonen, zoneDruckLernen, talStationen, rasterId } from '../lib/zonenscore.js';
 import { assessHour, levelOf } from '../lib/scoring.js';
 import { readFileSync } from 'node:fs';
@@ -19,8 +19,8 @@ test('Jeder Ort liegt in der Zone, deren Wetterregeln dort gelten', () => {
   assert.equal(zoneVon(48.8, 2.3), null);
 });
 
-test('Noch keine Zone ist ohne Rückblick-Test freigegeben, und jede Freigabe nennt eine echte Zone', () => {
-  for (const id of FREIGEGEBEN) assert.ok(zoneById(id), id);
+test('Jede Zone ist entweder ganz frei oder auf 79 Punkte begrenzt, keine ist beides', () => {
+  assert.deepEqual([...FREIGEGEBEN, ...VORSICHTIG].sort(), ZONEN.map(z => z.id).sort());
   for (const z of ZONEN) for (const g of [z.sued, z.nord]) if (g) assert.ok(g[0] < g[1], z.id);
 });
 
@@ -205,4 +205,26 @@ test('Wetterkette: Modelle passen zu den Merkmalen, Nachbarn liegen ausserhalb d
 test('Wetterkette: lernt einen klaren Zusammenhang', () => {
   const X = Array.from({ length: 400 }, (_, i) => [i % 20, (i * 7) % 5]), y = X.map(x => (x[0] >= 15 ? 1 : 0)), mo = lernen(X, y, 80), p = X.map(x => chance(mo, x));
   assert.ok(auc(p, y) > 0.99); assert.equal(erkannt(p, y, 0.25), 1);
+});
+
+test('Region in der Testphase: begrenzte Punkte mit Grund, festgehalten wird der ungekürzte Score', () => {
+  const now = Date.parse('2026-05-10T06:00:00Z'), voll = createZonen(dep(['oberwallis'])), D = { ...dep(), vorsicht: new Set(['oberwallis']), hoechstens: 70 }, Z = createZonen(D);
+  for (const z of [voll, Z]) { z.einrichten(plaetze, {}, new Set()); wetterFuer(z, now); }
+  const roh = voll.bewertung('start-a', 'normal', now), b = Z.bewertung('start-a', 'normal', now), alle = x => x.tage.flatMap(t => t.stunden);
+  // das Beispielwetter ergibt höchstens 78, darum hier mit der Grenze 70 statt 79
+  assert.ok(alle(roh).some(h => h.score > 70));
+  alle(roh).forEach((h, i) => {
+    const g = alle(b)[i];
+    assert.equal(g.score, Math.min(70, h.score));
+    if (h.score > 70) { assert.equal(g.status, 'warn'); assert.match(g.reasons[0], /Testphase/); } else assert.deepEqual(g, h);
+  });
+  assert.equal(b.zone.hoechstens, 70); assert.equal(roh.zone.hoechstens, undefined);
+  assert.deepEqual(Z.scores('normal', now).zonen, ['oberwallis']);
+  assert.ok(Object.values(Z.scores('normal', now).s).flat().every(x => !x || x.s <= 70));
+  Z.tagFesthalten(now);
+  D.db.prepare("UPDATE zone_pred SET score=91 WHERE scope='site'").run();
+  assert.equal(Z.scoreVom('start-a', '2026-05-10'), 70, 'im Flugbuch steht, was der Pilot gesehen hat');
+  assert.equal(D.db.prepare("SELECT score FROM zone_pred WHERE scope='site' AND date='2026-05-10'").get().score, 91);
+  const st = Z.status(now).find(z => z.id === 'oberwallis');
+  assert.equal(st.frei, true); assert.equal(st.hoechstens, 70);
 });
