@@ -5,9 +5,14 @@
 //       lernt aus den Stundenwerten 2020 bis 2024, prüft an 2025 und 2026 und schreibt lib/wetterkette.json
 //   node tools/wetterkette.js --pruefen --daten ordner --from 2026-04-01 --to 2026-06-30
 //       weiss die Kette mehr als die Prognose? Braucht die Zwischenspeicher von tools/backtest.js im Ordner
+//   node tools/wetterkette.js --fehlalarme --daten ordner --zeiten 2026-04-01:2026-06-30,2026-09-01:2026-11-30
+//       Föhn: was bringt die Kette zusätzlich zu den heutigen Föhnregeln der App, und wie oft warnt sie umsonst?
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { REGIONEN, EREIGNISSE, eingetreten, merkmale, lernen, chance, auc, erkannt } from '../lib/wetterkette.js';
+import { regionalFromObs } from '../lib/regional.js';
+import { foehnFromAloft, foehnFromGradient, worstLevel } from '../lib/scoring.js';
+import { zoneById, foehnFuerZone, regionalFuerZone } from '../lib/wetterzonen.js';
 import { haversineKm } from '../lib/util.js';
 
 const arg = k => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : null; };
@@ -118,6 +123,74 @@ async function pruefen() {
   }
   for (const [art, s] of Object.entries(summe)) console.log(`Alle ${EREIGNISSE[art].name}: Prognose ${pz(s.p / s.n)} %, dazu eigene Messung ${pz(s.a / s.n)} %, dazu Kette ${pz(s.b / s.n)} % (${s.n} Stunden)`);
 }
+/**
+ * Föhn: heutige Regeln der App (Prognose von Druck und Höhenwind in den nächsten sechs Stunden, gemessene Lage, Nachlauf am
+ * selben Tag) gegen die Kette. Gelernt wird an 2020 bis 2024, die Warnschwelle kommt aus 2025 (mindestens die verlangte
+ * Trefferquote der Warnungen), geprüft wird an den Zeiten danach. Verglichen mit der gleichen Rechnung ohne Nachbarn.
+ */
+async function fehlalarme() {
+  const dir = arg('daten') || 'data', zeiten = (arg('zeiten') || '').split(',').filter(Boolean).map(z => z.split(':')), quoten = (arg('quoten') || '0.3,0.4,0.5').split(',').map(Number);
+  if (!zeiten.length) throw new Error('--zeiten fehlt');
+  const K = JSON.parse(await readFile(new URL('../lib/wetterkette.json', import.meta.url), 'utf8')).foehn, codes = new Set(['LUG', 'KLO', 'GVE', 'GUE', 'GRH', 'THU', 'BER']);
+  for (const r of REGIONEN) if (K[r.id]) for (const c of [...r.orte, ...r.foehnSt, ...K[r.id].nachbarn]) codes.add(c);
+  const m = await laden(codes, ['historical_2020-2029', 'recent']), S25 = stunde(Date.UTC(2025, 0, 1)), S26 = stunde(Date.UTC(2026, 0, 1)), summe = {};
+  const lage = (r, h) => {
+    const ms = T0 + h * H, obs = {}, idx = {}, qff = {};
+    for (const c of codes) {
+      obs[c] = { wind: m(c, 'wind', h), gust: m(c, 'gust', h), dir: m(c, 'dir', h) };
+      const f = m(c, 'foehn', h), q = m(c, 'qff', h);
+      if (f !== null) idx[c] = { value: f };
+      if (q !== null) qff[c] = { qff: q, time: new Date(ms).toISOString() };
+    }
+    return (r.id === 'be' ? regionalFromObs(obs, idx, qff, ms) : regionalFuerZone(zoneById(r.id), obs, idx, qff, ms)).foehn !== 'ok';
+  };
+  const schwelle = (p, y, quote) => {   // tiefste Schwelle, bei der noch mindestens dieser Anteil der Warnungen stimmt
+    const a = p.map((v, i) => [v, y[i]]).sort((b, c) => c[0] - b[0]);
+    let k = 0, best = 1.01;
+    a.forEach(([v, t], i) => { k += t; if (k / (i + 1) >= quote && i >= 9 && a[i + 1]?.[0] !== v) best = v; });
+    return best;
+  };
+  for (const r of REGIONEN) {
+    const k = K[r.id];
+    if (!k) continue;
+    const tr = zeilen('foehn', r, m, 0, S25 - 24).filter(([h, y]) => y || h % 3 === 0), ohne = lernen(tr.map(([h]) => merkmale('foehn', r, [], m, h)), tr.map(x => x[1]));
+    const pm = h => chance(k, merkmale('foehn', r, k.nachbarn, m, h)), po = h => chance(ohne, merkmale('foehn', r, [], m, h));
+    const w = zeilen('foehn', r, m, S25, S26), yw = w.map(x => x[1]), wm = w.map(x => pm(x[0])), wo = w.map(x => po(x[0]));
+    const grenzen = quoten.map(q => [q, schwelle(wm, yw, q), schwelle(wo, yw, q)]);
+    for (const [from, to] of zeiten) {
+      let c;
+      try { c = JSON.parse(await readFile(path.join(dir, `backtest-cache-${r.id === 'be' ? '' : r.id + '-'}${from}-${to}.json`), 'utf8')); } catch { console.log(`${r.name}: kein Zwischenspeicher`); continue; }
+      const reihe = (x, v) => new Map(x.t.map((t, i) => [stunde(t), x[v][i]])), pl = c.plAreas.REF, P = Object.fromEntries(['speed_800', 'direction_800', 'speed_700', 'direction_700'].map(v => [v, reihe(pl, `wind_${v}hPa`)]));
+      const lug = reihe(c.grad.LUG, 'pressure_msl'), klo = reihe(c.grad.KLO, 'pressure_msl');
+      const prog = h => {
+        const a = lug.get(h), b = klo.get(h), dp = a == null || b == null ? null : Math.round((a - b) * 10) / 10, u = n => (P['speed_' + n].get(h) == null ? null : { speed: P['speed_' + n].get(h), dir: P['direction_' + n].get(h) });
+        return (r.id === 'be' ? worstLevel(foehnFromAloft(u(800), u(700)), foehnFromGradient(dp)) : foehnFuerZone(zoneById(r.id), dp, u(800), u(700)).level) !== 'ok';
+      };
+      const heute = h => {
+        for (let j = 0; j <= 6; j++) if (prog(h + j)) return true;
+        for (let j = h; j >= h - h % 24 + 4; j--) if ((r.id !== 'be' && prog(j)) || lage(r, j)) return true;
+        return false;
+      };
+      const z = zeilen('foehn', r, m, stunde(Date.parse(from)), stunde(Date.parse(to)) + 24).map(([h, y]) => ({ h, y, tag: Math.floor(h / 24), heute: heute(h), m: pm(h), o: po(h) }));
+      const pos = z.filter(x => x.y).length, trifft = f => z.filter(x => x.y && f(x)).length, foehntage = new Set(z.filter(x => x.y).map(x => x.tag));
+      const zusatz = f => { const e = z.filter(x => !x.heute && f(x)), tage = new Set(e.map(x => x.tag)); return { gut: e.filter(x => x.y).length, falsch: e.filter(x => !x.y).length, tageUmsonst: [...tage].filter(t => !foehntage.has(t)).length, tageGut: [...tage].filter(t => foehntage.has(t)).length }; };
+      const g = z.filter(x => x.heute).length;
+      console.log(`${r.name.padEnd(30)} ${from.slice(0, 7)} | ${z.length} Std., ${pos} vor Föhn | heute erkannt ${pz(pos ? trifft(x => x.heute) / pos : null)} %, Warnungen richtig ${pz(g ? trifft(x => x.heute) / g : null)} %`);
+      const s = summe[from] ??= { std: 0, pos: 0, heute: 0, warn: 0, q: {} };
+      s.std += z.length; s.pos += pos; s.heute += trifft(x => x.heute); s.warn += g;
+      for (const [q, gm, go] of grenzen) for (const [name, f] of [['Kette', x => x.m >= gm], ['nur eigene', x => x.o >= go]]) {
+        const e = zusatz(f), t = s.q[`${q} ${name}`] ??= { gut: 0, falsch: 0, tageUmsonst: 0, tageGut: 0 };
+        for (const a in e) t[a] += e[a];
+        console.log(`    Ziel ${Math.round(q * 100)} % ${name.padEnd(10)} zusätzlich ${String(e.gut).padStart(3)} richtig, ${String(e.falsch).padStart(3)} umsonst | Tage: ${e.tageGut} mit Föhn, ${e.tageUmsonst} ohne`);
+      }
+    }
+  }
+  for (const [from, s] of Object.entries(summe)) {
+    console.log(`\nAlle Regionen ab ${from}: ${s.std} Stunden, ${s.pos} vor Föhn, heute erkannt ${pz(s.heute / s.pos)} %, Warnungen richtig ${pz(s.heute / s.warn)} %`);
+    for (const [n, e] of Object.entries(s.q)) console.log(`  ${n.padEnd(15)} erkannt danach ${pz((s.heute + e.gut) / s.pos)} % (+${e.gut}), umsonst +${e.falsch} Std., Tage: ${e.tageGut} mit Föhn, ${e.tageUmsonst} ohne`);
+  }
+}
 if (process.argv.includes('--lernen')) await lernlauf();
+else if (process.argv.includes('--fehlalarme')) await fehlalarme();
 else if (process.argv.includes('--pruefen')) await pruefen();
-else console.log('Aufruf: node tools/wetterkette.js --lernen | --pruefen --daten ordner --from JJJJ-MM-TT --to JJJJ-MM-TT');
+else console.log('Aufruf: node tools/wetterkette.js --lernen | --pruefen --daten ordner --from JJJJ-MM-TT --to JJJJ-MM-TT | --fehlalarme --daten ordner --zeiten von:bis,von:bis');
