@@ -8,7 +8,7 @@
 //   node tools/ki/prognosen.mjs --stand          nur zeigen, wie viel schon da ist
 //
 // Reihenfolge: zuerst ICON-CH1 (1 km, das Modell, mit dem AFC rechnet, Archiv ab 29.7.2025), dann ICON-D2 (2 km, ab
-// 24.11.2022, für mehr Jahre). Stationen nahe beim Berner Oberland zuerst. Jedes Stück (eine Station, 92 Tage) wird
+// 24.11.2022, für mehr Jahre), am Schluss ECMWF IFS (9 km, ab 2020, sieben Jahre). Stationen nahe beim Berner Oberland zuerst. Jedes Stück (eine Station, 92 Tage) wird
 // sofort gespeichert; ein neuer Start macht dort weiter, wo der letzte aufgehört hat. Sagt Open-Meteo «zu viel», hört
 // das Werkzeug für heute auf. Der Server auf Railway hat ein eigenes Kontingent und ist davon nicht betroffen.
 import path from 'node:path';
@@ -22,7 +22,8 @@ const MAX = Number(arg('max') || 4000), NUR = arg('modell'), STAND = process.arg
 const URL0 = (process.env.AFC_HISTORY_URL || 'https://historical-forecast-api.open-meteo.com').replace(/\/$/, '');
 export const MODELLE = [
   { id: 'meteoswiss_icon_ch1', name: 'ICON-CH1', ab: Date.UTC(2025, 6, 29) },
-  { id: 'icon_d2', name: 'ICON-D2', ab: Date.UTC(2022, 10, 24) }
+  { id: 'icon_d2', name: 'ICON-D2', ab: Date.UTC(2022, 10, 24) },
+  { id: 'ecmwf_ifs', name: 'ECMWF IFS', ab: Date.UTC(2020, 0, 1), ohne: ['temperature_700hPa', 'wind_speed_850hPa'] }   // im Archiv ohne Druckflächen
 ];
 // 9 Variablen kosten so viel wie eine (Open-Meteo zählt erst ab 10 anteilig mehr)
 export const VARS = ['wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m', 'temperature_2m', 'shortwave_radiation', 'cloud_cover', 'pressure_msl', 'temperature_700hPa', 'wind_speed_850hPa'];
@@ -43,7 +44,7 @@ for (const m of MODELLE.filter(x => !NUR || x.id === NUR)) for (const s of stati
 const da = async a => { const j = await jsonLesen(a.datei); return !!j && Date.parse(a.bis) - Date.parse(j.bis) < 30 * DAY; };
 const offen = [];
 for (const a of auftraege) if (!(await da(a))) offen.push(a);
-const url = a => `${URL0}/v1/forecast?latitude=${a.s.lat}&longitude=${a.s.lon}&start_date=${a.von}&end_date=${a.bis}&hourly=${VARS.join(',')}&models=${a.m.id}&timezone=GMT&wind_speed_unit=kmh`;
+const url = a => `${URL0}/v1/forecast?latitude=${a.s.lat}&longitude=${a.s.lon}&start_date=${a.von}&end_date=${a.bis}&hourly=${VARS.filter(v => !a.m.ohne?.includes(v)).join(',')}&models=${a.m.id}&timezone=GMT&wind_speed_unit=kmh`;
 const gewicht = offen.reduce((t, a) => t + openMeteoWeight(url(a)), 0);
 console.log(`${auftraege.length - offen.length} von ${auftraege.length} Stücken da, noch rund ${Math.round(gewicht)} Abrufe (${Math.ceil(gewicht / MAX)} Tage bei ${MAX} pro Tag)`);
 if (STAND || !offen.length) process.exit(0);
@@ -88,8 +89,14 @@ while (schlange.length) {
   k.abrufe = Math.round((k.abrufe + w) * 10) / 10; k.stunde = { h, w: (k.stunde?.h === h ? k.stunde.w : 0) + w };
   minute.push({ t: Date.now(), w });
   await jsonSchreiben(KF, k);
-  if (!r.ok) { console.log(`  ${a.s.code} ${a.von}: HTTP ${r.status} ${(await r.text()).slice(0, 120)}`); continue; }
+  if (!r.ok) {
+    console.log(`  ${a.s.code} ${a.von}: HTTP ${r.status} ${(await r.text()).slice(0, 120)}`);
+    // «Ungültige Anfrage» gilt für jedes Stück dieses Modells: nicht das ganze Tageslimit damit verbrauchen
+    if (r.status === 400) { schlange.splice(0, schlange.length, ...schlange.filter(x => x.m !== a.m)); console.log(`  ${a.m.name} wird übersprungen.`); }
+    continue;
+  }
   const j = await r.json();
+  if (!j.hourly?.wind_gusts_10m?.some(x => x != null)) console.log(`  ${a.m.name} ${a.s.code} ${a.von}: keine Böen in der Antwort`);
   await jsonSchreiben(a.datei, { modell: a.m.id, code: a.s.code, src: a.s.src, von: a.von, bis: a.bis, elevation: j.elevation, hourly: j.hourly });
   if (++fertig % 25 === 0) console.log(`  ${fertig} Stücke, heute ${Math.round(k.abrufe)} Abrufe`);
 }

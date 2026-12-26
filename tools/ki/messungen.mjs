@@ -5,7 +5,7 @@
 //   node tools/ki/messungen.mjs --nur smn    nur MeteoSchweiz
 //   node tools/ki/messungen.mjs --nur slf    nur SLF
 //
-// MeteoSchweiz: Stundenwerte ab 2020 (data.geo.admin.ch, offene Daten, auch kommerziell, mit Quellenangabe).
+// MeteoSchweiz: Stundenwerte ab 1.1.2020 (data.geo.admin.ch, offene Daten, auch kommerziell, mit Quellenangabe).
 // SLF: Halbstundenwerte des Messnetzes IMIS (CC BY 4.0), zu Stunden wie in der App (lib/slf.js slfHours).
 // Ergebnis: data/ki/messungen/ und data/ki/stationen.json (Code, Name, Lage, Höhe, Quelle). Schon geladene
 // Stationen werden nur aufgefrischt, wenn die Datei älter als ein Tag ist.
@@ -13,13 +13,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseCSVLine } from '../../lib/stations.js';
 import { slfRow, dropFrozen, slfHours, slfListe } from '../../lib/slf.js';
-import { KI, T0, H, nStunden, schreibeReihe, jsonSchreiben } from './ablage.mjs';
+import { KI, T0, H, nStunden, schreibeReihe, jsonLesen, jsonSchreiben } from './ablage.mjs';
 
 const arg = k => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : null; };
 const NUR = arg('nur');
 const SMN = 'https://data.geo.admin.ch/ch.meteoschweiz.ogd-smn';
 const SLF_API = 'https://measurement-api.slf.ch', SLF_DATA = 'https://measurement-data.slf.ch';
 const N = nStunden();
+// Beginnen die vorhandenen Reihen an einem anderen Tag (ältere Version des Werkzeugs), wird alles neu geladen
+const VORHER = await jsonLesen(path.join(KI, 'stationen.json'), { stationen: [] }), GLEICHER_BEGINN = VORHER.t0 === T0;
+if (VORHER.stationen.length && !GLEICHER_BEGINN) console.log(`Neuer Beginn der Reihen (${new Date(T0).toISOString().slice(0, 10)}): alle Messungen werden neu geladen`);
 
 async function holen(url, { text = true, versuche = 3 } = {}) {
   for (let v = 1; ; v++) {
@@ -31,7 +34,7 @@ async function holen(url, { text = true, versuche = 3 } = {}) {
     } catch (e) { if (v >= versuche) throw new Error(`${url}: ${e.message}`); await new Promise(r => setTimeout(r, 2000 * v)); }
   }
 }
-const frisch = async datei => { try { return Date.now() - (await fs.stat(datei)).mtimeMs < 86400000; } catch { return false; } };
+const frisch = async datei => { if (!GLEICHER_BEGINN) return false; try { return Date.now() - (await fs.stat(datei)).mtimeMs < 86400000; } catch { return false; } };
 const latin = buf => new TextDecoder('latin1').decode(buf);
 
 async function smnStationen() {
@@ -117,7 +120,6 @@ if (NUR !== 'smn') {
     if ((k + 1) % 20 === 0) console.log(`  ${k + 1} von ${st.length}`);
   }
 }
-const alt = (await import('./ablage.mjs')).jsonLesen;
-const bisher = (await alt(path.join(KI, 'stationen.json'), { stationen: [] })).stationen.filter(s => !liste.some(x => x.src === s.src && x.code === s.code) && (NUR && s.src !== NUR));
+const bisher = (GLEICHER_BEGINN ? VORHER.stationen : []).filter(s => !liste.some(x => x.src === s.src && x.code === s.code) && (NUR && s.src !== NUR));
 await jsonSchreiben(path.join(KI, 'stationen.json'), { t0: T0, n: N, stand: new Date().toISOString(), stationen: [...bisher, ...liste] });
 console.log(`Fertig: ${liste.length + bisher.length} Stationen in ${path.join(KI, 'stationen.json')}`);

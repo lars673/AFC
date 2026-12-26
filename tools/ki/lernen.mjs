@@ -3,6 +3,7 @@
 //
 //   node tools/ki/lernen.mjs                          ICON-CH1: lernen bis März 2026, prüfen ab April 2026
 //   node tools/ki/lernen.mjs --modell icon_d2         ICON-D2: lernen bis Oktober 2025, prüfen ab November 2025
+//   node tools/ki/lernen.mjs --modell ecmwf_ifs       ECMWF: lernen ab 2020 (sieben Jahre), prüfen ab November 2025
 //   node tools/ki/lernen.mjs --test-ab 2026-06-01     anderer Beginn des Prüfteils (alles davor wird gelernt)
 //   node tools/ki/lernen.mjs --rollend                dazu jeden Testmonat mit allem bis dahin neu lernen (wie im Betrieb)
 //   node tools/ki/lernen.mjs --rollend --schreiben    Modell nach lib/ki-modell.json, nur wenn keine Prüfung «gefährlicher» sagt
@@ -27,7 +28,8 @@ const hat = k => process.argv.includes('--' + k);
 const MODELL = arg('modell') || 'meteoswiss_icon_ch1';
 const PLAN = {
   meteoswiss_icon_ch1: { ab: '2025-07-29', valAb: '2026-02-01', testAb: '2026-04-01' },
-  icon_d2: { ab: '2022-11-24', valAb: '2025-05-01', testAb: '2025-11-01' }
+  icon_d2: { ab: '2022-11-24', valAb: '2025-05-01', testAb: '2025-11-01' },
+  ecmwf_ifs: { ab: '2020-01-01', valAb: '2025-05-01', testAb: '2025-11-01' }
 }[MODELL];
 if (!PLAN) { console.error(`Unbekanntes Modell ${MODELL}`); process.exit(1); }
 const testAb = Date.parse(arg('test-ab') || PLAN.testAb), valAb = arg('test-ab') ? testAb - 60 * DAY : Date.parse(PLAN.valAb), ab = Date.parse(PLAN.ab);
@@ -35,9 +37,11 @@ const BAEUME = Number(arg('baeume') || 300), STUFE = LEVELS.normal;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 /* ---------------------------------------------------------------- Daten */
-const { stationen, n: NH } = await jsonLesen(path.join(KI, 'stationen.json'), {});
+const { stationen, n: NH, t0 } = await jsonLesen(path.join(KI, 'stationen.json'), {});
 const orte = await jsonLesen(path.join(KI, 'orte.json'), {});
 if (!stationen?.length || !Object.keys(orte).length) { console.error('Zuerst: node tools/ki/messungen.mjs und node tools/ki/merkmale.mjs'); process.exit(1); }
+
+if (t0 !== T0) { console.error('Die Messungen haben einen anderen Beginn. Zuerst neu laden: node tools/ki/messungen.mjs'); process.exit(1); }
 
 const FV = ['wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m', 'temperature_2m', 'shortwave_radiation', 'cloud_cover', 'pressure_msl', 'temperature_700hPa', 'wind_speed_850hPa'];
 async function prognose(modell, s) {
@@ -64,7 +68,7 @@ for (const s of stationen) {
   if (!o) continue;
   let fc = await prognose(MODELL, s);
   if (!fc) continue;
-  // ICON-CH1 hat im Archiv keine Druckflächen: Höhenwind und Temperatur auf 700 hPa dann aus ICON-D2 am selben Ort
+  // ICON-CH1 und ECMWF haben im Archiv keine Druckflächen: Höhenwind und Temperatur auf 700 hPa dann aus ICON-D2 am selben Ort
   if (MODELL !== 'icon_d2' && !fc.temperature_700hPa.some(x => !Number.isNaN(x))) {
     const d2 = await prognose('icon_d2', s);
     if (d2) { fc.temperature_700hPa = d2.temperature_700hPa; fc.wind_speed_850hPa = d2.wind_speed_850hPa; }

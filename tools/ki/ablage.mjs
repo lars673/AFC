@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const KI = process.env.AFC_KI_DIR ? path.resolve(process.env.AFC_KI_DIR) : path.join(process.env.AFC_DATA_DIR ? path.resolve(process.env.AFC_DATA_DIR) : path.join(ROOT, 'data'), 'ki');
 export const H = 3600000, DAY = 86400000;
-/** Erste Stunde der Reihen: kurz vor dem Beginn des ICON-D2-Archivs (24.11.2022). */
-export const T0 = Date.UTC(2022, 10, 1);
+/** Erste Stunde der Reihen: 1.1.2020 (sieben Jahre Messungen und ECMWF; ICON-D2 beginnt am 24.11.2022). */
+export const T0 = Date.UTC(2020, 0, 1);
 export const nStunden = (bis = Date.now()) => Math.ceil((bis - T0) / H);
 export const FELDER = ['w', 'g', 'd', 'q'];
 

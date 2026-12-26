@@ -1,6 +1,6 @@
 #!/bin/bash
 # Wetter-KI: Messungen (MeteoSchweiz, SLF) und alte Prognosen (Open-Meteo) laden. Einmal starten und das
-# Fenster offen lassen, bis «Noch offen: 0» steht (rund 10 Tage; zuklappen ist erlaubt, es lädt danach weiter). Nach einem
+# Fenster offen lassen, bis «Noch offen: 0» steht (rund 18 Tage; zuklappen ist erlaubt, es lädt danach weiter). Nach einem
 # Neustart des Macs einfach nochmals starten. Nimmt höchstens 4000 Open-Meteo-Abrufe pro Tag; der Server auf Railway ist davon nicht betroffen.
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$APP_DIR" || exit 1
