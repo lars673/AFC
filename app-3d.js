@@ -636,7 +636,7 @@ function skyPick() {
   dlg('#msgDlg', `<div class="dlg-in"><div class="dlg-h"><h2 id="msgDlgT">Himmel über …</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
     <p class="fine" style="margin-top:0">Welcher Startplatz oben auf der Startseite zu sehen ist.</p>
     <div class="sky-opts">${row('', 'Automatisch', S.fav.size ? 'dein erster Favorit' : 'dein meistgeflogener oder der beste Start')}${opts.map(s => row(s.id, nm(s), `${s.alt} m${S.fav.has(s.id) ? ' · Favorit' : ' · bester Start ' + dayName(S.day).toLowerCase()}`)).join('')}</div>
-    <p class="fine">Weitere Startplätze mit dem Stern als Favorit merken. Das Bild lässt sich unter Profil › Darstellung ausschalten.</p></div>`);
+    <p class="fine">Weitere Startplätze mit dem Stern als Favorit merken. Das Bild lässt sich unter Einstellungen › Darstellung ausschalten.</p></div>`);
 }
 function skySet(id) {
   if (id) store.set('skySite', id); else store.del('skySite');

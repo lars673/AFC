@@ -21,13 +21,12 @@ function groupSet(j) {
   if (S.tab === 'group') { store.set('grpSeen', new Date().toISOString()); renderGroup(); }
   groupDot();
 }
-/** Punkt am Reiter, wenn andere etwas Neues geschrieben haben. */
+/** Punkt am Profil (und dort an der Zeile Gruppe), wenn andere etwas Neues geschrieben haben. */
 function groupDot() {
-  const b = $('.tabs [data-tab="group"]');
-  if (!b) return;
   const seen = store.get('grpSeen', '') || '';
   const fresh = (G.data?.posts || []).some(p => !p.mine && (p.at > seen || p.replies.some(r => !r.mine && r.at > seen)));
-  b.classList.toggle('has-new', (fresh || schoolUnseen().length > 0) && S.tab !== 'group');
+  const on = (fresh || schoolUnseen().length > 0) && S.tab !== 'group';
+  for (const b of [$('#meBtn'), $('#grpRow')]) b?.classList.toggle('has-new', on);
 }
 const GRP_ICON = { report: '🪂', plan: '📅', ask: '💬', warn: '⚠️', brief: '🎬' };
 /** Bester AFC-Score des Tages für einen Startplatz (aus dem geladenen Plan). */

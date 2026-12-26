@@ -389,7 +389,7 @@ const ST = { data: null, busy: false };
 async function loadStatus() {
   try { const r = await fetch('/api/status', { cache: 'no-store' }); if (r.ok) ST.data = await r.json(); } catch {}
   renderUpdBanner();
-  if (S.tab === 'profile') refreshStatus();
+  if (S.tab === 'settings') refreshStatus();
 }
 function updText(u) {
   const when = u.latest?.date ? new Date(u.latest.date).toLocaleDateString('de-CH') : '';
@@ -561,12 +561,11 @@ function refreshStatus() {
 }
 function renderProfile() {
   const el = $('#v-profile');
-  const log = store.get('log', []);
   const favs = [...S.fav].map(id => S.plan && siteById(id)).filter(Boolean);
   const goName = $('.tabs [data-tab="go"] span')?.textContent || 'Flugtag';
   el.innerHTML = `
     ${pilotCard()}
-    ${ANTWORT() ? `<div class="aw-more-tabs"><button type="button" class="aw-row" data-act="awgo" data-v="group"><span class="aw-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="9.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 20c.8-3.4 3-5 6-5s5.2 1.6 6 5M15.5 14.6c2.6-.3 4.6 1.2 5.5 4.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="aw-row-t"><b>Gruppe</b><span>Wer wo fliegen will, Flugschule</span></span></button><button type="button" class="aw-row" data-act="awgo" data-v="go"><span class="aw-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 12l4 4 10-10M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="aw-row-t"><b>${esc(goName)}</b><span>Flugtag planen mit Zug und Heimweg</span></span></button></div>` : ''}
+    <div class="aw-more-tabs"><button type="button" class="aw-row" id="grpRow" data-act="awgo" data-v="group"><span class="aw-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="9.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 20c.8-3.4 3-5 6-5s5.2 1.6 6 5M15.5 14.6c2.6-.3 4.6 1.2 5.5 4.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="aw-row-t"><b>Gruppe</b><span>Wer wo fliegen will, Flugschule</span></span></button>${goPlugin() ? '' : `<button type="button" class="aw-row" data-act="awgo" data-v="go"><span class="aw-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 12l4 4 10-10M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="aw-row-t"><b>${esc(goName)}</b><span>Flugtag planen mit Zug und Heimweg</span></span></button>`}<button type="button" class="aw-row" data-act="awgo" data-v="settings"><span class="aw-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.8" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><span class="aw-row-t"><b>Einstellungen</b><span>Ansicht, Sprache, Benachrichtigungen</span></span></button></div>
     ${surveyCard()}
     ${testCard()}
     ${refCard()}
@@ -576,17 +575,32 @@ function renderProfile() {
     ${ME.user ? `<div class="panel" id="persPanel">${persHtml()}</div>` : ''}
     <div class="panel"><h3>Favoriten</h3>
       ${favs.length ? favs.map(s => `<div class="srow" style="padding-left:0;padding-right:0"><button type="button" class="srow-main" data-act="site" data-id="${esc(s.id)}"><span class="srow-name">${esc(s.name)}</span><span class="srow-sub">${s.alt} m · ${esc(aspectText(s))}</span></button>${starBtn(s.id)}</div>`).join('') : '<p class="fine" style="margin:0">Noch keine Favoriten. Tippe in der Startplatz-Ansicht auf den Stern.</p>'}</div>
-    <h2 class="prof-h">App</h2>
-    <div class="panel"><h3>Benachrichtigungen</h3><div id="pushPanel">${pushHtml()}</div></div>
-    ${ME.user ? `<div class="panel"><h3>iPhone-Widget</h3><div id="wgPanel">${widgetHtml()}</div></div>` : ''}
-    <div class="panel"><h3>AFC und Updates</h3><div id="statusPanel">${statusHtml()}</div></div>
-    <div class="panel"><h3>Sprache</h3>
-      <div class="seg seg-lang" role="group" aria-label="Sprache">${Object.entries(window.AFCI18N?.sprachen || { de: 'Deutsch' }).map(([k, n]) => `<button type="button" translate="no" data-act="langset" data-v="${k}" lang="${k}" aria-pressed="${(window.AFCI18N?.lang || 'de') === k}">${n}</button>`).join('')}</div>
-      <p class="fine">Texte der App in Deutsch, Französisch, Italienisch oder Englisch. Namen von Orten und Startplätzen bleiben, wie sie sind.</p></div>
+    ${accountPanel()}`;
+  groupDot();
+  if (ME.user && (!PERS.data || PERS.level !== S.level) && !PERS.req) persLoad().then(() => { const x = $('#persPanel'); if (x) x.innerHTML = persHtml(); }).catch(() => {});
+  if (isAdminMe() && !ADM.data && !ADM.req) ADM.req = adminLoad().then(() => { if (S.tab === 'profile') renderProfile(); }).catch(() => {}).finally(() => { ADM.req = null; });
+}
+
+/* ---- Einstellungen: eigener Reiter (Lars 26.12.2026), damit man sieht, was sich alles ändern lässt. Das Persönliche bleibt im Profil. */
+const LAYOUTS = [
+  ['list', 'Listenansicht', 'Alle Gebiete als Liste, die Karte im eigenen Reiter.'],
+  ['antwort', 'Eine Antwort', 'Beim Öffnen steht gross, ob, wo, ab wann und warum. Alles andere kommt erst beim Antippen.'],
+  ['pilot', 'Pilotenansicht', 'Die Karte ist die Startseite, Score und Wetter schweben oben, die Liste lässt sich hochziehen. Mit eigener Schrift und ruhigeren Farben.']
+];
+/** Kleine Bilder der drei Ansichten: so sieht man vor dem Antippen, was man bekommt. */
+const LAY_ART = {
+  list: `<svg viewBox="0 0 60 84" aria-hidden="true"><rect width="60" height="84" rx="9" class="la-bg"/><path d="M0 9a9 9 0 0 1 9-9h42a9 9 0 0 1 9 9v17H0z" class="la-sky"/><path d="M0 26l12-9 9 6 13-12 11 10 7-4 8 6v3z" class="la-hill"/>${[33, 46, 59].map((y, i) => `<rect x="5" y="${y}" width="50" height="10" rx="3" class="la-card"/><rect x="9" y="${y + 3.7}" width="${[22, 16, 19][i]}" height="2.6" rx="1.3" class="la-t"/><rect x="43" y="${y + 2.4}" width="8" height="5.2" rx="2" class="la-s${i}"/>`).join('')}<rect x="8" y="75" width="44" height="5" rx="2.5" class="la-card"/></svg>`,
+  antwort: `<svg viewBox="0 0 60 84" aria-hidden="true"><rect width="60" height="84" rx="9" class="la-bg"/><path d="M0 9a9 9 0 0 1 9-9h42a9 9 0 0 1 9 9v47H0z" class="la-sky"/><path d="M0 50l12-13 9 8 13-16 11 13 7-6 8 9v11H0z" class="la-hill"/><rect x="6" y="9" width="40" height="6" rx="3" class="la-w"/><rect x="6" y="18" width="28" height="6" rx="3" class="la-w"/><rect x="6" y="28" width="20" height="2.6" rx="1.3" class="la-w"/><rect x="5" y="61" width="50" height="9" rx="3" class="la-card"/><rect x="8" y="75" width="44" height="5" rx="2.5" class="la-card"/></svg>`,
+  pilot: `<svg viewBox="0 0 60 84" aria-hidden="true"><rect width="60" height="84" rx="9" class="la-map"/><path d="M-1 58c14-10 18 4 30-8s18-6 32-18M-1 40c12-8 20 2 28-8s20-8 34-14" class="la-iso"/><circle cx="18" cy="42" r="3" class="la-s0"/><circle cx="41" cy="36" r="3" class="la-s1"/><circle cx="31" cy="53" r="3" class="la-s0"/><rect x="5" y="6" width="50" height="15" rx="5" class="la-card"/><rect x="9" y="10" width="9" height="7" rx="2.4" class="la-s0"/><rect x="22" y="12" width="24" height="2.6" rx="1.3" class="la-t"/><path d="M0 68a6 6 0 0 1 6-6h48a6 6 0 0 1 6 6v7a9 9 0 0 1-9 9H9a9 9 0 0 1-9-9z" class="la-card"/><rect x="24" y="65" width="12" height="1.8" rx=".9" class="la-t"/></svg>`
+};
+function renderSettings() {
+  const el = $('#v-settings'), log = store.get('log', []);
+  const lay = RUHIG() ? 'pilot' : ANTWORT() ? 'antwort' : 'list';
+  el.innerHTML = `
     <div class="panel"><h3>Darstellung</h3>
-      <div class="seg" role="group" aria-label="Ansicht">${[['list', 'Listenansicht'], ['antwort', 'Eine Antwort'], ['pilot', 'Pilotenansicht']].map(([k, n]) => `<button type="button" data-act="layoutset" data-v="${k}" aria-pressed="${k === (RUHIG() ? 'pilot' : ANTWORT() ? 'antwort' : 'list')}">${n}</button>`).join('')}</div>
-      <p class="fine" style="margin-bottom:10px">«Eine Antwort»: beim Öffnen gross ob, wo, ab wann und warum, alles andere erst beim Antippen. «Listenansicht»: Gebiete als Liste, Karte im eigenen Reiter. «Pilotenansicht»: die Karte ist die Startseite, Score und Wetter schweben oben, die Liste lässt sich hochziehen. Mit eigener Schrift und ruhigeren Farben.</p>
-      <div class="seg" role="group" aria-label="Darstellung">${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel'], ['sun', 'Sonne']].map(([k, n]) => `<button type="button" data-act="theme" data-v="${k}" aria-pressed="${S.theme === k}">${n}</button>`).join('')}</div>
+      <div class="lay-pick" role="group" aria-label="Ansicht">${LAYOUTS.map(([k, n]) => `<button type="button" data-act="layoutset" data-v="${k}" aria-pressed="${k === lay}">${LAY_ART[k]}<span>${n}</span></button>`).join('')}</div>
+      <p class="fine" style="margin-bottom:14px">${LAYOUTS.find(x => x[0] === lay)[2]}</p>
+      <div class="seg seg-fit" role="group" aria-label="Darstellung">${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel'], ['sun', 'Sonne']].map(([k, n]) => `<button type="button" data-act="theme" data-v="${k}" aria-pressed="${S.theme === k}">${n}</button>`).join('')}</div>
       <p class="fine">«Sonne»: grössere Schrift und starker Kontrast, gut lesbar draussen am Startplatz. Schnell ein- und ausschalten mit dem Sonnen-Knopf oben.</p>
       <details class="prof-more"${S.moreOpen ? ' open' : ''}><summary>Für Profis: Bewegung, 3D und Haptik</summary>
       <div class="seg" role="group" aria-label="Bewegung" style="margin-top:10px">${[['full', 'Volle Bewegung'], ['calm', 'Ruhig']].map(([k, n]) => `<button type="button" data-act="motion" data-v="${k}" aria-pressed="${(k === 'calm') === MO.calm}">${n}</button>`).join('')}</div>
@@ -599,8 +613,13 @@ function renderProfile() {
       <p class="fine">Look: «Hell mit Leuchten» lässt die Karte fast wie am Tag, Wind und Thermik leuchten trotzdem. «Nacht-Look» dunkelt alles stark ab. «Ohne Leuchten» zeigt die Karte in normalen Farben.</p>
       <div class="seg" role="group" aria-label="3D-Grafik" style="margin-top:10px">${[['old', 'Bewährt'], ['new', 'Neue 3D-Welt (Test)']].map(([k, n]) => `<button type="button" data-act="w3set" data-v="${k}" aria-pressed="${(k === 'new') === w3On()}">${n}</button>`).join('')}</div>
       <p class="fine">«Neue 3D-Welt»: echte Bäume, Häuser, Wolken und Licht (Three.js). Noch im Test: wenn es auf deinem Gerät ruckelt, wieder «Bewährt» wählen.</p></details></div>
+    <div class="panel"><h3>Sprache</h3>
+      <div class="seg seg-lang" role="group" aria-label="Sprache">${Object.entries(window.AFCI18N?.sprachen || { de: 'Deutsch' }).map(([k, n]) => `<button type="button" translate="no" data-act="langset" data-v="${k}" lang="${k}" aria-pressed="${(window.AFCI18N?.lang || 'de') === k}">${n}</button>`).join('')}</div>
+      <p class="fine">Texte der App in Deutsch, Französisch, Italienisch oder Englisch. Namen von Orten und Startplätzen bleiben, wie sie sind.</p></div>
+    <div class="panel"><h3>Benachrichtigungen</h3><div id="pushPanel">${pushHtml()}</div></div>
+    ${ME.user ? `<div class="panel"><h3>iPhone-Widget</h3><div id="wgPanel">${widgetHtml()}</div></div>` : ''}
     <div class="panel"><h3>Hilfe</h3><div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn sec" type="button" data-act="intro">Einführung nochmals ansehen</button>${ME.user ? '<button class="btn sec" type="button" data-act="feedback">Rückmeldung an Lars</button>' : ''}</div></div>
-    ${accountPanel()}
+    <div class="panel"><h3>AFC und Updates</h3><div id="statusPanel">${statusHtml()}</div></div>
     <details class="prof-tech" ${S.techOpen ? 'open' : ''}><summary><span class="prof-h">Technik und Daten</span><span class="fine">Verbrauch, was AFC gelernt hat, Datenquellen, Datenschutz</span></summary>
     <div class="panel"><h3>Verbrauch und Lernen</h3><div id="techPanel">${techHtml()}</div></div>
     <div class="panel"><h3>Datenquellen</h3>${sourcesHtml()}</div>
@@ -615,8 +634,6 @@ function renderProfile() {
   el.querySelector('.prof-tech')?.addEventListener('toggle', e => { S.techOpen = e.target.open; });
   el.querySelector('.prof-more')?.addEventListener('toggle', e => { S.moreOpen = e.target.open; });
   if (ME.user && !WG.data && !WG.req) WG.req = jsonPost('/api/me/widget', undefined, 'GET').then(j => { WG.data = j; const x = $('#wgPanel'); if (x) x.innerHTML = widgetHtml(); }).catch(() => {}).finally(() => { WG.req = null; });
-  if (ME.user && (!PERS.data || PERS.level !== S.level) && !PERS.req) persLoad().then(() => { const x = $('#persPanel'); if (x) x.innerHTML = persHtml(); }).catch(() => {});
-  if (isAdminMe() && !ADM.data && !ADM.req) ADM.req = adminLoad().then(() => { if (S.tab === 'profile') renderProfile(); }).catch(() => {}).finally(() => { ADM.req = null; });
 }
 
 /* ---- iPhone-Widget (lib/widget.js): bis zur App im App Store über die Gratis-App Scriptable */

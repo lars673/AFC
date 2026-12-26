@@ -489,7 +489,7 @@ async function deleteAccount() {
 }
 
 /* ---- Testphase: Rückmeldungen, «heute nicht gestartet», Umfrage */
-const TAB_NAMES = { decide: 'Entscheid', map: 'Karte', learn: 'Lernen', lage: 'Lage', day: 'Flugtag', get go() { return goOn() ? 'AFC Go' : 'Flugtag'; }, book: 'Flugbuch', profile: 'Profil' };
+const TAB_NAMES = { decide: 'Entscheid', map: 'Karte', learn: 'Lernen', lage: 'Lage', day: 'Flugtag', get go() { return goOn() ? 'AFC Go' : 'Flugtag'; }, book: 'Flugbuch', profile: 'Profil', settings: 'Einstellungen' };
 const FB_KINDS = { idea: ['Idee', 'Was fehlt dir, was würde AFC besser machen?'], bug: ['Fehler', 'Was ist passiert? Was hast du davor angetippt?'], forecast: ['Prognose', 'Wo lag AFC daneben? Startplatz, Tag, Uhrzeit, was war wirklich?'], praise: ['Lob', 'Was gefällt dir?'] };
 function feedbackForm(kind = 'idea') {
   const site = S.detailData?.site && $('#siteDlg').open ? S.detailData.site : null;

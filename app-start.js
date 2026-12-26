@@ -59,7 +59,7 @@ async function introFlight() {
 (async function init() {
   opener();
   const t = store.get('tab') === 'day' ? 'go' : store.get('tab');   // «Flugtag» heisst jetzt «AFC Go»
-  if (['decide', 'map', 'learn', 'go', 'book', 'group', 'profile'].includes(t)) { S.tab = t === 'map' && RUHIG() ? 'decide' : t; if (t === 'map' && RUHIG()) sheetSnap(0, true); }   // «lage» gibt es nicht mehr: dann Entscheid
+  if (['settings', 'decide', 'map', 'learn', 'go', 'book', 'group', 'profile'].includes(t)) { S.tab = t === 'map' && RUHIG() ? 'decide' : t; if (t === 'map' && RUHIG()) sheetSnap(0, true); }   // «lage» gibt es nicht mehr: dann Entscheid
   applyTheme();
   renderMe();
   // Wer schon angemeldet war, sieht den letzten Stand sofort, noch bevor das Netz antwortet (am Startplatz oft langsam).
@@ -89,7 +89,7 @@ async function introFlight() {
   // Zuerst einmal die Sprache, dann die Einführung
   const introDue = (store.get('intro') ?? 0) < INTRO_VER;
   if (introDue) { INTRO3D.after = INTRO3D.want; INTRO3D.want = false; }
-  setTimeout(() => askLang(() => { if (introDue && !$('#msgDlg').open && !$('#siteDlg').open) showIntro(0, INTRO_FIRST); }), Math.max(600, openerUntil - performance.now() + 150));
+  setTimeout(() => askLang(() => { if (introDue && !$('#msgDlg').open && !$('#siteDlg').open) showIntro(0, store.get('intro') === 2 ? INTRO_NEU : INTRO_FIRST); }), Math.max(600, openerUntil - performance.now() + 150));
   setInterval(() => { if (!document.hidden) { loadPlan(); loadWatch(); } }, 5 * 60000);
   setTimeout(() => groupLoad().catch(() => {}), 2500); setInterval(() => { if (!document.hidden && ME.user) groupLoad().catch(() => {}); }, 10 * 60000);
   if ('serviceWorker' in navigator) {

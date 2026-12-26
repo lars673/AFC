@@ -66,13 +66,20 @@ header.top { background: var(--top); color: var(--top-ink); padding-top: env(saf
 @media (max-width: 1160px) { .banner { margin: 10px 16px 0; } }
 
 /* Tabs */
-.tabs { position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(6, 1fr); background: var(--panel); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+.tabs { position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; display: grid; grid-auto-flow: column; grid-auto-columns: auto; background: var(--panel); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 .tabs button { min-height: 56px; background: none; border: 0; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 500; border-top: 3px solid transparent; }
 .tabs svg { width: 24px; height: 24px; }
+.tabs button span { white-space: nowrap; }
+/* AFC Go steht nur in der iPhone-App in der Leiste, sonst oben im Profil (wie die Gruppe) */
+.tabs [data-tab="go"] { display: none; }
+html.has-go .tabs [data-tab="go"] { display: flex; }
+/* Spalten so breit wie ihr Wort: der gewählte Reiter wirkt fett, ohne breiter zu werden (sonst rutschen die anderen) */
+@media (max-width: 759px) { .tabs button { padding: 0 2px; } .tabs button[aria-selected="true"] { font-weight: 500; -webkit-text-stroke: .45px currentColor; } }
+@media (max-width: 379px) { html.has-go .tabs button { font-size: 10px; } }   /* kleine iPhones mit AFC Go: sechs Reiter, auch auf Italienisch */
 .tabs button[aria-selected="true"] { color: var(--accent); border-top-color: var(--accent); font-weight: 700; }
 @media (min-width: 760px) {
   body { padding-bottom: 32px; }
-  .tabs { position: sticky; top: 61px; bottom: auto; max-width: 1120px; margin: 12px auto 0; border: 1px solid var(--line); border-radius: 10px; grid-template-columns: repeat(6, minmax(0, 150px)); padding: 0; z-index: 20; }
+  .tabs { position: sticky; top: 61px; bottom: auto; max-width: 1120px; margin: 12px auto 0; border: 1px solid var(--line); border-radius: 10px; grid-auto-columns: minmax(0, 170px); padding: 0; z-index: 20; }
   .tabs button { flex-direction: row; gap: 8px; font-size: 15px; border-top: 0; border-bottom: 3px solid transparent; min-height: 48px; }
   .tabs button[aria-selected="true"] { border-bottom-color: var(--accent); }
 }
@@ -480,6 +487,8 @@ dialog.dlg.closing::backdrop { animation: fade-out var(--t1) ease-in forwards; }
 .ia-go { fill: var(--go); } .ia-wait { fill: var(--check); } .ia-no { fill: var(--no); }
 .ia-card { fill: var(--panel); stroke: var(--line); } .ia-l1 { fill: var(--ink); opacity: .75; } .ia-l2 { fill: var(--muted); opacity: .45; }
 .ia-ico { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; } .ia-ink { stroke: var(--accent); } .ia-ink-f { fill: var(--accent); }
+.ia-sw { fill: var(--go); animation: ia-sw .35s var(--ease) var(--d, 0s) both; } .ia-sw.off { fill: var(--none); animation: none; } .ia-knob { fill: #fff; } .ia-knob.on { animation: ia-knob .35s var(--ease) var(--d, 0s) both; }
+@keyframes ia-sw { from { fill: var(--none); } } @keyframes ia-knob { from { transform: translateX(-12px); } }
 .ia-pop { animation: ia-pop var(--t3) var(--ease) var(--d, 0s) both; transform-box: fill-box; transform-origin: center; }
 @keyframes ia-pop { from { opacity: 0; transform: translateY(8px) scale(.94); } }
 .ia-arc { fill: none; stroke: var(--line); stroke-width: 2; stroke-dasharray: 4 5; }
@@ -717,6 +726,22 @@ main .panel.go-hero, :root:not([data-theme="sun"]) main .panel.go-hero { border:
 /* Profil: drei Bereiche, Technik eingeklappt */
 .prof-h { display: block; font: 700 15px/1.2 var(--f-num); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 18px 2px 8px; }
 #v-profile > .prof-h:first-child { margin-top: 4px; }
+/* Einstellungen: die Ansicht als kleines Bild wählen */
+.lay-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 2px 0 10px; }
+.lay-pick button { display: grid; justify-items: center; gap: 8px; padding: 10px 4px 9px; min-width: 0; border: 2px solid transparent; border-radius: 16px; background: var(--panel2); color: var(--ink); font: 600 13px/1.2 var(--f-body); text-align: center; cursor: pointer; transition: border-color var(--t1) var(--ease), transform var(--t1) var(--ease); }
+@media (max-width: 420px) { .lay-pick { gap: 6px; } .lay-pick button { padding-left: 1px; padding-right: 1px; } :root[data-theme="sun"] .lay-pick button { font-size: 12px; } .seg-fit { display: flex; } .seg-fit button { flex: 1 1 auto; padding: 0 6px; } }
+@media (max-width: 379px) {
+  .lay-pick button { font-size: 12px; } .prof-more .seg button { padding: 0 8px; }
+  :root[data-theme="sun"] .lay-pick button { font-size: 10.5px; } :root[data-theme="sun"] .lay-pick svg { width: 50px; height: 70px; }
+  :root[data-theme="sun"] .seg-fit { display: grid; grid-template-columns: 1fr 1fr; } :root[data-theme="sun"] .seg-fit button:nth-child(2) { border-right: 0; } :root[data-theme="sun"] .seg-fit button:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+}
+#v-settings .panel h3 { scroll-margin-top: 96px; }
+.lay-pick button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.lay-pick button:active { transform: scale(.97); }
+.lay-pick svg { width: 60px; height: 84px; border-radius: 9px; box-shadow: 0 0 0 1px var(--line), 0 4px 12px rgba(10,30,50,.10); }
+.la-bg { fill: var(--bg); } .la-sky { fill: #7fb2e0; } .la-hill { fill: #3f6f5a; } .la-w { fill: #fff; } .la-card { fill: var(--panel); stroke: var(--line); stroke-width: .6; } .la-t { fill: var(--muted); }
+.la-map { fill: #cfdcc6; } .la-iso { fill: none; stroke: #9db391; stroke-width: 1.2; }
+.la-s0 { fill: var(--go); } .la-s1 { fill: var(--check); } .la-s2 { fill: var(--no); }
 .prof-tech { margin: 18px 0 12px; }
 .prof-tech > summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 12px 40px 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; position: relative; min-height: 44px; }
 .prof-tech > summary::-webkit-details-marker { display: none; }
@@ -1055,7 +1080,9 @@ body.gated > header, body.gated > nav, body.gated > main, body.gated > .banner {
 
 /* Austausch unter den Piloten */
 .tabs button { position: relative; min-width: 0; }
-.tabs button.has-new::after { content: ""; position: absolute; top: 7px; left: calc(50% + 9px); width: 9px; height: 9px; border-radius: 50%; background: var(--no); box-shadow: 0 0 0 2px var(--panel); }
+.me-btn, .aw-row { position: relative; }
+.aw-row.has-new::after { content: ""; position: absolute; right: 18px; top: 50%; width: 9px; height: 9px; margin-top: -4px; border-radius: 50%; background: var(--no); }
+.me-btn.has-new::after { content: ""; position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--no); box-shadow: 0 0 0 2px var(--panel); }
 .grp-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .grp-top h3 { margin: 0; }
 .grp-sites { display: grid; }
@@ -2218,14 +2245,14 @@ html.pilotv body[data-tab="decide"] #mapSheet { position: fixed; left: 8px; righ
 html.pilotv body[data-tab="decide"] .map-msg { position: fixed; z-index: 615; left: 12px; right: 12px; top: auto; bottom: calc(var(--sheet-b, 84px) + var(--sheet-vis, 200px) + 76px); max-width: 460px; }
 
 /* Reiterleiste: fünf Reiter, die Marke in Enzian */
-@media (max-width: 759px) { html.pilotv .tabs { grid-template-columns: repeat(5, 1fr); } :root.pilotv:not([data-theme="sun"]) .tabs { background: var(--glass-ui); border-color: var(--glass-ui-line); } }
+@media (max-width: 759px) { :root.pilotv:not([data-theme="sun"]) .tabs { background: var(--glass-ui); border-color: var(--glass-ui-line); } }
 html.pilotv .tabs button[aria-selected="true"] { color: var(--accent); }
 html.pilotv .tabs button span { font-weight: 550; font-stretch: 92%; }
 
 /* Breite Bildschirme: Panel und Liste als ruhige Spalte links, Karte rechts daneben voll */
 @media (min-width: 900px) {
   html.pilotv body[data-tab="decide"] header.top { background: none; }
-  html.pilotv body[data-tab="decide"] .tabs { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); margin: 0; z-index: 650; grid-template-columns: repeat(5, auto); width: auto; max-width: none; }
+  html.pilotv body[data-tab="decide"] .tabs { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); margin: 0; z-index: 650; grid-auto-columns: auto; width: auto; max-width: none; }
   html.pilotv body[data-tab="decide"] .tabs button { padding: 0 16px; }
   html.pilotv .home-top { left: 16px; right: auto; width: 400px; top: 72px; }
   html.pilotv .home-sheet { left: 16px; right: auto; width: 400px; margin: 0; top: calc(var(--home-top-end, 330px) + 8px); bottom: 16px; height: auto; transform: none !important; }
@@ -2627,10 +2654,6 @@ html.pilotv #mapSheet:has(.rt-kv), html.pilotv #mapSheet:has(.rt-hint) { max-hei
 
 /* ---- «Eine Antwort» (Entwurf 26.12.2026): oben eine grosse, ruhige Antwort über dem Himmelsbild, darunter nur das Nötigste.
    Wie die Wetter-App des iPhones: ein Bild, eine Aussage, Details erst beim Antippen. */
-html.antwort .tabs { grid-template-columns: repeat(4, 1fr); }
-html.antwort .tabs [data-tab="go"], html.antwort .tabs [data-tab="group"] { display: none; }
-html.antwort.has-go .tabs { grid-template-columns: repeat(5, 1fr); } html.antwort.has-go .tabs [data-tab="go"] { display: flex; order: 5; }
-@media (min-width: 760px) { html.antwort .tabs { grid-template-columns: repeat(4, minmax(0, 150px)); } }
 .aw { margin: -14px -16px 0; position: relative; }
 .aw .aw-hero { height: clamp(430px, 66vh, 640px); margin: 0; border-radius: 0 0 30px 30px; box-shadow: 0 14px 40px rgba(10,30,50,.16); }
 .aw .aw-hero .sky-hud { display: none; }               /* Antwort und Gründe ersetzen die Zahlen des Himmelsbilds */
@@ -2681,7 +2704,6 @@ html.antwort #v-decide > .fine { margin-top: 14px; }
 @media (prefers-reduced-motion: reduce) { .aw-chip-wait { animation: none; } .aw-day { transition: none; } }
 .aw-where b small { margin-left: 8px; padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,.2); font: 600 12px/1.3 var(--f-body); vertical-align: 4px; letter-spacing: .02em; }
 .aw > .hl-fehler, .aw > .fine { padding: 0 18px; margin-top: 8px; }
-html.antwort .tabs [data-tab="book"] { order: 3; } html.antwort .tabs [data-tab="learn"] { order: 4; }
 html.antwort .dabs { padding: 12px 14px; } html.antwort .dabs h3, html.antwort .dabs h2 { font-size: 17px; }
 .aw > .gw, .aw > .storm-home { margin: 12px 16px 0; }
 @media (min-width: 760px) { .aw > .gw, .aw > .storm-home { margin: 12px 0 0; } }

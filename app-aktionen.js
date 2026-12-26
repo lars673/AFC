@@ -5,6 +5,7 @@
 // Nur Zähler (welcher Reiter wie lange, welche Funktion wie oft), nur an den eigenen AFC-Server,
 // keine Inhalte, keine Klickspur, keine Fremdanbieter. Lars sieht sie unter Testphase › Nutzung.
 const FEATS = {
+  'ansicht-antwort': 'Ansicht «Eine Antwort» (Besuche)', 'ansicht-pilot': 'Pilotenansicht (Besuche)',
   site: 'Startplatz geöffnet', compare: 'Vergleichen', week: 'Wochenblick', film: 'Tagesfilm', windnow: 'Wind jetzt', site3d: '3D-Startplatz', region3d: '3D-Region',
   replay: '3D-Flug-Replay', v3dpov: 'Pilotensicht', duelplay: 'Vergleich animiert', brief: 'Briefing-Clip', briefall: 'Briefing Favoriten', dayclip: 'Tagesclip', recap: 'Saison-Rückblick',
   layers: 'Kartenebenen', wind: 'Wind-Ebene', thermal: 'Thermik-Ebene', obsttoggle: 'Kabel-Ebene', airtoggle: 'Luftraum', route: 'Route', locate: 'Mein Standort',
@@ -93,6 +94,7 @@ function useStart() {
   const ex = store.get('useExit');
   if (ex?.w) { useAdd('exit', ex.w); store.del('useExit'); }
   useAdd('sess', 'all', 1);
+  if (RUHIG() || ANTWORT()) useAdd('feat', RUHIG() ? 'ansicht-pilot' : 'ansicht-antwort');   // welche Ansicht gewählt ist, einmal pro Besuch
 }
 function useInit() {
   useStart(); useTab(S.tab || 'decide');
@@ -120,7 +122,7 @@ function setTab(t) {
   skyWake();
   if (t === (RUHIG() ? 'decide' : 'map')) setTimeout(() => M.map?.invalidateSize(), 120);
   liveLoad();
-  if (t === 'profile') loadStatus();
+  if (t === 'settings') loadStatus();
   if (t === 'group') groupLoad().catch(() => {});
   const back = was !== t && TABY.get(t);
   window.scrollTo({ top: back && Date.now() - back.at < 600000 ? back.y : 0, behavior: was === t && !noMotion() ? 'smooth' : 'auto' });   // gleicher Reiter nochmals: weich nach oben
@@ -208,7 +210,7 @@ document.addEventListener('click', async e => {
     case 'invcopy': try { await navigator.clipboard.writeText(ADM.share.text); toast(ADM.share.toast || 'Kopiert. Jetzt in WhatsApp einfügen.'); } catch { prompt('Kopieren:', ADM.share.text); } break;
     case 'day': goDay(Number(b.dataset.i)); if (b.classList.contains('hl-next')) window.scrollTo({ top: 0, behavior: noMotion() ? 'auto' : 'smooth' }); break;
     case 'reload': loadPlan(true); break;
-    case 'sources': setTab('profile'); setTimeout(() => $$('#v-profile .panel h3').find(h => h.textContent === tl('Datenquellen'))?.scrollIntoView({ behavior: 'smooth' }), 80); break;
+    case 'sources': S.techOpen = true; setTab('settings'); setTimeout(() => $$('#v-settings .panel h3').find(h => h.textContent === tl('Datenquellen'))?.scrollIntoView({ behavior: 'smooth' }), 80); break;
     case 'toggle': S.open.has(id) ? S.open.delete(id) : S.open.add(id); store.set('open', [...S.open]); S.justOpen = S.open.has(id) ? id : null; renderDecide(); S.justOpen = null; break;
     case 'site': $('#mapSheet').hidden = true; openSite(id); break;
     case 'closesite': closeDlg($('#siteDlg')); break;
@@ -328,7 +330,7 @@ document.addEventListener('click', async e => {
     case 'site3d': open3dSite(id); break;
     case 'skypick': skyPick(); break;
     case 'skyset': skySet(id); break;
-    case 'skyset3d': store.set('skyLive', b.dataset.v === 'on'); if (b.dataset.v !== 'on') skyEnd(); renderProfile(); break;
+    case 'skyset3d': store.set('skyLive', b.dataset.v === 'on'); if (b.dataset.v !== 'on') skyEnd(); renderSettings(); break;
     case 'replay': lbLoad().then(() => open3dFlight(id)).catch(err => toast(errTxt(err))); break;
     case 'ffopen': lbLoad().then(() => ffOpen(id)).catch(err => toast(errTxt(err))); break;
     case 'ffplay': if (FFM.film && !FFM.busy) { FFM.film.seek(0); FFM.film.play(); } break;
@@ -468,7 +470,7 @@ document.addEventListener('click', async e => {
     case 'flugtag': case 'fthome': case 'ftpick': case 'fthere': case 'ftmode': case 'ftics': case 'ftshare': case 'ftroute': case 'ftmorgen': ftAction(a, b); break;
     case 'thermal': { const m = b.dataset.mode; T.modes.has(m) ? T.modes.delete(m) : T.modes.add(m); if (m === 'thermal') { if (T.modes.has('thermal')) T.modes.add('sun'); else T.modes.delete('sun'); }   // Sonne und Schatten gehören zur Thermik und folgen der Tageszeit (Lars 2026-11-26)
       store.set('thermal', [...T.modes]); updateThermal(); break; }
-    case 'logdel': { const log = store.get('log', []); log.splice(Number(b.dataset.i), 1); store.set('log', log); renderProfile(); break; }
+    case 'logdel': { const log = store.get('log', []); log.splice(Number(b.dataset.i), 1); store.set('log', log); renderSettings(); break; }
     case 'export': {
       try {
         const r = await fetch('/api/privacy/export', { headers: { 'X-AFC-Client': clientId } });
@@ -483,7 +485,7 @@ document.addEventListener('click', async e => {
       try {
         const r = await fetch('/api/privacy/delete', { method: 'DELETE', headers: { 'X-AFC-Client': clientId } });
         if (!r.ok) throw new Error('Fehler ' + r.status);
-        store.del('log'); toast('Daten gelöscht'); renderProfile();
+        store.del('log'); toast('Daten gelöscht'); renderSettings();
       } catch (err) { toast('Löschen fehlgeschlagen: ' + errTxt(err)); }
       break;
     }

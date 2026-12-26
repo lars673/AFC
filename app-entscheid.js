@@ -11,10 +11,9 @@ function render() {
   document.body.dataset.tab = S.tab;
   document.body.classList.toggle('col-off', RUHIG() && !!store.get('colOff', false));
   document.documentElement.classList.toggle('antwort', ANTWORT()); document.documentElement.classList.toggle('has-go', typeof goPlugin === 'function' && !!goPlugin());   // in der iPhone-App bleibt AFC Go als Reiter (Flugkarte im Flug)
-  if (ANTWORT() && ['go', 'group'].includes(S.tab) && !S.awTabOk) S.awTabOk = true;   // über Profil erreichbar, Reiter bleiben ausgeblendet
   $('#daybar').hidden = !S.plan || (RUHIG() ? !onMap() : ANTWORT() ? S.tab !== 'map' : !['decide', 'map'].includes(S.tab));
   if (S.plan) renderDaybar();
-  for (const t of ['decide', 'learn', 'go', 'book', 'group', 'profile']) $('#v-' + t).hidden = S.tab !== t;
+  for (const t of ['decide', 'learn', 'go', 'book', 'group', 'profile', 'settings']) $('#v-' + t).hidden = S.tab !== t;
   $('#v-map').hidden = !onMap(); $('#homeTop').hidden = $('#homeSheet').hidden = !(RUHIG() && onMap());
   $$('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
   tabMark();
@@ -23,6 +22,7 @@ function render() {
   else if (S.tab === 'learn') window.AFCLearnUI?.render($('#v-learn'));
   else if (S.tab === 'go') renderGo();
   else if (S.tab === 'profile') renderProfile();
+  else if (S.tab === 'settings') renderSettings();
   else if (S.tab === 'book') renderBook();
   else if (S.tab === 'group') renderGroup();
   if (S.plan && !S.shown) { S.shown = true; S.liveAt = performance.now(); useSpeed('start', S.liveAt); lively(0, null, true); setTimeout(() => (window.requestIdleCallback || setTimeout)(karteVorladen, { timeout: 3000 }), 4000); }   // erst nach dem Startbild: Karte still vorladen   // erster Stand nach dem Öffnen: Karten gleiten herein, Scores zählen hoch
@@ -435,7 +435,7 @@ function renderDecide() {
 /* ---- «Eine Antwort» (13.12, 26.12.2026, Lars: «die App viel einfacher», «nirgends ein Delay»). Beim Öffnen steht oben
    gross eine einzige Antwort: ob, wo, ab wann und warum. Das Himmelsbild zeigt genau diesen Startplatz. Darunter nur der Tag,
    zwei, drei weitere gute Startplätze und ein Knopf zu allen Gebieten. Alles andere kommt erst beim Antippen.
-   Nur Anzeige: Score und Regeln bleiben gleich. Einschalten: Profil › Darstellung oder /?antwort=1 (zum Ansehen). */
+   Nur Anzeige: Score und Regeln bleiben gleich. Einschalten: Einstellungen › Darstellung oder /?antwort=1 (zum Ansehen). */
 const ANTWORT = () => store.get('start') === 'antwort' && !RUHIG();
 const AW = { site: null, id: null, d: null, at: 0, busy: false };
 /** Welcher Startplatz die Antwort ist: ein Favorit, wenn er fast so gut ist wie der beste (höchstens 8 Punkte darunter,
@@ -548,7 +548,7 @@ function awPageHtml(h, favSites, tops, rest, shown, areas, okN, clipBtn, near) {
 const RUHIG = () => store.get('layout') === 'pilot';
 const onMap = () => (RUHIG() ? S.tab === 'decide' : S.tab === 'map');
 /**
- * Ansicht umsetzen (Profil › Darstellung): «Listenansicht» wie bisher, «Pilotenansicht» mit der Karte als Startseite.
+ * Ansicht umsetzen (Einstellungen › Darstellung): «Listenansicht» wie bisher, «Pilotenansicht» mit der Karte als Startseite.
  * Die Tagesleiste, die Liste und die Wind-Reihen wandern dafür an ihren Platz; alles andere steuert html.ruhig im CSS.
  */
 let LAYOUT_ON = null;

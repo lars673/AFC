@@ -34,7 +34,7 @@ function ask({ title, text, ok = 'OK', danger = false, cancel = 'Abbrechen' }) {
   });
 }
 /* ---- Kurze Einführung beim ersten Öffnen (später unter Profil nochmals aufrufbar) */
-const INTRO_VER = 2;
+const INTRO_VER = 3;
 const INTRO_ART = {
   score: `<svg viewBox="0 0 240 120" aria-hidden="true"><g class="ia-ring"><circle cx="60" cy="60" r="38" class="ia-bg"/><circle cx="60" cy="60" r="38" pathLength="100" class="ia-fg"/></g><text x="60" y="71" class="ia-num">84</text>
     <g class="ia-pop" style="--d:.5s"><rect x="124" y="20" width="100" height="22" rx="6" class="ia-go"/><text x="174" y="36" class="ia-t">ab 80 gut</text></g>
@@ -51,6 +51,8 @@ const INTRO_ART = {
     ${[0, 1, 2, 3, 4, 5].map(i => `<rect x="${98 + i * 8}" y="${86 - [10, 16, 20, 14, 8, 5][i]}" width="6" height="${[10, 16, 20, 14, 8, 5][i]}" rx="1.5" class="ia-bar ${i < 4 ? 'ia-go' : 'ia-wait'}" style="--d:${0.5 + i * 0.1}s"/>`).join('')}
     <rect x="98" y="98" width="44" height="4" rx="2" class="ia-l2"/><rect x="98" y="98" width="44" height="4" rx="2" class="ia-prog"/>
     <g class="ia-pop" style="--d:1.2s"><circle cx="190" cy="40" r="15" class="ia-card"/><path d="M185 40h10M191 35l5 5-5 5" class="ia-ico ia-ink"/></g><g class="ia-pop" style="--d:1.45s"><circle cx="50" cy="74" r="15" class="ia-card"/><path d="M45 69v10l9-5z" class="ia-ink-f"/></g></svg>`,
+  set: `<svg viewBox="0 0 240 120" aria-hidden="true">${[['ia-l1', 74], ['ia-l1', 52], ['ia-l1', 64]].map(([c, w], i) => `<g class="ia-pop" style="--d:${0.1 + i * 0.2}s"><rect x="40" y="${6 + i * 28}" width="160" height="23" rx="8" class="ia-card"/><rect x="52" y="${14.5 + i * 28}" width="${w}" height="6" rx="3" class="${c}"/><rect x="164" y="${10.5 + i * 28}" width="26" height="14" rx="7" class="ia-sw${i === 1 ? ' off' : ''}" style="--d:${0.7 + i * 0.25}s"/><circle cx="${i === 1 ? 171 : 183}" cy="${17.5 + i * 28}" r="5" class="ia-knob${i === 1 ? '' : ' on'}" style="--d:${0.7 + i * 0.25}s"/></g>`).join('')}
+    <g class="ia-pop" style="--d:.8s"><rect x="40" y="92" width="160" height="24" rx="12" class="ia-card"/>${[60, 88, 116, 144].map(x => `<circle cx="${x}" cy="104" r="3.5" class="ia-l2"/>`).join('')}<circle cx="178" cy="104" r="10" class="ia-ink-f"/><path d="M173 101h4M182 101h1M173 107h1M179 107h4" class="ia-ico" style="stroke-width:1.6"/><circle cx="179.5" cy="101" r="1.9" class="ia-ico" style="stroke-width:1.5"/><circle cx="176.5" cy="107" r="1.9" class="ia-ico" style="stroke-width:1.5"/></g></svg>`,
   test: `<svg viewBox="0 0 240 120" aria-hidden="true"><g class="ia-pop" style="--d:.1s"><path d="M40 20h110a10 10 0 0 1 10 10v34a10 10 0 0 1-10 10H78l-18 16V74H40a10 10 0 0 1-10-10V30a10 10 0 0 1 10-10z" class="ia-card"/><rect x="46" y="34" width="70" height="6" rx="3" class="ia-l1"/><rect x="46" y="48" width="98" height="5" rx="2.5" class="ia-l2"/></g>
     <g class="ia-pop" style="--d:.55s"><path d="M200 46h-78a10 10 0 0 0-10 10v30a10 10 0 0 0 10 10h56l16 14V96h6a10 10 0 0 0 10-10V56a10 10 0 0 0-10-10z" class="ia-go"/><path d="M146 71l8 8 16-17" class="ia-ico"/></g></svg>`
 };
@@ -60,22 +62,28 @@ const INTRO = [
   ['Die Karte lebt', 'Auf der Karte lässt der Play-Knopf den ganzen Tag ablaufen: Sonne und Schatten wandern, die Thermik baut auf, der Wind fliesst dem Gelände entlang. Tippe irgendwo hin, dann erklärt AFC, warum es dort steigt oder nicht. «3D» zeigt denselben Tag als Überflug mit Wolken und Nebelmeer, mit «Route» planst du eine Strecke von A nach B.', 'film'],
   ['Startplatz und Flug in 3D', 'Bei jedem Startplatz zeigt «In 3D ansehen» den Berg mit Kabeln, Lee, Wind und der Landevolte. Im Flugbuch fliegst du einen Flug mit IGC-Datei nochmals ab und siehst, wo die Prognose gestimmt hat. Mit «+ Flug» fliegen weitere eigene Flüge oder die IGC-Dateien deiner Kollegen gleichzeitig mit.', 'd3'],
   ['Briefing in 15 Sekunden', 'Merke dir deine Startplätze mit dem Stern. «Briefing» zeigt für jeden einen kurzen Film mit Score, bestem Fenster und den wichtigsten Gründen. Du kannst ihn als Video sichern oder in der Gruppe teilen. Im Flugbuch macht «Rückblick» aus deinem Flugjahr einen Film, und «Vergleichen» lässt zwei Startplätze Stunde für Stunde gegeneinander laufen.', 'brief'],
+  ['Stell AFC auf dich ein', 'Unter «Einstellungen» in der Leiste wählst du die Ansicht der Startseite, hell oder dunkel, die Sprache und worüber AFC dich benachrichtigt. Unter «Für Profis» kommen Bewegung, 3D und Haptik dazu.', 'set'],
   ['Testphase: deine Rückmeldung zählt', 'Unter «Profil» trägst du Erfahrung und Schirm ein, daraus wählt AFC deine Grenzen. Beim Sprechblasen-Knopf oben rechts schickst du Lars jederzeit eine Idee oder einen Fehler, und nach jedem Flug fragt AFC kurz, ob die Prognose gestimmt hat. AFC ersetzt nie deine eigene Beurteilung am Startplatz.', 'test']
 ];
-// Erster Start: nur das Wichtigste in drei kurzen Schritten. Die ganze Tour bleibt unter Profil › Hilfe.
+// Erster Start: nur das Wichtigste in vier kurzen Schritten. Die ganze Tour bleibt unter Einstellungen › Hilfe.
 const INTRO_FIRST = [
   ['Willkommen bei AFC', 'Jeder Startplatz bekommt stündlich einen Score. Ab 80 sieht es gut aus, ab 55 nur mit Vorsicht, darunter besser am Boden bleiben.', 'score'],
   ['Immer mit Begründung', 'Tippe auf einen Startplatz. Unter «Kurz erklärt» steht, warum es passt oder nicht.', 'why'],
+  ['Stell AFC auf dich ein', 'Unter «Einstellungen» in der Leiste wählst du Ansicht, hell oder dunkel, Sprache und Benachrichtigungen. Du kannst alles jederzeit wieder ändern.', 'set'],
   ['Deine Rückmeldung zählt', 'Nach jedem Flug fragt AFC kurz, ob die Prognose gestimmt hat. AFC ersetzt nie deine eigene Beurteilung am Startplatz.', 'test']
 ];
-/** Einmal beim ersten Öffnen: in welcher Sprache? Später unter Profil › Sprache änderbar.
+// Wer die Einführung schon kennt, sieht nach dem Umbau der Leiste einmal nur, was neu ist.
+const INTRO_NEU = [
+  ['Neu: Einstellungen in der Leiste', 'Ansicht, hell oder dunkel, Sprache und Benachrichtigungen findest du jetzt unter «Einstellungen» in der Leiste. Gruppe und Flugtag sind neu im Profil, oben rechts.', 'set']
+];
+/** Einmal beim ersten Öffnen: in welcher Sprache? Später unter Einstellungen › Sprache änderbar.
  * Der Dialog steht in allen Sprachen (wer kein Deutsch kann, soll ihn verstehen) und wird nicht übersetzt. */
 function askLang(then) {
   if (ME.gate) { setTimeout(() => askLang(then), 1500); return; }   // erst nach Anmeldung und Nutzungsbedingungen
   if (!window.AFCI18N || store.get('lang') || store.get('langAsked')) { then?.(); return; }
   const cur = AFCI18N.lang;
   const d = dlg('#msgDlg', `<div class="dlg-in lang-ask" translate="no"><div class="dlg-h"><h2 id="msgDlgT">Sprache · Langue · Lingua · Language</h2></div>
-    <p class="fine" style="margin:0 0 14px">Du kannst sie später im Profil ändern. · Modifiable plus tard dans le profil. · Modificabile più tardi nel profilo. · You can change it later in your profile.</p>
+    <p class="fine" style="margin:0 0 14px">Du kannst sie später in den Einstellungen ändern. · Modifiable plus tard dans les réglages. · Modificabile più tardi nelle impostazioni. · You can change it later in the settings.</p>
     <div class="lang-ask-list">${Object.entries(AFCI18N.sprachen).map(([k, n]) => `<button type="button" class="btn${k === cur ? '' : ' sec'}" data-lang="${k}" lang="${k}">${n}</button>`).join('')}</div></div>`);
   d.querySelector(`[data-lang="${cur}"]`)?.focus({ preventScroll: true });   // Fokus auf der erkannten Sprache, nicht auf «Deutsch»
   d.onclick = e => {
@@ -92,19 +100,20 @@ function showIntro(i = 0, list = INTRO) {
   if (ME.gate === 'terms') { setTimeout(() => showIntro(i, list), 1500); return; }   // erst nach Annahme der Nutzungsbedingungen
   const L = list, last = i === L.length - 1, [t, x, art] = L[i];
   if (L === INTRO_FIRST) useAdd('flow', 'intro' + (i + 1));
-  const needProfile = store.get('pilot')?.flights == null;
+  const needProfile = L !== INTRO_NEU && store.get('pilot')?.flights == null;
   const d = dlg('#msgDlg', `<div class="dlg-in intro"><div class="dlg-h"><h2 id="msgDlgT">${esc(t)}</h2><button class="x-btn" type="button" data-intro="end" aria-label="Schliessen">×</button></div>
     <div class="intro-art">${INTRO_ART[art] || ''}</div>
     <p>${esc(x)}</p>
-    <div class="intro-dots" aria-label="Schritt ${i + 1} von ${L.length}">${L.map((_, k) => `<span class="${k === i ? 'on' : ''}"></span>`).join('')}</div>
-    <div class="btn-row">${i ? `<button class="btn sec" type="button" data-intro="${i - 1}">Zurück</button>` : `<button class="btn sec" type="button" data-intro="end">Überspringen</button>`}<button class="btn" type="button" data-intro="${last ? (needProfile ? 'profile' : 'end') : i + 1}" autofocus>${last ? (needProfile ? 'Kurz einrichten' : 'Los gehts') : 'Weiter'}</button></div></div>`);
+    ${L.length > 1 ? `<div class="intro-dots" aria-label="Schritt ${i + 1} von ${L.length}">${L.map((_, k) => `<span class="${k === i ? 'on' : ''}"></span>`).join('')}</div>` : ''}
+    <div class="btn-row">${L === INTRO_NEU ? '<button class="btn sec" type="button" data-intro="settings">Einstellungen öffnen</button>' : i ? `<button class="btn sec" type="button" data-intro="${i - 1}">Zurück</button>` : `<button class="btn sec" type="button" data-intro="end">Überspringen</button>`}<button class="btn" type="button" data-intro="${last ? (needProfile ? 'profile' : 'end') : i + 1}" autofocus>${last ? (needProfile ? 'Kurz einrichten' : 'Los gehts') : 'Weiter'}</button></div></div>`);
   d.onclick = e => {
     const b = e.target.closest('[data-intro]'); if (!b) return;
     const v = b.dataset.intro;
     if (/^\d+$/.test(v)) return showIntro(Number(v), L);
     d.onclick = null; store.set('intro', INTRO_VER); closeDlg(d);
     if (L === INTRO_FIRST) useAdd('flow', last ? 'intro-done' : 'intro-skip');
-    if (INTRO3D.after && v !== 'profile') { INTRO3D.after = false; INTRO3D.want = true; setTimeout(introFlight, 450); }   // nach der Einführung einmal ins Tal fliegen
+    if (INTRO3D.after && v !== 'profile' && v !== 'settings') { INTRO3D.after = false; INTRO3D.want = true; setTimeout(introFlight, 450); }   // nach der Einführung einmal ins Tal fliegen
+    if (v === 'settings') setTab('settings');
     if (v === 'profile') { if (ME.user) setTimeout(quickStart, 300); else setTab('profile'); }
   };
   d.onclose = () => store.set('intro', INTRO_VER);
@@ -584,7 +593,7 @@ async function toggleWatch(id) {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'Fehler ' + r.status);
     WT.list = j.watches; WT.devices = j.devices;
-    toast(!on ? 'Wächter beendet' : j.devices ? 'Wächter aktiv. AFC meldet sich, wenn es kippt.' : 'Wächter aktiv, aber noch kein Gerät für Benachrichtigungen angemeldet (Profil › Benachrichtigungen).');
+    toast(!on ? 'Wächter beendet' : j.devices ? 'Wächter aktiv. AFC meldet sich, wenn es kippt.' : 'Wächter aktiv, aber noch kein Gerät für Benachrichtigungen angemeldet (Einstellungen › Benachrichtigungen).');
     if (S.detailData?.site?.id === id) renderSite();
     if (S.tab === 'decide') renderDecide();
   } catch (err) { toast('Nicht geklappt: ' + errTxt(err)); }
