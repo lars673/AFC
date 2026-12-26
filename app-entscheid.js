@@ -432,7 +432,7 @@ function renderDecide() {
   renderLage();
   skyMount(h);
 }
-/* ---- «Eine Antwort» (Entwurf 26.12.2026, Lars: «die App viel einfacher», «nirgends ein Delay»). Beim Öffnen steht oben
+/* ---- «Eine Antwort» (13.12, 26.12.2026, Lars: «die App viel einfacher», «nirgends ein Delay»). Beim Öffnen steht oben
    gross eine einzige Antwort: ob, wo, ab wann und warum. Das Himmelsbild zeigt genau diesen Startplatz. Darunter nur der Tag,
    zwei, drei weitere gute Startplätze und ein Knopf zu allen Gebieten. Alles andere kommt erst beim Antippen.
    Nur Anzeige: Score und Regeln bleiben gleich. Einschalten: Profil › Darstellung oder /?antwort=1 (zum Ansehen). */
