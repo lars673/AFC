@@ -2339,7 +2339,9 @@ html.pilotv .c-only, html.pilotv .tabs [data-tab="map"], html.pilotv .bar-fold {
 :root:not([data-theme="sun"]) .has-hero .hl-hero.sky { height: clamp(270px, 46vh, 420px); }
 .sky-slot { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
 .sky-snap, .sky-stage { position: absolute; inset: 0; width: 100%; height: 100%; }
-.sky-snap { z-index: 0; object-fit: cover; display: block; animation: sky-in .5s var(--ease) both; }
+.sky-snap { z-index: 0; object-fit: cover; display: block; transform-origin: 50% 62%; animation: sky-in .35s var(--ease) both, sky-settle 3.4s cubic-bezier(.22,.7,.25,1) both; }
+/* Das gemerkte Bild setzt sich sacht (kein starres Standbild), bis das lebende Bild darüber blendet */
+@keyframes sky-settle { from { transform: scale(1.05); } to { transform: none; } }
 .sky-stage { z-index: 1; opacity: 0; transition: opacity .9s var(--ease); }   /* über dem gemerkten Bild: echtes Überblenden */
 .sky-slot.on .sky-stage { opacity: 1; }
 .sky-stage .v3d-c { cursor: grab; touch-action: pan-y; }
@@ -2369,7 +2371,7 @@ html.pilotv .c-only, html.pilotv .tabs [data-tab="map"], html.pilotv .bar-fold {
 .sky-opt b { font-size: 16px; } .sky-opt span { font-size: 13.5px; color: var(--muted); }
 @keyframes sky-in { from { opacity: 0; } }
 @keyframes sky-pulse { 70% { box-shadow: 0 0 0 7px rgba(95,242,154,0); } 100% { box-shadow: 0 0 0 0 rgba(95,242,154,0); } }
-@media (prefers-reduced-motion: reduce) { .sky-live-dot { animation: none; } .sky-stage { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .sky-live-dot, .sky-snap { animation: none; } .sky-stage { transition: none; } }
 
 /* ---- Blick vom Start (Dezember 2026): bildschirmfüllend wie eine Webcam knapp hinter dem Startplatz.
    Oben links der Stempel der Kamera (LIVE oder PROGNOSE, Ort, Zeit), unten der Wind in Worten und die Zeit. */

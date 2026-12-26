@@ -4498,4 +4498,11 @@
 "{0} Gerechnet mit {1} (Gleitzahl {2}, {3} km/h){4}. {5} {6} {7} Die Route ist eine Planung, kein Fluginstrument. {8}":"{0} Calculated with {1} (glide ratio {2}, {3} km/h){4}. {5} {6} {7} The route is a plan, not a flight instrument. {8}",
 "Im Rückblick war AFC hier noch nicht streng genug oder ist noch nicht fertig geprüft. Darum zeigt es höchstens {0} Punkte, also nie mehr als «Prüfen».":"In our look back, AFC was not yet strict enough here, or the check is not finished. That is why it shows at most {0} points, never more than “Check”.",
 "Region in der Testphase.":"Region in test phase.",
-"Region noch in der Testphase: Score höchstens 79, Wind und Wetter vor Ort besonders genau prüfen":"Region still in test phase: score 79 at most, check wind and weather on site with extra care"}
+"Region noch in der Testphase: Score höchstens 79, Wind und Wetter vor Ort besonders genau prüfen":"Region still in test phase: score 79 at most, check wind and weather on site with extra care",
+"Reiter wechseln":"Switch tab",
+"Startbild lebt":"Start image is live",
+"Startplatz öffnen":"Open launch",
+"Startseite steht":"Start page ready",
+"Tag wechseln":"Switch day",
+"Ziel: alles, was man öffnet, unter 1 Sekunde, jeder Fingertipp unter 0,1 Sekunden.":"Goal: everything you open under 1 second, every tap under 0.1 seconds.",
+"{0} % unter 0,1 s · {1} % 0,1–0,3 s · {2} % über 0,3 s":"{0} % under 0.1 s · {1} % 0.1–0.3 s · {2} % over 0.3 s"}

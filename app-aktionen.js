@@ -40,9 +40,20 @@ function useWhere() {
  */
 function useSpeed(view, ms) {
   if (!view || !(ms >= 0) || ms > 120000) return;
-  useAdd('speed', `${view}:${ms < 1000 ? 'u1' : ms < 3000 ? 'u3' : 'o3'}`, 1);
+  const [a, b] = SPEED_TAP(view) ? [100, 300] : [1000, 3000];   // Fingertipps: unter 0,1 s / 0,1–0,3 s / darüber
+  useAdd('speed', `${view}:${ms < a ? 'u1' : ms < b ? 'u3' : 'o3'}`, 1);
 }
-const SPEED_NAMES = { flugfilm: 'Flugfilm', '3d-flight': '3D-Flug', '3d-site': '3D-Startplatz', '3d-region': '3D-Region und Tagesfilm', '3d-brief': 'Briefing-Clip' };
+const SPEED_TAP = v => v.startsWith('tap-');
+const SPEED_NAMES = { flugfilm: 'Flugfilm', '3d-flight': '3D-Flug', '3d-site': '3D-Startplatz', '3d-region': '3D-Region und Tagesfilm', '3d-brief': 'Briefing-Clip',
+  start: 'Startseite steht', himmel: 'Startbild lebt', 'tap-tab': 'Reiter wechseln', 'tap-day': 'Tag wechseln', 'tap-site': 'Startplatz öffnen', 'tap-hour': 'Stunde wählen' };
+/** Wie schnell die App auf einen Fingertipp antwortet: Zeit bis das nächste Bild gezeichnet ist (zwei Bildwechsel). */
+const SPEED_ACTS = { day: 'tap-day', site: 'tap-site', hour: 'tap-hour' };
+function speedTap(kind, t0) { requestAnimationFrame(() => requestAnimationFrame(() => useSpeed(kind, performance.now() - t0))); }
+document.addEventListener('click', e => {
+  const t = e.target.closest?.('.tabs [data-tab], [data-act]');
+  const k = t && (t.dataset.tab ? 'tap-tab' : SPEED_ACTS[t.dataset.act]);
+  if (k) speedTap(k, e.timeStamp || performance.now());
+}, true);
 /** 3D-Ansicht: Zeit vom Öffnen bis die Ladeanzeige verschwindet (echte Welt geladen). */
 function speedWatch3d(d) {
   const t0 = performance.now(), el = d.querySelector('#v3dLoad');

@@ -4498,4 +4498,11 @@
 "{0} Gerechnet mit {1} (Gleitzahl {2}, {3} km/h){4}. {5} {6} {7} Die Route ist eine Planung, kein Fluginstrument. {8}":"{0} Calcolato con {1} (efficienza {2}, {3} km/h){4}. {5} {6} {7} Il percorso è una pianificazione, non uno strumento di volo. {8}",
 "Im Rückblick war AFC hier noch nicht streng genug oder ist noch nicht fertig geprüft. Darum zeigt es höchstens {0} Punkte, also nie mehr als «Prüfen».":"Nel nostro test retrospettivo AFC qui non era ancora abbastanza severo, oppure la verifica non è terminata. Per questo mostra al massimo {0} punti, mai più di «Da verificare».",
 "Region in der Testphase.":"Regione in fase di test.",
-"Region noch in der Testphase: Score höchstens 79, Wind und Wetter vor Ort besonders genau prüfen":"Regione ancora in fase di test: punteggio massimo 79, controlla con particolare attenzione vento e meteo sul posto"}
+"Region noch in der Testphase: Score höchstens 79, Wind und Wetter vor Ort besonders genau prüfen":"Regione ancora in fase di test: punteggio massimo 79, controlla con particolare attenzione vento e meteo sul posto",
+"Reiter wechseln":"Cambiare scheda",
+"Startbild lebt":"L'immagine iniziale è animata",
+"Startplatz öffnen":"Aprire il decollo",
+"Startseite steht":"Pagina iniziale pronta",
+"Tag wechseln":"Cambiare giorno",
+"Ziel: alles, was man öffnet, unter 1 Sekunde, jeder Fingertipp unter 0,1 Sekunden.":"Obiettivo: tutto ciò che si apre in meno di 1 secondo, ogni tocco in meno di 0,1 secondi.",
+"{0} % unter 0,1 s · {1} % 0,1–0,3 s · {2} % über 0,3 s":"{0} % sotto 0,1 s · {1} % 0,1–0,3 s · {2} % oltre 0,3 s"}
