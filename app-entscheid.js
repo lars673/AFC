@@ -450,12 +450,13 @@ function awSite(h) {
 const awDayWord = () => (isToday() ? 'heute' : dayName(S.day) === 'Morgen' ? 'morgen' : 'am ' + dayName(S.day));
 /** Die Antwort in drei Wörtern, ruhig und eindeutig. */
 function awBig(sc, over) {
-  const w = awDayWord(), W = w.charAt(0).toUpperCase() + w.slice(1);
   if (over) return { t: 'Für heute vorbei.', tone: 'none' };
-  if (!num(sc)) return { t: `${W} kein Flugfenster.`, tone: 'none' };
-  if (sc >= 80) return { t: `Ja, ${w} fliegen.`, tone: 'ok' };
-  if (sc >= 55) return { t: `${W} mit Vorsicht.`, tone: 'warn' };
-  return { t: `${W} am Boden bleiben.`, tone: 'danger' };
+  // Ganze Sätze je Tag, damit die Übersetzung sauber bleibt
+  const d = isToday() ? 0 : dayName(S.day) === 'Morgen' ? 1 : 2, n = dayName(S.day);
+  if (!num(sc)) return { t: ['Heute kein Flugfenster.', 'Morgen kein Flugfenster.', `Am ${n} kein Flugfenster.`][d], tone: 'none' };
+  if (sc >= 80) return { t: ['Ja, heute fliegen.', 'Ja, morgen fliegen.', `Ja, am ${n} fliegen.`][d], tone: 'ok' };
+  if (sc >= 55) return { t: ['Heute mit Vorsicht.', 'Morgen mit Vorsicht.', `Am ${n} mit Vorsicht.`][d], tone: 'warn' };
+  return { t: ['Heute am Boden bleiben.', 'Morgen am Boden bleiben.', `Am ${n} am Boden bleiben.`][d], tone: 'danger' };
 }
 /** Stunde, für die das «Warum» gilt: heute im Fenster die laufende Stunde, sonst die beste. */
 function awHour(s) {
@@ -474,8 +475,11 @@ function awChips(s) {
   const lg = w('Wetterlage'); if (lg) out.push({ lvl: lg.lvl, t: lg.lvl === 'ok' ? 'Kein Föhn, keine Front' : awShort(lg.t) });
   for (const k of ['Wolken', 'Landung']) { const x = w(k); if (x && x.lvl !== 'ok') out.push({ lvl: x.lvl, t: (k === 'Landung' ? 'Landung: ' : '') + awShort(x.t) }); }
   for (const x of hr.hard || []) out.push({ lvl: 'danger', t: awShort(String(x).replace(/^K\.-o\.: /, '')) });
-  const rank = { danger: 0, bad: 0, warn: 1, ok: 2 };
-  return out.map((x, i) => [x, i]).sort((a, b) => (rank[a[0].lvl] ?? 2) - (rank[b[0].lvl] ?? 2) || a[1] - b[1]).slice(0, 3).map(([x]) => x);
+  const rank = { danger: 0, bad: 0, warn: 1, ok: 2 }, seen = new Set();
+  // dasselbe nicht zweimal («Föhn» und «regionales Föhnsignal»): gleiche Wortstämme zählen als ein Grund
+  const stems = t => (t.toLowerCase().match(/[a-zäöü]{4,}/g) || []).filter(v => !/^(kein|keine|bis|nur|mit|regional\w*|möglich)$/.test(v)).map(v => v.slice(0, 4));
+  return out.filter(x => { const st = stems(x.t); if (st.some(v => seen.has(v))) return false; st.forEach(v => seen.add(v)); return true; })
+    .map((x, i) => [x, i]).sort((a, b) => (rank[a[0].lvl] ?? 2) - (rank[b[0].lvl] ?? 2) || a[1] - b[1]).slice(0, 3).map(([x]) => x);
 }
 function awChipsHtml(s) {
   const c = awChips(s);
@@ -506,7 +510,7 @@ function awPageHtml(h, favSites, tops, rest, shown, areas, okN, clipBtn, near) {
   const b = s?.days[S.day]?.best, nowH = nowHourToday();
   const over = isToday() && !!s && !!b && nowH != null && nowH >= b.to;
   const big = awBig(s ? b?.score ?? null : null, over || (isToday() && !s && h.tone === 'none' && /vorbei/.test(h.text || '')));
-  const when = !b ? '' : isToday() && nowH != null && nowH >= b.from && nowH < b.to ? `jetzt bis ${b.to} Uhr` : `${b.from}–${b.to} Uhr`;
+  const when = !b ? '' : !(b.score >= 55) ? `bester Startplatz, nur ${b.score} von 100` : isToday() && nowH != null && nowH >= b.from && nowH < b.to ? `jetzt bis ${b.to} Uhr` : `${b.from}–${b.to} Uhr`;
   const area = s ? p.areas.find(a => a.sites.includes(s.id)) : null;
   const k = typeof day?.sky === 'string' ? day.sky : day?.sky?.k;
   const hero = `<div class="hl-hero sky aw-hero k-${esc(k || 'few')}">${hlSkyHtml(day?.sky)}${s ? panoHtml(s.id) : ''}${s ? skyHeroHtml({ ...h, aw: s.id }) : ''}
@@ -531,7 +535,7 @@ function awPageHtml(h, favSites, tops, rest, shown, areas, okN, clipBtn, near) {
     ${awDaysHtml()}
     ${next}
     ${myAskHtml()}${feedbackHtml() || flownAskHtml()}${gearAlertHtml(gearAlerts().filter(x => x.level === 'due'))}
-    ${more.length ? `<h2 class="aw-h">Auch gut ${esc(awDayWord())}</h2><div class="aw-list">${more.map(x => awRow(x, p.areas.find(a => a.sites.includes(x.id))?.name)).join('')}</div>` : ''}
+    ${more.length ? `<h2 class="aw-h">${isToday() ? 'Auch gut heute' : dayName(S.day) === 'Morgen' ? 'Auch gut morgen' : `Auch gut am ${esc(dayName(S.day))}`}</h2><div class="aw-list">${more.map(x => awRow(x, p.areas.find(a => a.sites.includes(x.id))?.name)).join('')}</div>` : ''}
     <button type="button" class="aw-all" data-act="awall" aria-expanded="${!!S.awAll}">${S.awAll ? 'Weniger zeigen' : `Alle Gebiete${okN ? ` (${okN} in Frage)` : ''}`}</button>
     ${list}
     ${dabsHtml()}

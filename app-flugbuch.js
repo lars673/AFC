@@ -588,6 +588,7 @@ function renderProfile() {
       <p class="fine" style="margin-bottom:10px">«Eine Antwort» (Entwurf): beim Öffnen gross ob, wo, ab wann und warum, alles andere erst beim Antippen. «Listenansicht»: Gebiete als Liste, Karte im eigenen Reiter. «Pilotenansicht»: die Karte ist die Startseite, Score und Wetter schweben oben, die Liste lässt sich hochziehen. Mit eigener Schrift und ruhigeren Farben.</p>
       <div class="seg" role="group" aria-label="Darstellung">${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel'], ['sun', 'Sonne']].map(([k, n]) => `<button type="button" data-act="theme" data-v="${k}" aria-pressed="${S.theme === k}">${n}</button>`).join('')}</div>
       <p class="fine">«Sonne»: grössere Schrift und starker Kontrast, gut lesbar draussen am Startplatz. Schnell ein- und ausschalten mit dem Sonnen-Knopf oben.</p>
+      <details class="prof-more"${S.moreOpen ? ' open' : ''}><summary>Für Profis: Bewegung, 3D und Haptik</summary>
       <div class="seg" role="group" aria-label="Bewegung" style="margin-top:10px">${[['full', 'Volle Bewegung'], ['calm', 'Ruhig']].map(([k, n]) => `<button type="button" data-act="motion" data-v="${k}" aria-pressed="${(k === 'calm') === MO.calm}">${n}</button>`).join('')}</div>
       <p class="fine">«Ruhig»: weniger leuchtende Teilchen in 3D, kein Schein, langsamer und ohne Anflug ins Tal beim Öffnen. Die Daten bleiben gleich.</p>
       <div class="seg" role="group" aria-label="Himmel live" style="margin-top:10px">${[['on', 'Himmel live'], ['off', 'Einfaches Bild']].map(([k, n]) => `<button type="button" data-act="skyset3d" data-v="${k}" aria-pressed="${(k === 'on') === (store.get('skyLive', SKY_DEFAULT) !== false)}">${n}</button>`).join('')}</div>
@@ -597,7 +598,7 @@ function renderProfile() {
       <div class="seg" role="group" aria-label="3D-Look" style="margin-top:10px">${[['glow', 'Hell mit Leuchten'], ['dark', 'Nacht-Look'], ['day', 'Ohne Leuchten']].map(([k, n]) => `<button type="button" data-act="glowset" data-v="${k}" aria-pressed="${k === (!MO.glow ? 'day' : MO.dark ? 'dark' : 'glow')}">${n}</button>`).join('')}</div>
       <p class="fine">Look: «Hell mit Leuchten» lässt die Karte fast wie am Tag, Wind und Thermik leuchten trotzdem. «Nacht-Look» dunkelt alles stark ab. «Ohne Leuchten» zeigt die Karte in normalen Farben.</p>
       <div class="seg" role="group" aria-label="3D-Grafik" style="margin-top:10px">${[['old', 'Bewährt'], ['new', 'Neue 3D-Welt (Test)']].map(([k, n]) => `<button type="button" data-act="w3set" data-v="${k}" aria-pressed="${(k === 'new') === w3On()}">${n}</button>`).join('')}</div>
-      <p class="fine">«Neue 3D-Welt»: echte Bäume, Häuser, Wolken und Licht (Three.js). Noch im Test: wenn es auf deinem Gerät ruckelt, wieder «Bewährt» wählen.</p></div>
+      <p class="fine">«Neue 3D-Welt»: echte Bäume, Häuser, Wolken und Licht (Three.js). Noch im Test: wenn es auf deinem Gerät ruckelt, wieder «Bewährt» wählen.</p></details></div>
     <div class="panel"><h3>Hilfe</h3><div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn sec" type="button" data-act="intro">Einführung nochmals ansehen</button>${ME.user ? '<button class="btn sec" type="button" data-act="feedback">Rückmeldung an Lars</button>' : ''}</div></div>
     ${accountPanel()}
     <details class="prof-tech" ${S.techOpen ? 'open' : ''}><summary><span class="prof-h">Technik und Daten</span><span class="fine">Verbrauch, was AFC gelernt hat, Datenquellen, Datenschutz</span></summary>
@@ -612,6 +613,7 @@ function renderProfile() {
     </details>
     <p class="fine">AFC ${esc(S.plan?.version || APP_VER)} · ${S.plan?.siteCount ?? ''} Startplätze (DHV-Geländedatenbank) · Prognose: MeteoSchweiz, DWD, ECMWF über Open-Meteo · Messwerte: MeteoSchweiz · Karte: swisstopo. Keine Gewähr. Der Startentscheid liegt immer bei der Pilotin oder beim Piloten. <a href="/genau" target="_blank" rel="noopener">So genau war AFC</a> · <a href="/quellen" target="_blank" rel="noopener">Alle Datenquellen</a></p>`;
   el.querySelector('.prof-tech')?.addEventListener('toggle', e => { S.techOpen = e.target.open; });
+  el.querySelector('.prof-more')?.addEventListener('toggle', e => { S.moreOpen = e.target.open; });
   if (ME.user && !WG.data && !WG.req) WG.req = jsonPost('/api/me/widget', undefined, 'GET').then(j => { WG.data = j; const x = $('#wgPanel'); if (x) x.innerHTML = widgetHtml(); }).catch(() => {}).finally(() => { WG.req = null; });
   if (ME.user && (!PERS.data || PERS.level !== S.level) && !PERS.req) persLoad().then(() => { const x = $('#persPanel'); if (x) x.innerHTML = persHtml(); }).catch(() => {});
   if (isAdminMe() && !ADM.data && !ADM.req) ADM.req = adminLoad().then(() => { if (S.tab === 'profile') renderProfile(); }).catch(() => {}).finally(() => { ADM.req = null; });
