@@ -448,13 +448,13 @@ function awSite(h) {
   return fav && fav.id !== best.id && sc(fav) >= Math.max(80, h.score - 8) ? fav : best;
 }
 const awDayWord = () => (isToday() ? 'heute' : dayName(S.day) === 'Morgen' ? 'morgen' : 'am ' + dayName(S.day));
-/** Die Antwort in drei Wörtern, ruhig und eindeutig. */
+/** Die Antwort in einem kurzen Satz: eine Einschätzung, kein Befehl (Lars 26.12.: der Pilot entscheidet selbst). */
 function awBig(sc, over) {
   if (over) return { t: 'Für heute vorbei.', tone: 'none' };
   // Ganze Sätze je Tag, damit die Übersetzung sauber bleibt
   const d = isToday() ? 0 : dayName(S.day) === 'Morgen' ? 1 : 2, n = dayName(S.day);
   if (!num(sc)) return { t: ['Heute kein Flugfenster.', 'Morgen kein Flugfenster.', `Am ${n} kein Flugfenster.`][d], tone: 'none' };
-  if (sc >= 80) return { t: ['Ja, heute fliegen.', 'Ja, morgen fliegen.', `Ja, am ${n} fliegen.`][d], tone: 'ok' };
+  if (sc >= 80) return { t: ['Heute lohnt sich der Start.', 'Morgen lohnt sich der Start.', `Am ${n} lohnt sich der Start.`][d], tone: 'ok' };
   if (sc >= 55) return { t: ['Heute mit Vorsicht.', 'Morgen mit Vorsicht.', `Am ${n} mit Vorsicht.`][d], tone: 'warn' };
   return { t: ['Heute am Boden bleiben.', 'Morgen am Boden bleiben.', `Am ${n} am Boden bleiben.`][d], tone: 'danger' };
 }
@@ -526,7 +526,8 @@ function awPageHtml(h, favSites, tops, rest, shown, areas, okN, clipBtn, near) {
   const more = [...p.areas].filter(a => (a.days[S.day]?.best?.score ?? -1) >= 55 && !(s && a.sites.includes(s.id) && a.days[S.day].siteId === s.id))
     .sort((a, c) => (c.days[S.day].best.score) - (a.days[S.day].best.score)).slice(0, 3).map(a => siteById(a.days[S.day].siteId)).filter(Boolean);
   const list = S.awAll ? `<div class="sec-row"><h2 class="sec-h">Gebiete ${isToday() ? 'heute' : esc(awDayWord())}</h2>
-      <div class="sec-tools"><div class="seg seg-sm" role="group" aria-label="Sortierung"><button type="button" data-act="sort" data-v="best" aria-pressed="${!near}">Beste</button><button type="button" data-act="sort" data-v="near" aria-pressed="${!!near}" ${S.locating ? 'disabled' : ''}>${S.locating ? 'Suche …' : 'Nähe'}</button></div></div></div>
+      <div class="sec-tools">${clipBtn}<div class="seg seg-sm" role="group" aria-label="Sortierung"><button type="button" data-act="sort" data-v="best" aria-pressed="${!near}">Beste</button><button type="button" data-act="sort" data-v="near" aria-pressed="${!!near}" ${S.locating ? 'disabled' : ''}>${S.locating ? 'Suche …' : 'Nähe'}</button></div></div></div>
+    ${favSites.length ? `<h3 class="aw-h aw-h-s">Meine Startplätze</h3><div class="aw-list">${favSites.slice().sort((a, c) => (c.days[S.day]?.best?.score ?? -1) - (a.days[S.day]?.best?.score ?? -1)).map(x => awRow(x, p.areas.find(a => a.sites.includes(x.id))?.name)).join('')}</div>` : ''}
     ${tops.length ? `<div class="tops">${tops.map(x => areaRow(x, true)).join('')}</div>` : ''}
     ${rest.length || shown.length < areas.length ? `<div class="card alist${tops.length ? ' compact' : ''}">${rest.map(x => areaRow(x)).join('')}${shown.length < areas.length ? `<button type="button" class="alist-more" data-act="allareas">Alle ${areas.length} Gebiete zeigen</button>` : ''}</div>` : ''}
     <div class="folds lage-in">${fold('lage', 'Lage der Region', 'Stunde für Stunde: Föhn, Bise, Front, Wind, Basis', '<div id="lageBox"></div>')}</div>` : '';

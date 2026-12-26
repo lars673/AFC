@@ -727,6 +727,12 @@ main .panel.go-hero, :root:not([data-theme="sun"]) main .panel.go-hero { border:
 .prof-more > summary::-webkit-details-marker { display: none; }
 .prof-more > summary::after { content: ''; position: absolute; right: 6px; top: 58%; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateY(-70%) rotate(45deg); transition: transform var(--t1) var(--ease); }
 .prof-more[open] > summary::after { transform: translateY(-30%) rotate(-135deg); }
+.grp-share-box > summary { list-style: none; cursor: pointer; position: relative; min-height: 32px; padding-right: 28px; }
+.grp-share-box > summary::-webkit-details-marker { display: none; }
+.grp-share-box > summary h3 { margin: 0; }
+.grp-share-box > summary::after { content: ''; position: absolute; right: 6px; top: 50%; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateY(-70%) rotate(45deg); transition: transform var(--t1) var(--ease); }
+.grp-share-box[open] > summary { margin-bottom: 12px; }
+.grp-share-box[open] > summary::after { transform: translateY(-30%) rotate(-135deg); }
 .prof-tech > summary .prof-h { margin: 0; color: var(--ink); }
 .prof-tech > summary .fine { margin: 0; }
 .prof-tech[open] > summary { margin-bottom: 12px; }
@@ -2657,6 +2663,7 @@ html.antwort.has-go .tabs { grid-template-columns: repeat(5, 1fr); } html.antwor
 .aw-next { display: flex; align-items: center; gap: 8px; width: 100%; margin: 10px 0 0; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--glass-line, var(--line)); background: var(--glass2, var(--panel)); color: var(--ink); font: 500 16px/1.2 var(--f-body); cursor: pointer; }
 .aw-next .mini-pill { margin-left: auto; }
 .aw-h { margin: 22px 2px 8px; font: 700 19px/1.1 var(--f-num); color: var(--ink); }
+.aw-h-s { margin-top: 10px; font-size: 16px; }
 .aw-list, .aw-more-tabs { display: grid; gap: 1px; border-radius: 18px; overflow: hidden; border: 1px solid var(--glass-line, var(--line)); background: var(--glass-line, var(--line)); }
 .aw-more-tabs { margin: 0 0 16px; }
 .aw-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 0; background: var(--glass2, var(--panel)); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background var(--t1) var(--ease); }

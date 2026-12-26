@@ -103,11 +103,14 @@ function renderGroup() {
       ${d.sites.length ? `<div class="grp-sites">${d.sites.map(x => groupSiteHtml(x, d.reasons)).join('')}</div>` : `<p class="fine" style="margin:0">${d.date === t ? 'Heute hat noch niemand einen Flug oder «nicht gestartet» eingetragen.' : 'An diesem Tag hat niemand etwas eingetragen.'}</p>`}
       <p class="fine" style="margin:8px 0 0">Aus den Flugbüchern und «nicht gestartet» aller ${d.pilots} Piloten. Namen nur von denen, die es erlauben. <label class="grp-share"><input type="checkbox" data-act="grpshare" ${d.shareName ? 'checked' : ''}> Meinen Namen bei meinen Flügen zeigen</label></p></div>`;
   const where = c ? (c.kind === 'school' ? 'in der Klasse' : 'in der Gruppe') : 'mit allen Piloten';
-  el.innerHTML = `${grpSwitchHtml()}${top}
+  // Ruhiger (Aufräumen 26.12.): zuerst wer wo fliegen will und wie es an den Startplätzen war, Teilen erst auf Antippen
+  el.innerHTML = `${grpSwitchHtml()}
     ${plans.length ? `<div class="panel"><h3>Wer geht fliegen?</h3>${plans.map(groupPostHtml).join('')}</div>` : ''}
-    <div class="panel"><h3>Teilen ${esc(where)}</h3>${groupFormHtml()}</div>
+    ${top}
+    <details class="panel grp-share-box"${G.formOpen || G.form?.text ? ' open' : ''}><summary><h3>Teilen ${esc(where)}</h3></summary>${groupFormHtml()}</details>
     <div class="grp-feed">${feed.length ? feed.map(groupPostHtml).join('') : `<div class="panel"><p class="fine" style="margin:0">${c ? `Noch keine Beiträge ${esc(where)}. Was hier steht, sehen nur die ${c.students + c.teachers.length} Mitglieder.` : 'Noch keine Beiträge. Schreib, wie dein Flug war, wo die Thermik ging oder wann du fliegen gehst.'}</p></div>`}</div>
     <p class="fine" style="text-align:center">${c ? `Nur für Mitglieder von «${esc(c.name)}». ` : 'Für alle Piloten mit einem AFC-Konto. '}Beiträge bleiben 14 Tage sichtbar.</p>`;
+  el.querySelector('.grp-share-box')?.addEventListener('toggle', e => { G.formOpen = e.target.open; });
 }
 /** Kopf einer eigenen Gruppe (Freunde, Verein): wer drin ist, Link zum Einladen. */
 function groupOwnHtml(c) {
