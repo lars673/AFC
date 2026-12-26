@@ -25,7 +25,7 @@ function render() {
   else if (S.tab === 'profile') renderProfile();
   else if (S.tab === 'book') renderBook();
   else if (S.tab === 'group') renderGroup();
-  if (S.plan && !S.shown) { S.shown = true; S.liveAt = performance.now(); useSpeed('start', S.liveAt); lively(0, null, true); }   // erster Stand nach dem Öffnen: Karten gleiten herein, Scores zählen hoch
+  if (S.plan && !S.shown) { S.shown = true; S.liveAt = performance.now(); useSpeed('start', S.liveAt); lively(0, null, true); setTimeout(() => (window.requestIdleCallback || setTimeout)(karteVorladen, { timeout: 3000 }), 4000); }   // erst nach dem Startbild: Karte still vorladen   // erster Stand nach dem Öffnen: Karten gleiten herein, Scores zählen hoch
 }
 
 function sourceState() {

@@ -1764,3 +1764,33 @@ function locate() {
     M.map.setView(ll, 12);
   }, err => toast(err.code === 1 ? 'Standortfreigabe verweigert' : 'Standort nicht verfügbar'), { enableHighAccuracy: true, timeout: 10000 });
 }
+
+/* ---- Karte ohne Warten (26.12.2026, Lars: «alles schnell, keine Ruckler, gleich viel Detail»).
+   Solange niemand die Karte geöffnet hat, holt AFC still die Kacheln genau der ersten Ansicht (gleiche Mitte, gleicher
+   Zoom, gleiche Grundkarte). Der Service Worker legt sie auf dem Handy ab (sw.js, afc-karte-1): beim Antippen von «Karte»
+   steht sie sofort, in voller Schärfe. Nicht bei «Daten sparen» und nur einmal pro Öffnen. */
+const KV = { done: false };
+function karteVorladen() {
+  if (KV.done || M.map || navigator.connection?.saveData || !navigator.serviceWorker?.controller) return;
+  const b = BASES[store.get('base')] || BASES.color;
+  if (!b.url.includes('wmts.geo.admin.ch')) return;
+  KV.done = true;
+  const W = window.innerWidth, H = window.innerHeight;
+  const px = (lat, lon, z) => { const s = 256 * 2 ** z, r = Math.sin(lat * Math.PI / 180); return [(lon + 180) / 360 * s, (0.5 - Math.log((1 + r) / (1 - r)) / (4 * Math.PI)) * s]; };
+  let at = [46.62, 7.85], z = 10;   // wie regGo('be')
+  const h = heim();
+  if (h !== 'be') {
+    const r = regList().find(x => x.id === h);
+    if (!r) return;
+    const [a, c] = regBox(r), p0 = px(a[0], a[1], 0), p1 = px(c[0], c[1], 0);
+    at = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
+    z = Math.max(9, Math.min(18, Math.floor(Math.log2(Math.min(W / Math.abs(p1[0] - p0[0]), H / Math.abs(p1[1] - p0[1]))))));
+  }
+  const [cx, cy] = px(at[0], at[1], z), urls = [];
+  for (let x = Math.floor((cx - W / 2) / 256); x <= Math.floor((cx + W / 2) / 256); x++)
+    for (let y = Math.floor((cy - H / 2) / 256); y <= Math.floor((cy + H / 2) / 256); y++)
+      urls.push(b.url.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+  let i = 0;
+  const next = () => { if (M.map || i >= urls.length) return; fetch(urls[i++], { mode: 'cors', credentials: 'omit', priority: 'low' }).catch(() => {}).finally(next); };
+  for (let k = 0; k < 3; k++) next();   // drei gleichzeitig, damit nichts anderes warten muss
+}

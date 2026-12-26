@@ -4539,4 +4539,11 @@
 "«Eine Antwort»: beim Öffnen gross ob, wo, ab wann und warum, alles andere erst beim Antippen. «Listenansicht»: Gebiete als Liste, Karte im eigenen Reiter. «Pilotenansicht»: die Karte ist die Startseite, Score und Wetter schweben oben, die Liste lässt sich hochziehen. Mit eigener Schrift und ruhigeren Farben.":"« Une réponse » : à l'ouverture, en grand si, où, dès quand et pourquoi ; tout le reste seulement en touchant. « Vue liste » : régions en liste, carte dans son propre onglet. « Vue pilote » : la carte est la page d'accueil, score et météo flottent en haut, la liste se tire vers le haut. Avec sa propre police et des couleurs plus calmes.",
 "Am {0} lohnt sich der Start.":"{0} : le décollage vaut la peine.",
 "Heute lohnt sich der Start.":"Aujourd'hui, le décollage vaut la peine.",
-"Morgen lohnt sich der Start.":"Demain, le décollage vaut la peine."}
+"Morgen lohnt sich der Start.":"Demain, le décollage vaut la peine.",
+"3D-Flug flüssig?":"Vol 3D fluide ?",
+"3D-Region flüssig?":"Région 3D fluide ?",
+"3D-Startplatz flüssig?":"Décollage 3D fluide ?",
+"Briefing-Clip flüssig?":"Clip de briefing fluide ?",
+"Startbild flüssig?":"Image d'accueil fluide ?",
+"Ziel: alles, was man öffnet, unter 1 Sekunde, jeder Fingertipp unter 0,1 Sekunden, nichts ruckelt.":"Objectif : tout ce qu'on ouvre en moins d'une seconde, chaque toucher en moins de 0,1 seconde, rien ne saccade.",
+"{0} % flüssig · {1} % leicht ruckelig · {2} % ruckelt":"{0} % fluide · {1} % légèrement saccadé · {2} % saccadé"}

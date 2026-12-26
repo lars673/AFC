@@ -2,7 +2,12 @@
 // - App-Dateien: sofort aus dem Zwischenspeicher, im Hintergrund aktualisiert (neue Fassung beim nächsten Öffnen).
 // - /api/ wird nie zwischengespeichert; die App hält den letzten Plan selbst vor und kennzeichnet ihn als alt.
 // - Leaflet liegt im Projekt (/vendor/leaflet) und gehört zu den App-Dateien.
-const CACHE = 'afc-13.12';
+const CACHE = 'afc-13.12.1';
+// Kartenkacheln von swisstopo (Grundkarte, Luftbild): auf dem Handy behalten, damit die Karte sofort steht.
+// swisstopo erlaubt nur 1 Stunde Zwischenspeicher, danach fragte jede Kachel neu nach und die Karte wartete aufs Netz.
+// Jetzt: sofort aus dem Speicher, nach 30 Tagen still im Hintergrund erneuert. Höchstens KARTE_MAX Kacheln (rund 45 MB).
+const KARTE = 'afc-karte-1', KARTE_MAX = 1500, KARTE_ALT = 30 * 864e5;
+const KARTE_RX = /^\/1\.0\.0\/ch\.swisstopo\.(pixelkarte-farbe|pixelkarte-grau|swissimage)\/default\/current\/3857\/\d+\/\d+\/\d+\.jpeg$/;
 const CORE = ['/', '/app.js', '/app-entscheid.js', '/app-flugbuch.js', '/app-dialoge.js', '/app-karte.js', '/app-routen.js', '/app-schnitt.js', '/app-flugtag.js', '/app-plaetze.js', '/app-aktionen.js', '/app-konto.js', '/app-3d.js', '/app-filme.js', '/app-gruppe.js', '/app-start.js', '/welt.js', '/view3d.js', '/motion.js', '/i18n.js', '/pilot.js', '/route.js', '/schnitt.js', '/task.js', '/go.js', '/go.css', '/go-lib.js', '/gewitter-lib.js', '/go-upload.js', '/go-demo.js', '/go-offline.js', '/go-task.js', '/notfall.js', '/pano.js', '/airspace.js', '/luftstatus.js', '/logbook.js', '/igc.js', '/lernen.js', '/lernen-ui.js', '/lernen-3d.js', '/lernen-3d-szenen.js', '/app.css', '/manifest.json', '/pano.json', '/icon-192.png', '/icon-512.png', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css', '/vendor/fonts/fonts.css', '/vendor/fonts/instrument-sans-latin.woff2', '/vendor/fonts/barlow-400-latin.woff2', '/vendor/fonts/barlow-500-latin.woff2', '/vendor/fonts/barlow-600-latin.woff2', '/vendor/fonts/barlow-700-latin.woff2', '/vendor/fonts/barlow-condensed-600-latin.woff2', '/vendor/fonts/barlow-condensed-700-latin.woff2'];
 
 self.addEventListener('install', e => e.waitUntil((async () => {
@@ -13,7 +18,7 @@ self.addEventListener('install', e => e.waitUntil((async () => {
 })()));
 
 self.addEventListener('activate', e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== CACHE && k !== 'afc-dem' && !k.startsWith('afc-welt-') && !k.startsWith('afc-go-')) await caches.delete(k);   // afc-dem: Höhenkacheln der 3D-Ansicht (view3d.js), afc-go-: Gebiet ohne Empfang (go-offline.js)
+  for (const k of await caches.keys()) if (k !== CACHE && k !== KARTE && k !== 'afc-dem' && !k.startsWith('afc-welt-') && !k.startsWith('afc-go-')) await caches.delete(k);   // afc-dem: Höhenkacheln der 3D-Ansicht (view3d.js), afc-go-: Gebiet ohne Empfang (go-offline.js)
   await self.clients.claim();
 })()));
 
@@ -24,6 +29,7 @@ self.addEventListener('fetch', e => {
   if (u.origin === self.location.origin && u.pathname.startsWith('/api/')) return;
   if (u.origin === self.location.origin && u.pathname.startsWith('/welt/')) return;   // 3D-Kacheln: eigener Speicher in welt.js
 
+  if (u.hostname === 'wmts.geo.admin.ch' && KARTE_RX.test(u.pathname)) { e.respondWith(karteTile(u.href, e)); return; }
   if (u.origin !== self.location.origin) return;
 
   // Sofort aus dem Speicher auf dem Handy, im Hintergrund die neue Fassung holen (gilt ab dem nächsten Öffnen).
@@ -46,6 +52,35 @@ self.addEventListener('fetch', e => {
     }
   })());
 });
+
+let karteNeu = 0;
+async function karteHole(c, url) {
+  const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+  if (res.ok) {
+    // eigener Zeitstempel: die Kopfzeile «Date» ist bei Antworten von anderen Seiten nicht lesbar
+    const blob = await res.blob(), h = { 'Content-Type': res.headers.get('content-type') || 'image/jpeg', 'X-AFC-At': String(Date.now()) };
+    await c.put(url, new Response(blob, { headers: h }));
+    karteSchnitt(c).catch(() => {});
+    return new Response(blob, { headers: h });
+  }
+  return res;
+}
+/** Ab und zu die ältesten Kacheln wegräumen (Reihenfolge im Speicher = zuletzt geholt). */
+async function karteSchnitt(c) {
+  if (++karteNeu % 100) return;
+  const keys = await c.keys();
+  for (const k of keys.slice(0, Math.max(0, keys.length - KARTE_MAX))) await c.delete(k);
+}
+async function karteTile(url, e) {
+  const c = await caches.open(KARTE);
+  const hit = await c.match(url);
+  if (hit) {
+    const t = Number(hit.headers.get('X-AFC-At'));
+    if (!(t > Date.now() - KARTE_ALT)) e.waitUntil(karteHole(c, url).catch(() => {}));
+    return hit;
+  }
+  try { return await karteHole(c, url); } catch { return fetch(url); }
+}
 
 // Benachrichtigungen vom eigenen Mac (Web Push, siehe lib/webpush.js)
 self.addEventListener('push', e => {

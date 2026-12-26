@@ -4539,4 +4539,11 @@
 "«Eine Antwort»: beim Öffnen gross ob, wo, ab wann und warum, alles andere erst beim Antippen. «Listenansicht»: Gebiete als Liste, Karte im eigenen Reiter. «Pilotenansicht»: die Karte ist die Startseite, Score und Wetter schweben oben, die Liste lässt sich hochziehen. Mit eigener Schrift und ruhigeren Farben.":"«Una risposta»: all'apertura, in grande se, dove, da quando e perché; tutto il resto solo toccando. «Vista elenco»: regioni in elenco, carta in una scheda propria. «Vista pilota»: la carta è la pagina iniziale, score e meteo fluttuano in alto, l'elenco si tira su. Con un carattere proprio e colori più calmi.",
 "Am {0} lohnt sich der Start.":"{0}: vale la pena decollare.",
 "Heute lohnt sich der Start.":"Oggi vale la pena decollare.",
-"Morgen lohnt sich der Start.":"Domani vale la pena decollare."}
+"Morgen lohnt sich der Start.":"Domani vale la pena decollare.",
+"3D-Flug flüssig?":"Volo 3D fluido?",
+"3D-Region flüssig?":"Regione 3D fluida?",
+"3D-Startplatz flüssig?":"Decollo 3D fluido?",
+"Briefing-Clip flüssig?":"Clip di briefing fluida?",
+"Startbild flüssig?":"Immagine iniziale fluida?",
+"Ziel: alles, was man öffnet, unter 1 Sekunde, jeder Fingertipp unter 0,1 Sekunden, nichts ruckelt.":"Obiettivo: tutto ciò che si apre in meno di 1 secondo, ogni tocco in meno di 0,1 secondi, niente scatti.",
+"{0} % flüssig · {1} % leicht ruckelig · {2} % ruckelt":"{0} % fluido · {1} % leggermente a scatti · {2} % a scatti"}

@@ -45,7 +45,8 @@ function useSpeed(view, ms) {
 }
 const SPEED_TAP = v => v.startsWith('tap-');
 const SPEED_NAMES = { flugfilm: 'Flugfilm', '3d-flight': '3D-Flug', '3d-site': '3D-Startplatz', '3d-region': '3D-Region und Tagesfilm', '3d-brief': 'Briefing-Clip',
-  start: 'Startseite steht', himmel: 'Startbild lebt', 'tap-tab': 'Reiter wechseln', 'tap-day': 'Tag wechseln', 'tap-site': 'Startplatz öffnen', 'tap-hour': 'Stunde wählen' };
+  start: 'Startseite steht', himmel: 'Startbild lebt', 'tap-tab': 'Reiter wechseln', 'tap-day': 'Tag wechseln', 'tap-site': 'Startplatz öffnen', 'tap-hour': 'Stunde wählen',
+  'ruck-himmel': 'Startbild flüssig?', 'ruck-3d-site': '3D-Startplatz flüssig?', 'ruck-3d-region': '3D-Region flüssig?', 'ruck-3d-flight': '3D-Flug flüssig?', 'ruck-3d-brief': 'Briefing-Clip flüssig?' };
 /** Wie schnell die App auf einen Fingertipp antwortet: Zeit bis das nächste Bild gezeichnet ist (zwei Bildwechsel). */
 const SPEED_ACTS = { day: 'tap-day', site: 'tap-site', hour: 'tap-hour' };
 function speedTap(kind, t0) { requestAnimationFrame(() => requestAnimationFrame(() => useSpeed(kind, performance.now() - t0))); }
@@ -54,11 +55,27 @@ document.addEventListener('click', e => {
   const k = t && (t.dataset.tab ? 'tap-tab' : SPEED_ACTS[t.dataset.act]);
   if (k) speedTap(k, e.timeStamp || performance.now());
 }, true);
+/** Ruckelt es? Die ersten 5 Sekunden nach dem Laden jedes Bild messen: Anteil Bilder, die länger als 50 ms brauchten
+    (sichtbares Stocken). Unter 5 % flüssig, bis 15 % leicht ruckelig, darüber ruckelt es. Nur im Vordergrund. */
+function useRuck(view, still = () => true) {
+  if (document.hidden) return;
+  let last = performance.now(), n = 0, slow = 0;
+  const end = last + 5000;
+  const f = t => {
+    if (document.hidden || !still()) return;
+    n++; if (t - last > 50) slow++;
+    last = t;
+    if (t < end) requestAnimationFrame(f);
+    else { const q = n < 20 ? 1 : slow / n; useAdd('speed', `ruck-${view}:${q < 0.05 ? 'u1' : q < 0.15 ? 'u3' : 'o3'}`, 1); }   // weniger als 4 Bilder pro Sekunde: ruckelt sicher
+  };
+  requestAnimationFrame(f);
+}
+const SPEED_RUCK = v => v.startsWith('ruck-');
 /** 3D-Ansicht: Zeit vom Öffnen bis die Ladeanzeige verschwindet (echte Welt geladen). */
 function speedWatch3d(d) {
   const t0 = performance.now(), el = d.querySelector('#v3dLoad');
   if (!el) return;
-  const done = () => { mo.disconnect(); if (d.contains(el)) useSpeed('3d-' + (V3.mode || (V3.reg ? 'region' : 'site')), performance.now() - t0); };
+  const done = () => { mo.disconnect(); if (!d.contains(el)) return; const v = '3d-' + (V3.mode || (V3.reg ? 'region' : 'site')); useSpeed(v, performance.now() - t0); useRuck(v, () => d.open); };
   const mo = new MutationObserver(() => { if (el.hidden) done(); });
   mo.observe(el, { attributes: true, attributeFilter: ['hidden'] });
 }

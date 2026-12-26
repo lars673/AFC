@@ -549,7 +549,7 @@ async function skyMount(h) {
       if (SKY.sc !== sc || SKY.ready) return;
       SKY.eye = skyEye(sc, s); sc.setPov({ ...SKY.eye, yaw: sc.pov?.yaw ?? SKY.eye.yaw });   // jetzt mit den genauen Höhen der echten Welt
       SKY.ready = true;
-      if (!SKY.timed) { SKY.timed = true; useSpeed('himmel', performance.now()); }   // ab Öffnen der App, einmal je Start
+      if (!SKY.timed) { SKY.timed = true; useSpeed('himmel', performance.now()); useRuck('himmel', () => S.tab === 'decide'); }   // ab Öffnen der App, einmal je Start
       const sl = SKY.host?.parentElement;
       sl?.classList.add('on');
       setTimeout(() => sl?.querySelector('.sky-snap')?.remove(), 900);
