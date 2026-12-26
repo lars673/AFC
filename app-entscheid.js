@@ -10,7 +10,9 @@ function render() {
   if (RUHIG() && S.tab === 'map') S.tab = 'decide';     // Pilotenansicht: die Karte ist die Startseite, ohne eigenen Reiter
   document.body.dataset.tab = S.tab;
   document.body.classList.toggle('col-off', RUHIG() && !!store.get('colOff', false));
-  $('#daybar').hidden = !S.plan || (RUHIG() ? !onMap() : !['decide', 'map'].includes(S.tab));
+  document.documentElement.classList.toggle('antwort', ANTWORT()); document.documentElement.classList.toggle('has-go', typeof goPlugin === 'function' && !!goPlugin());   // in der iPhone-App bleibt AFC Go als Reiter (Flugkarte im Flug)
+  if (ANTWORT() && ['go', 'group'].includes(S.tab) && !S.awTabOk) S.awTabOk = true;   // über Profil erreichbar, Reiter bleiben ausgeblendet
+  $('#daybar').hidden = !S.plan || (RUHIG() ? !onMap() : ANTWORT() ? S.tab !== 'map' : !['decide', 'map'].includes(S.tab));
   if (S.plan) renderDaybar();
   for (const t of ['decide', 'learn', 'go', 'book', 'group', 'profile']) $('#v-' + t).hidden = S.tab !== t;
   $('#v-map').hidden = !onMap(); $('#homeTop').hidden = $('#homeSheet').hidden = !(RUHIG() && onMap());
@@ -23,7 +25,7 @@ function render() {
   else if (S.tab === 'profile') renderProfile();
   else if (S.tab === 'book') renderBook();
   else if (S.tab === 'group') renderGroup();
-  if (S.plan && !S.shown) { S.shown = true; lively(0, null, true); }   // erster Stand nach dem Öffnen: Karten gleiten herein, Scores zählen hoch
+  if (S.plan && !S.shown) { S.shown = true; S.liveAt = performance.now(); useSpeed('start', S.liveAt); lively(0, null, true); }   // erster Stand nach dem Öffnen: Karten gleiten herein, Scores zählen hoch
 }
 
 function sourceState() {
@@ -405,6 +407,7 @@ function renderDecide() {
   if (RUHIG()) $('#homePanel').innerHTML = homePanelHtml(h, p.days[S.day]?.conf, p.days[S.day]?.sky);
   { const t = h.site && siteById(h.site); $('#colShowT').textContent = t ? `${nm(t)} ${h.score}` : 'Übersicht'; }
   $('#sheetPeek').textContent = `Gebiete ${isToday() ? 'heute' : dayName(S.day) === 'Morgen' ? 'morgen' : 'am ' + dayName(S.day)}: ${okN} ${okN === 1 ? 'kommt' : 'kommen'} in Frage`;
+  if (ANTWORT()) { el.innerHTML = awPageHtml(h, favSites, tops, rest, shown, areas, okN, clipBtn, near); renderLage(); skyMount({ ...h, aw: AW.site }); awLoad(); return; }
   el.innerHTML = `
     ${watchLineHtml()}
     ${stormHomeHtml(h)}
@@ -429,6 +432,112 @@ function renderDecide() {
   renderLage();
   skyMount(h);
 }
+/* ---- «Eine Antwort» (Entwurf 26.12.2026, Lars: «die App viel einfacher», «nirgends ein Delay»). Beim Öffnen steht oben
+   gross eine einzige Antwort: ob, wo, ab wann und warum. Das Himmelsbild zeigt genau diesen Startplatz. Darunter nur der Tag,
+   zwei, drei weitere gute Startplätze und ein Knopf zu allen Gebieten. Alles andere kommt erst beim Antippen.
+   Nur Anzeige: Score und Regeln bleiben gleich. Einschalten: Profil › Darstellung oder /?antwort=1 (zum Ansehen). */
+const ANTWORT = () => store.get('start') === 'antwort' && !RUHIG();
+const AW = { site: null, id: null, d: null, at: 0, busy: false };
+/** Welcher Startplatz die Antwort ist: ein Favorit, wenn er fast so gut ist wie der beste (höchstens 8 Punkte darunter,
+    mindestens 80), sonst der beste Startplatz des Tages. So zeigt AFC zuerst deinen Platz, ohne dir einen klar besseren zu verschweigen. */
+function awSite(h) {
+  const best = h.site && siteById(h.site);
+  if (!best) return null;
+  const sc = x => (x.blocked ? -1 : x.days[S.day]?.best?.score ?? -1);
+  const fav = [...S.fav].map(siteById).filter(Boolean).sort((a, b) => sc(b) - sc(a))[0];
+  return fav && fav.id !== best.id && sc(fav) >= Math.max(80, h.score - 8) ? fav : best;
+}
+const awDayWord = () => (isToday() ? 'heute' : dayName(S.day) === 'Morgen' ? 'morgen' : 'am ' + dayName(S.day));
+/** Die Antwort in drei Wörtern, ruhig und eindeutig. */
+function awBig(sc, over) {
+  const w = awDayWord(), W = w.charAt(0).toUpperCase() + w.slice(1);
+  if (over) return { t: 'Für heute vorbei.', tone: 'none' };
+  if (!num(sc)) return { t: `${W} kein Flugfenster.`, tone: 'none' };
+  if (sc >= 80) return { t: `Ja, ${w} fliegen.`, tone: 'ok' };
+  if (sc >= 55) return { t: `${W} mit Vorsicht.`, tone: 'warn' };
+  return { t: `${W} am Boden bleiben.`, tone: 'danger' };
+}
+/** Stunde, für die das «Warum» gilt: heute im Fenster die laufende Stunde, sonst die beste. */
+function awHour(s) {
+  const b = s.days[S.day]?.best, nowH = nowHourToday();
+  return isToday() && b && nowH != null && nowH >= b.from && nowH < b.to ? nowH : b?.peak;
+}
+const awShort = t => String(t || '').split(/[,:(]/)[0].trim();
+/** Warum, in höchstens drei kurzen Punkten aus der Begründung des Startplatzes: Probleme zuerst, sonst Wind, Thermik, Lage. */
+function awChips(s) {
+  const d = AW.id === s.id ? AW.d : null, hh = awHour(s), hr = d?.days?.[S.day]?.hours?.find(x => x.h === hh);
+  if (!hr) return null;
+  const w = k => hr.why?.find(x => x.k === k), out = [];
+  if (num(hr.speed)) out.push({ lvl: w('Start')?.lvl || 'ok', t: `Wind ${hr.speed} km/h ${dirLabel(hr.dir)}${num(hr.gust) && hr.gust >= hr.speed + 6 ? `, Böen ${hr.gust}` : ''}` });
+  if (num(hr.thermalTop) && hr.thermalTop > s.alt + 150) out.push({ lvl: w('Thermik')?.lvl || 'ok', t: `Thermik bis ${Math.round(hr.thermalTop / 100) * 100} m` });
+  else if (w('Thermik')) out.push({ lvl: w('Thermik').lvl, t: awShort(w('Thermik').t) });
+  const lg = w('Wetterlage'); if (lg) out.push({ lvl: lg.lvl, t: lg.lvl === 'ok' ? 'Kein Föhn, keine Front' : awShort(lg.t) });
+  for (const k of ['Wolken', 'Landung']) { const x = w(k); if (x && x.lvl !== 'ok') out.push({ lvl: x.lvl, t: (k === 'Landung' ? 'Landung: ' : '') + awShort(x.t) }); }
+  for (const x of hr.hard || []) out.push({ lvl: 'danger', t: awShort(String(x).replace(/^K\.-o\.: /, '')) });
+  const rank = { danger: 0, bad: 0, warn: 1, ok: 2 };
+  return out.map((x, i) => [x, i]).sort((a, b) => (rank[a[0].lvl] ?? 2) - (rank[b[0].lvl] ?? 2) || a[1] - b[1]).slice(0, 3).map(([x]) => x);
+}
+function awChipsHtml(s) {
+  const c = awChips(s);
+  if (!c) return '<span class="aw-chip aw-chip-wait"></span><span class="aw-chip aw-chip-wait"></span><span class="aw-chip aw-chip-wait"></span>';
+  return c.map(x => `<span class="aw-chip l-${x.lvl === 'bad' ? 'danger' : esc(x.lvl)}">${esc(x.t)}</span>`).join('');
+}
+/** Begründung des Antwort-Startplatzes nachladen (dieselben Daten wie im Startplatz-Fenster, 3 Minuten gemerkt). */
+function awLoad() {
+  const s = AW.site && siteById(AW.site);
+  if (!s || AW.busy || (AW.id === s.id && Date.now() - AW.at < 3 * 60000)) return;
+  AW.busy = true;
+  loadDetail(s.id, { quiet: true }).then(d => { AW.id = s.id; AW.d = d; AW.at = Date.now(); const el = $('#awWhy'); if (el && AW.site === s.id) el.innerHTML = awChipsHtml(s); }).catch(() => {}).finally(() => { AW.busy = false; });
+}
+function awDaysHtml() {
+  const p = S.plan, today = todayKey();
+  return `<div class="aw-days" role="group" aria-label="Tag wählen">${p.dates.map((_, i) => {
+    const sc = p.days[i].top?.best.score, past = p.dates[i] < today || (p.dates[i] === today && !p.days[i].top);
+    return `<button type="button" class="aw-day" data-act="day" data-i="${i}" aria-pressed="${i === S.day}"><span>${esc(dayName(i))}</span><b class="t-${cls(sc)}" data-cu="d:${i}">${num(sc) ? sc : past ? '–' : '·'}</b></button>`;
+  }).join('')}</div>`;
+}
+function awRow(s, label) {
+  const b = s.days[S.day]?.best;
+  return `<button type="button" class="aw-row" data-act="site" data-id="${esc(s.id)}"><span class="mini-pill s-${cls(b?.score)}">${b ? b.score : '–'}</span><span class="aw-row-t"><b>${esc(nm(s))}</b><span>${b ? esc(winText(b)) : 'kein Fenster'}${label ? ' · ' + esc(label) : ''}</span></span><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+}
+function awPageHtml(h, favSites, tops, rest, shown, areas, okN, clipBtn, near) {
+  const p = S.plan, s = awSite(h), day = p.days[S.day];
+  AW.site = s?.id || null;
+  const b = s?.days[S.day]?.best, nowH = nowHourToday();
+  const over = isToday() && !!s && !!b && nowH != null && nowH >= b.to;
+  const big = awBig(s ? b?.score ?? null : null, over || (isToday() && !s && h.tone === 'none' && /vorbei/.test(h.text || '')));
+  const when = !b ? '' : isToday() && nowH != null && nowH >= b.from && nowH < b.to ? `jetzt bis ${b.to} Uhr` : `${b.from}–${b.to} Uhr`;
+  const area = s ? p.areas.find(a => a.sites.includes(s.id)) : null;
+  const k = typeof day?.sky === 'string' ? day.sky : day?.sky?.k;
+  const hero = `<div class="hl-hero sky aw-hero k-${esc(k || 'few')}">${hlSkyHtml(day?.sky)}${s ? panoHtml(s.id) : ''}${s ? skyHeroHtml({ ...h, aw: s.id }) : ''}
+    <div class="aw-txt"><p class="aw-day-l">${esc(dayName(S.day))} · ${esc(dayDate(S.day))}${day?.conf && day.conf.level !== 'gut' ? ` · <span class="aw-conf">Prognose ${CONF_WORD[day.conf.level]}</span>` : ''}</p><h2 class="aw-big">${esc(big.t)}</h2>
+      ${s && !over ? `<button type="button" class="aw-where" data-act="site" data-id="${esc(s.id)}"><b>${esc(nm(s))}${S.fav.has(s.id) ? '<small>Favorit</small>' : ''}</b><span>${esc(when)}${area && !nm(s).startsWith(area.name) ? ' · ' + esc(area.name) : ''}</span></button>` : `<p class="aw-sub">${esc(over ? 'Das Flugfenster ist vorbei.' : h.text || '')}</p>`}</div>
+    ${s && !over ? `<button type="button" class="aw-why" id="awWhy" data-act="site" data-id="${esc(s.id)}" aria-label="Warum: Begründung öffnen"><span class="aw-sc s-${cls(b?.score)}">${b?.score ?? '–'}</span>${awChipsHtml(s)}</button>` : ''}
+  </div>`;
+  // Nach dem Flugfenster oder an einem schlechten Tag: der nächste gute Tag als Knopf
+  let nx = h.next > 0 ? h.next : -1, nsc = h.nextScore;
+  if (over || !(b?.score >= 55)) { const i = p.days.findIndex((x, j) => j > S.day && (x.top?.best.score ?? -1) >= 80); if (i > 0) { nx = i; nsc = p.days[i].top.best.score; } }
+  const next = nx > 0 ? `<button type="button" class="aw-next" data-act="day" data-i="${nx}">Nächster guter Tag: <b>${esc(dayName(nx))}</b> <span class="mini-pill s-${cls(nsc)}">${nsc ?? '–'}</span></button>` : '';
+  // Weitere gute Startplätze: je Gebiet der beste, ohne das Gebiet der Antwort, ab 55, höchstens drei
+  const more = [...p.areas].filter(a => (a.days[S.day]?.best?.score ?? -1) >= 55 && !(s && a.sites.includes(s.id) && a.days[S.day].siteId === s.id))
+    .sort((a, c) => (c.days[S.day].best.score) - (a.days[S.day].best.score)).slice(0, 3).map(a => siteById(a.days[S.day].siteId)).filter(Boolean);
+  const list = S.awAll ? `<div class="sec-row"><h2 class="sec-h">Gebiete ${isToday() ? 'heute' : esc(awDayWord())}</h2>
+      <div class="sec-tools"><div class="seg seg-sm" role="group" aria-label="Sortierung"><button type="button" data-act="sort" data-v="best" aria-pressed="${!near}">Beste</button><button type="button" data-act="sort" data-v="near" aria-pressed="${!!near}" ${S.locating ? 'disabled' : ''}>${S.locating ? 'Suche …' : 'Nähe'}</button></div></div></div>
+    ${tops.length ? `<div class="tops">${tops.map(x => areaRow(x, true)).join('')}</div>` : ''}
+    ${rest.length || shown.length < areas.length ? `<div class="card alist${tops.length ? ' compact' : ''}">${rest.map(x => areaRow(x)).join('')}${shown.length < areas.length ? `<button type="button" class="alist-more" data-act="allareas">Alle ${areas.length} Gebiete zeigen</button>` : ''}</div>` : ''}
+    <div class="folds lage-in">${fold('lage', 'Lage der Region', 'Stunde für Stunde: Föhn, Bise, Front, Wind, Basis', '<div id="lageBox"></div>')}</div>` : '';
+  return `${watchLineHtml()}${stormHomeHtml(h)}${surveyCard()}
+    <section class="aw ${big.tone}">${hero}${gwHtml(h.gw)}${fehlerLine('hl-fehler')}</section>
+    ${awDaysHtml()}
+    ${next}
+    ${myAskHtml()}${feedbackHtml() || flownAskHtml()}${gearAlertHtml(gearAlerts().filter(x => x.level === 'due'))}
+    ${more.length ? `<h2 class="aw-h">Auch gut ${esc(awDayWord())}</h2><div class="aw-list">${more.map(x => awRow(x, p.areas.find(a => a.sites.includes(x.id))?.name)).join('')}</div>` : ''}
+    <button type="button" class="aw-all" data-act="awall" aria-expanded="${!!S.awAll}">${S.awAll ? 'Weniger zeigen' : `Alle Gebiete${okN ? ` (${okN} in Frage)` : ''}`}</button>
+    ${list}
+    ${dabsHtml()}
+    <p class="fine">Der Score ist eine Einschätzung, keine Freigabe. Den Startentscheid triffst immer du vor Ort. <a href="/nutzung" target="_blank" rel="noopener">Nutzungsbedingungen</a></p>`;
+}
+
 /* ---- «Ruhig» (Dezember 2026): die Karte ist die Startseite. Oben schwebt ein Glas-Panel mit Score und Wetter,
    unten liegt die Liste als Blatt mit drei Stufen (klein, halb, ganz). Auf breiten Bildschirmen steht beides links als Spalte. */
 const RUHIG = () => store.get('layout') === 'pilot';
@@ -439,12 +548,12 @@ const onMap = () => (RUHIG() ? S.tab === 'decide' : S.tab === 'map');
  */
 let LAYOUT_ON = null;
 function layoutApply() {
-  const on = RUHIG(); if (on === LAYOUT_ON) return; LAYOUT_ON = on;
+  const on = RUHIG(), key = on + '|' + ANTWORT(); if (key === LAYOUT_ON) return; LAYOUT_ON = key;
   document.documentElement.classList.toggle('pilotv', on);   // nicht «ruhig»: das ist schon der ruhige Bewegungsmodus
   const main = $('#main'), vmap = $('#v-map');
   if (on) { $('#homeTop').insertBefore($('#daybar'), $('#homePanel')); $('#homeSheet').appendChild($('#v-decide')); $('.lp-wind').append(...$$('#barBody > .wind-row')); }
   else { main.insertBefore($('#daybar'), vmap); main.insertBefore($('#v-decide'), vmap); $('#barBody').append(...$$('.lp-wind > .wind-row')); $('#homeTop').classList.remove('compact'); }
-  const lbl = $('.tabs [data-tab="decide"] span'); if (lbl) lbl.textContent = on ? 'Heute' : 'Entscheid';
+  const lbl = $('.tabs [data-tab="decide"] span'); if (lbl) lbl.textContent = on || ANTWORT() ? 'Heute' : 'Entscheid';
   const t = $$('#v-map .tseg')[0]?.closest('.wind-row')?.querySelector('.wind-t'); if (t) t.textContent = on ? 'Aufwind' : 'Ebenen';
   if (M.map) setTimeout(() => M.map.invalidateSize(), 60);
 }

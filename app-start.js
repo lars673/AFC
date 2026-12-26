@@ -77,6 +77,7 @@ async function introFlight() {
   if (pl && !store.get('levelManual')) { S.level = pl.level; store.set('level', S.level); }
   { const t = store.get('thermal'); T.modes = new Set((Array.isArray(t) ? t : t === true ? ['thermal'] : [t]).filter(x => T_MODES.includes(x))); }
   render();
+  { const a = new URLSearchParams(location.search).get('antwort'); if (a === '1') { store.set('start', 'antwort'); store.set('layout', 'list'); } else if (a === '0') store.del('start'); }   // Entwurf «Eine Antwort» zum Ansehen
   loadPlan();
   document.documentElement.classList.toggle('ruhig', MO.calm);
   if (INTRO3D.want) setTimeout(introFlight, Math.max(0, openerUntil - performance.now() - 450));

@@ -247,7 +247,7 @@ function miniLight(hr) {
 async function miniMount(hr = null) {
   const slot = $('#siteMini'), s = siteById(S.site);
   if (!slot || !s) { if (!slot) miniEnd(); return; }
-  if (MINI.id === s.id && MINI.host) { slot.prepend(MINI.host); miniLight(hr); return; }
+  if (MINI.id === s.id && MINI.host) { slot.prepend(MINI.host); clearTimeout(MINI.lightT); MINI.lightT = setTimeout(() => requestAnimationFrame(() => miniLight(hr)), 0); return; }   // Licht nach dem Zeichnen der neuen Stunde: der Tipp reagiert sofort
   miniEnd();
   const tok = MINI.tok;
   MINI.id = s.id;
@@ -298,6 +298,7 @@ function skySite(h) {
   const ok = id => { const s = id && siteById(id); return s && num(s.lat) && num(s.lon) ? s : null; };
   const n = new Map(); for (const f of LB.data?.flights || []) if (f.siteId) n.set(f.siteId, (n.get(f.siteId) || 0) + 1);
   const most = [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (h?.aw) return ok(store.get('skySite')) || ok(h.aw);      // «Eine Antwort»: das Bild zeigt den Startplatz der Antwort
   return ok(store.get('skySite')) || [...S.fav].map(ok).find(Boolean) || ok(most) || ok(h?.site) || null;
 }
 /** Zeigt das Himmelsbild den Himmel von jetzt? Heute ja; und auch, wenn der Entscheid von selbst auf morgen gesprungen ist
@@ -334,13 +335,52 @@ function skyHudHtml(s, w) {
   return `<button type="button" class="sky-where" data-act="skypick" aria-label="Startplatz fürs Himmelsbild wählen (jetzt ${esc(nm(s))})"><b>${esc(nm(s))}</b><span>${when}</span><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button type="button" class="sky-nums" data-act="site" data-id="${esc(s.id)}" aria-label="${esc(nm(s))} öffnen">${score != null ? `<span class="sky-sc s-${cls(score)}">${score}</span>` : ''}${wind}${base}</button>`;
 }
+/* ---- Gemerkte Bilder (Dezember 2026, «nirgends ein Standbild»): je Startplatz und Licht (Tag, Dämmerung, Nacht) ein kleines
+   Bild, damit beim Öffnen sofort der richtige Himmel steht und nie ein Nachtbild am Mittag. Höchstens 6 Bilder (je rund 20 KB). */
+const SKY_SNAPS = 6, SKY_SNAP_AGE = 36 * 3600000;
+/** Licht eines Moments am Startplatz: 'd' Tag, 't' Dämmerung, 'n' Nacht. */
+function skyLight(s, t) { const e = AFC3D.sunAt(t, s.lat, s.lon).elev; return e > 8 ? 'd' : e > -4 ? 't' : 'n'; }
+function skySnapGet(s, t) {
+  if (!window.AFC3D || !s) return null;
+  const all = store.get('skySnaps', {}), k = s.id + '|' + skyLight(s, t), x = all[k];
+  return x?.url && Date.now() - (x.at || 0) < SKY_SNAP_AGE ? x : null;
+}
+function skySnapPut(s, t, url) {
+  const all = store.get('skySnaps', {});
+  all[s.id + '|' + skyLight(s, t)] = { url, at: Date.now() };
+  const ks = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
+  for (const k of ks.slice(SKY_SNAPS)) delete all[k];
+  store.set('skySnaps', all);
+  store.del('skySnap');                                    // alte Form (ein Bild für alles)
+}
+/** Gemerktes Bild als <img>: setzt sich in den ersten Sekunden ganz sacht (kleiner Zoom), damit nie ein starres Standbild
+    steht, bis das lebende Bild weich darüber blendet. */
+const skySnapImg = x => `<img class="sky-snap" src="${x.url}" alt="" aria-hidden="true" decoding="async">`;
+/**
+ * Gleich beim Zeichnen der Startseite alles fürs Himmelsbild anstossen, was nur Netz braucht: Gelände, Prognose der Stunde,
+ * Wolken und die Kacheln der echten Welt. Bisher begann das erst nach dem Auftakt (rund 1,9 s) und lief nacheinander;
+ * jetzt liegt beim Aufbau der Szene meist schon alles bereit. Ergebnis: SKY.pre = { key, d (Promise der Daten), c (Wolken) }.
+ */
+function skyPrefetch(s) {
+  if (!s || !window.AFC3D?.supported()) return;
+  const w = skyWhen(s), key = s.id + '|' + (w.live ? nowKey() : '') + '|' + w.iso;
+  if (SKY.pre?.key === key) return;
+  const reg = regFor(s.lat, s.lon) || REG.id, same = reg === REG.id;
+  thermalGrid(reg).catch(() => {});
+  const fa = skyFace(s) * D2R, ahead = 2500, la = s.lat + Math.cos(fa) * ahead / 111320, lo = s.lon + Math.sin(fa) * ahead / (111320 * Math.cos(s.lat * D2R));
+  try { const W = window.AFCWelt?.shared(undefined, la, lo); if (W?.covers(la, lo)) W.prefetch(la, lo, Math.min(SKY_R, 4000), 6, 6000).catch(() => {}); } catch { /* ohne echte Welt: Relief */ }
+  if (!same) { SKY.pre = null; return; }                    // andere Region: Daten holt skyApply nach dem Wechsel
+  const d = thermalData(w.iso).catch(() => null);
+  SKY.pre = { key, d, c: d.then(dd => lookClouds(w, dd, s)).catch(() => null) };
+}
 /** Bühne für das lebende Bild im Kopf der Tagesaussage (die Zeichenfläche selbst hängt skyMount ein). */
 function skyHeroHtml(h) {
   if (!skyOk() || !S.plan) return '';
   const s = skySite(h);
   if (!s) return '';
-  const w = skyWhen(s), snap = store.get('skySnap'), useSnap = snap?.id === s.id && snap.url && !(SKY.ready && SKY.id === s.id);
-  return `<div class="sky-slot" id="skySlot" data-id="${esc(s.id)}">${useSnap ? `<img class="sky-snap" src="${snap.url}" alt="" aria-hidden="true">` : ''}</div><div class="sky-hud">${skyHudHtml(s, w)}</div>`;
+  const w = skyWhen(s), snap = !(SKY.ready && SKY.id === s.id) && skySnapGet(s, w.t);
+  if (!(SKY.ready && SKY.id === s.id)) skyPrefetch(s);
+  return `<div class="sky-slot" id="skySlot" data-id="${esc(s.id)}">${snap ? skySnapImg(snap) : ''}</div><div class="sky-hud">${skyHudHtml(s, w)}</div>`;
 }
 /** Tempo prüfen (die ersten Sekunden): schafft das Gerät das lebende Bild nicht flüssig, wird es zuerst ruhiger (weniger
     Windkörner, 20 Bilder je Sekunde), sonst ein stehendes Bild (echtes Licht und echte Wolken, nur ohne Bewegung).
@@ -374,11 +414,11 @@ function skyLevel(sc) {
     Ist das Fenster wieder zu, baut skyMount sie neu auf (die Kacheln liegen dann schon im Speicher des Browsers). */
 function skyPark() {
   if (!SKY.sc) return;
-  const slot = $('#skySlot'), snap = store.get('skySnap');
+  const slot = $('#skySlot'), s = slot && siteById(slot.dataset.id), snap = s && skySnapGet(s, skyWhen(s).t);
   skyEnd();
   if (!slot) return;
   slot.classList.remove('on');
-  if (snap?.id === slot.dataset.id && snap.url && !slot.querySelector('.sky-snap')) slot.insertAdjacentHTML('beforeend', `<img class="sky-snap" src="${snap.url}" alt="" aria-hidden="true">`);
+  if (snap && !slot.querySelector('.sky-snap')) slot.insertAdjacentHTML('beforeend', skySnapImg(snap));
 }
 function skyEnd() {
   SKY.tok++; clearTimeout(SKY.t); clearTimeout(SKY.idleT); clearTimeout(SKY.snapT); SKY.io?.disconnect();
@@ -466,11 +506,12 @@ async function skyMount(h) {
   if (SKY.host && SKY.id === s.id) {
     slot.prepend(SKY.host);
     if (SKY.ready) { slot.classList.add('on'); slot.querySelector('.sky-snap')?.remove(); }
-    skyObserve(); skyWake(); skyApply(); return;
+    skyObserve(); skyWake(); skyLater(skyApply); return;
   }
   // Während dem Auftakt beim Öffnen noch nicht aufbauen: das Einrichten der 3D-Szene blockiert kurz und liesse die Animation
   // ruckeln. Bis dahin steht das zuletzt gespeicherte Bild (sky-snap) im Fenster.
-  if (!noMotion() && (!S.shown || document.querySelector('.view.live-first'))) { clearTimeout(SKY.waitT); SKY.waitT = setTimeout(() => skyMount(h), 500); return; }
+  // Nur noch den bewegten Teil abwarten (Zahlen zählen hoch, rund 0,6 s), nicht mehr die ganzen 1,6 s; geprüft wird alle 100 ms.
+  if (!noMotion() && (!S.shown || performance.now() < (S.liveAt || 0) + 650)) { clearTimeout(SKY.waitT); SKY.waitT = setTimeout(() => skyMount(h), 100); return; }
   skyEnd();
   const tok = SKY.tok;
   SKY.id = s.id; SKY.act = Date.now(); SKY.gl = null; SKY.glT = null;
@@ -508,6 +549,7 @@ async function skyMount(h) {
       if (SKY.sc !== sc || SKY.ready) return;
       SKY.eye = skyEye(sc, s); sc.setPov({ ...SKY.eye, yaw: sc.pov?.yaw ?? SKY.eye.yaw });   // jetzt mit den genauen Höhen der echten Welt
       SKY.ready = true;
+      if (!SKY.timed) { SKY.timed = true; useSpeed('himmel', performance.now()); }   // ab Öffnen der App, einmal je Start
       const sl = SKY.host?.parentElement;
       sl?.classList.add('on');
       setTimeout(() => sl?.querySelector('.sky-snap')?.remove(), 900);
@@ -520,6 +562,13 @@ async function skyMount(h) {
     await skyApply();
     skyWake();
   } catch { if (tok === SKY.tok) { skyEnd(); $('#skySlot')?.classList.add('off'); } }
+}
+/** Schwere Arbeit fürs Himmelsbild erst, wenn die Antwort auf den Fingertipp schon gezeichnet ist (Tag wechseln soll sofort
+    reagieren; das Bild zieht einen Augenblick später nach). */
+function skyLater(f) {
+  clearTimeout(SKY.laterT);
+  const go = () => requestAnimationFrame(() => setTimeout(f, 0));
+  SKY.laterT = setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 400 }) : go()), 280);
 }
 function skyObserve() {
   if (typeof IntersectionObserver === 'undefined' || !SKY.host) return;
@@ -543,10 +592,11 @@ async function skyApply() {
   if (key === SKY.key && Date.now() - SKY.at < 10 * 60000) return;
   SKY.applying = true;
   try {
-    let d = null; try { d = await thermalData(w.iso); } catch { d = null; }
+    const pre = SKY.pre?.key === key ? SKY.pre : null;      // schon beim Zeichnen angestossen (skyPrefetch)
+    let d = null; try { d = await (pre ? pre.d : thermalData(w.iso)); } catch { d = null; }
     if (tok !== SKY.tok || SKY.sc !== sc) return;
     SKY.d = d; SKY.key = key; SKY.at = Date.now();
-    const c = await lookClouds(w, d, s);                    // jetzt aus dem Satelliten, sonst die Prognose
+    const c = (pre && await pre.c) || await lookClouds(w, d, s);   // jetzt aus dem Satelliten, sonst die Prognose
     if (tok !== SKY.tok || SKY.sc !== sc) return;
     sc.setClouds(c, noMotion() || !SKY.ready ? 1 : 1500);
     SKY.fog = c?.fog ?? 0;
@@ -572,7 +622,7 @@ function skySnap(sc, id) {
       const cv = sc.canvas, k = Math.min(1, 520 / cv.width), c2 = document.createElement('canvas');
       c2.width = Math.round(cv.width * k); c2.height = Math.round(cv.height * k);
       c2.getContext('2d').drawImage(cv, 0, 0, c2.width, c2.height);
-      store.set('skySnap', { id, at: Date.now(), url: c2.toDataURL('image/jpeg', 0.72) });
+      const st = siteById(id); if (st) skySnapPut(st, skyWhen(st).t, c2.toDataURL('image/jpeg', 0.72));
     } catch { /* voll oder nicht lesbar: egal */ }
   };
   sc.invalidate();

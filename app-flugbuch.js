@@ -563,8 +563,10 @@ function renderProfile() {
   const el = $('#v-profile');
   const log = store.get('log', []);
   const favs = [...S.fav].map(id => S.plan && siteById(id)).filter(Boolean);
+  const goName = $('.tabs [data-tab="go"] span')?.textContent || 'Flugtag';
   el.innerHTML = `
     ${pilotCard()}
+    ${ANTWORT() ? `<div class="aw-more-tabs"><button type="button" class="aw-row" data-act="awgo" data-v="group"><span class="aw-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="9.5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 20c.8-3.4 3-5 6-5s5.2 1.6 6 5M15.5 14.6c2.6-.3 4.6 1.2 5.5 4.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="aw-row-t"><b>Gruppe</b><span>Wer wo fliegen will, Flugschule</span></span></button><button type="button" class="aw-row" data-act="awgo" data-v="go"><span class="aw-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 12l4 4 10-10M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="aw-row-t"><b>${esc(goName)}</b><span>Flugtag planen mit Zug und Heimweg</span></span></button></div>` : ''}
     ${surveyCard()}
     ${testCard()}
     ${refCard()}
@@ -582,8 +584,8 @@ function renderProfile() {
       <div class="seg seg-lang" role="group" aria-label="Sprache">${Object.entries(window.AFCI18N?.sprachen || { de: 'Deutsch' }).map(([k, n]) => `<button type="button" translate="no" data-act="langset" data-v="${k}" lang="${k}" aria-pressed="${(window.AFCI18N?.lang || 'de') === k}">${n}</button>`).join('')}</div>
       <p class="fine">Texte der App in Deutsch, Französisch, Italienisch oder Englisch. Namen von Orten und Startplätzen bleiben, wie sie sind.</p></div>
     <div class="panel"><h3>Darstellung</h3>
-      <div class="seg" role="group" aria-label="Ansicht">${[['list', 'Listenansicht'], ['pilot', 'Pilotenansicht']].map(([k, n]) => `<button type="button" data-act="layoutset" data-v="${k}" aria-pressed="${(k === 'pilot') === RUHIG()}">${n}</button>`).join('')}</div>
-      <p class="fine" style="margin-bottom:10px">«Listenansicht»: Gebiete als Liste, Karte im eigenen Reiter. «Pilotenansicht»: die Karte ist die Startseite, Score und Wetter schweben oben, die Liste lässt sich hochziehen. Mit eigener Schrift und ruhigeren Farben.</p>
+      <div class="seg" role="group" aria-label="Ansicht">${[['list', 'Listenansicht'], ['antwort', 'Eine Antwort'], ['pilot', 'Pilotenansicht']].map(([k, n]) => `<button type="button" data-act="layoutset" data-v="${k}" aria-pressed="${k === (RUHIG() ? 'pilot' : ANTWORT() ? 'antwort' : 'list')}">${n}</button>`).join('')}</div>
+      <p class="fine" style="margin-bottom:10px">«Eine Antwort» (Entwurf): beim Öffnen gross ob, wo, ab wann und warum, alles andere erst beim Antippen. «Listenansicht»: Gebiete als Liste, Karte im eigenen Reiter. «Pilotenansicht»: die Karte ist die Startseite, Score und Wetter schweben oben, die Liste lässt sich hochziehen. Mit eigener Schrift und ruhigeren Farben.</p>
       <div class="seg" role="group" aria-label="Darstellung">${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel'], ['sun', 'Sonne']].map(([k, n]) => `<button type="button" data-act="theme" data-v="${k}" aria-pressed="${S.theme === k}">${n}</button>`).join('')}</div>
       <p class="fine">«Sonne»: grössere Schrift und starker Kontrast, gut lesbar draussen am Startplatz. Schnell ein- und ausschalten mit dem Sonnen-Knopf oben.</p>
       <div class="seg" role="group" aria-label="Bewegung" style="margin-top:10px">${[['full', 'Volle Bewegung'], ['calm', 'Ruhig']].map(([k, n]) => `<button type="button" data-act="motion" data-v="${k}" aria-pressed="${(k === 'calm') === MO.calm}">${n}</button>`).join('')}</div>
