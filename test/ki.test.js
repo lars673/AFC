@@ -206,3 +206,15 @@ test('Senken gilt nicht als belegt, wenn Böen öfter stark unterschätzt werden
   const ps = Array.from({ length: 600 }, (_, i) => ({ ...probe({ w: 10, g: i % 20 ? 20 : 33 }, { heute: { w: 10, g: 26 }, 'ki-frei': { w: 10, g: 22 } }), lageKi: 'thermik' }));
   assert.equal(tieferBelegen(ps).thermik, false);
 });
+
+test('KI: Lernen auf mehreren Kernen gibt dasselbe wie nacheinander, auch bei mehr Aufträgen als Kernen', async () => {
+  const { lerneBaeume: verteilt, geteilt, KERNE } = await import('../tools/ki/kerne.mjs');
+  const { lerneBaeume, NM } = await import('../lib/ki.js');
+  const n = 600, X = geteilt(Float32Array, n * NM), y = geteilt(Float64Array, n);
+  for (let i = 0; i < n * NM; i++) X[i] = i % 17 ? (i * 7919) % 101 : NaN;
+  for (let i = 0; i < n; i++) y[i] = (X[i * NM + 1] || 0) / 5 + (i % 7);
+  const auftraege = Array.from({ length: KERNE * 2 + 1 }, (_, k) => ({ baeume: 5, minBlatt: 20, seed: k + 1, loss: k % 2 ? 'quantil' : 'l2' }));
+  const r = await Promise.all(auftraege.map(o => verteilt(X, y, n, o)));
+  assert.ok(r[0].baeume.length);
+  auftraege.forEach((o, k) => assert.deepEqual(r[k], structuredClone(lerneBaeume(X, y, n, o))));
+});

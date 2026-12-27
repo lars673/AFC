@@ -7,6 +7,7 @@
 //   node tools/ki/lernen.mjs --test-ab 2026-06-01     anderer Beginn des Prüfteils (alles davor wird gelernt)
 //   node tools/ki/lernen.mjs --rollend                dazu jeden Testmonat mit allem bis dahin neu lernen (wie im Betrieb)
 //   node tools/ki/lernen.mjs --rollend --schreiben    Modell nach lib/ki-modell.json, nur wenn keine Prüfung «gefährlicher» sagt
+//   node tools/ki/lernen.mjs --export                 dazu alle geprüften Stunden nach data/ki/proben-<modell>.jsonl
 //   node tools/ki/lernen.mjs --ohne-stationstest      ohne den Test mit weggelassenen Stationen (schneller)
 //
 // Ablauf: Proben bauen (jede Stunde 7 bis 20 Uhr an jeder Station mit Prognose und Messung), Bäume und lineare
@@ -15,13 +16,14 @@
 // Erst dann, nur mit der gewählten Art, der Testteil, den nichts davon je gesehen hat, gegen das, was AFC heute rechnet. Bericht: data/ki/bericht-<modell>-<datum>.txt und .json
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { MERKMALE, NM, IDX, merkmale, lageVon, lerneBaeume, lerneLinear, vorhersage, anwenden, sdiff } from '../../lib/ki.js';
+import { MERKMALE, NM, IDX, merkmale, lageVon, lerneLinear, vorhersage, anwenden, sdiff } from '../../lib/ki.js';
 import { pruefe, urteil, mehrVerpasst, nieTieferAlsHeute, tieferBelegen, lernenNachspielen, heuteAnwenden, jahreszeit, ortsart, gemessen } from '../../lib/ki-pruefung.js';
 import { zeitVon, druckLage, KI_VON, KI_BIS } from '../../lib/ki-daten.js';
 import { STATION_DAYS } from '../../lib/learn.js';
 import { LEVELS } from '../../lib/scoring.js';
 import { haversineKm, gustMissing, isNum } from '../../lib/util.js';
 import { KI, ROOT, T0, H, DAY, leseReihe, jsonLesen, jsonSchreiben } from './ablage.mjs';
+import { lerneBaeume, geteilt } from './kerne.mjs';
 
 const arg = k => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : null; };
 const hat = k => process.argv.includes('--' + k);
@@ -102,7 +104,9 @@ for (const [si, s] of ST.entries()) for (const i of stunden) {
   if (Number.isNaN(fw) || Number.isNaN(ow) || Number.isNaN(og)) continue;
   const f = s.fc, n = v => (Number.isNaN(v) ? null : v);
   const lage = { ...druckLage(n(LUG.fc.pressure_msl[i]), n(KLO.fc.pressure_msl[i]), n(GVE.fc.pressure_msl[i])), t700: n(f.temperature_700hPa[i]), w850: n(f.wind_speed_850hPa[i]) };
-  const p = { w: fw, g: n(f.wind_gusts_10m[i]), d: n(f.wind_direction_10m[i]), t2: n(f.temperature_2m[i]), sonne: n(f.shortwave_radiation[i]), wolken: n(f.cloud_cover[i]) };
+  // Das Archiv liefert seit Dezember 2026 jede dritte Stunde Böen von 0: das ist «fehlt», nicht «windstill»
+  const g0 = n(f.wind_gusts_10m[i]), g = g0 != null && gustMissing(fw, g0) ? null : g0;
+  const p = { w: fw, g, d: n(f.wind_direction_10m[i]), t2: n(f.temperature_2m[i]), sonne: n(f.shortwave_radiation[i]), wolken: n(f.cloud_cover[i]) };
   merkmale(p, lage, s.o, zeitVon(T0 + i * H), x);
   X.set(x, k * NM);
   P.st[k] = si; P.i[k] = i; P.lage[k] = lageVon({ ...p, foehn: lage.foehn, bise: lage.bise });
@@ -115,7 +119,7 @@ const msOf = j => T0 + P.i[j] * H;
 const clampT = (v, a) => (Number.isNaN(v) ? NaN : Math.max(-a, Math.min(a, v)));
 const ziel = {
   dw: j => clampT(P.ow[j] - P.fw[j], 40),
-  dg: j => (Number.isNaN(P.fg[j]) || gustMissing(P.fw[j], P.fg[j]) ? NaN : clampT(P.og[j] - P.fg[j], 50)),
+  dg: j => (Number.isNaN(P.fg[j]) ? NaN : clampT(P.og[j] - P.fg[j], 50)),
   dd: j => (P.ow[j] >= 8 && P.fw[j] >= 8 && !Number.isNaN(P.od[j]) && !Number.isNaN(P.fd[j]) ? clampT(sdiff(P.od[j], P.fd[j]), 90) : NaN)
 };
 
@@ -123,9 +127,9 @@ const ziel = {
 const teil = j => { const ms = msOf(j); return ms < valAb ? 'lern' : ms >= testAb ? 'test' : Math.floor((ms - valAb) / (7 * DAY)) % 2 ? 'wahl' : 'abbruch'; };
 function auswahl(filter) {
   const idx = []; for (let j = 0; j < N; j++) if (filter(j)) idx.push(j);
-  const Xs = new Float32Array(idx.length * NM);
+  const Xs = geteilt(Float32Array, idx.length * NM);
   idx.forEach((j, q) => Xs.set(X.subarray(j * NM, (j + 1) * NM), q * NM));
-  const y = Object.fromEntries(Object.entries(ziel).map(([z, f]) => [z, Float64Array.from(idx, f)]));
+  const y = Object.fromEntries(Object.entries(ziel).map(([z, f]) => { const a = geteilt(Float64Array, idx.length); idx.forEach((j, q) => { a[q] = f(j); }); return [z, a]; }));
   return { idx, X: Xs, n: idx.length, y, lagen: idx.map(j => P.lage[j]) };
 }
 async function lerne(lernF, valF, art) {
@@ -133,8 +137,11 @@ async function lerne(lernF, valF, art) {
   log(`  lernen (${art}): ${L.n.toLocaleString('de-CH')} Proben, Abbruch an ${V.n.toLocaleString('de-CH')}`);
   const ziele = {};
   if (art === 'baeume') {
-    for (const z of ['dw', 'dg', 'dd']) ziele[z] = lerneBaeume(L.X, L.y[z], L.n, { baeume: BAEUME, valX: V.X, valY: V.y[z], valN: V.n, seed: 3 });
-    ziele.dg80 = lerneBaeume(L.X, L.y.dg, L.n, { baeume: BAEUME, loss: 'quantil', tau: 0.8, valX: V.X, valY: V.y.dg, valN: V.n, seed: 5 });
+    const Z = ['dw', 'dg', 'dd'], fertig = await Promise.all([
+      ...Z.map(z => lerneBaeume(L.X, L.y[z], L.n, { baeume: BAEUME, valX: V.X, valY: V.y[z], valN: V.n, seed: 3 })),
+      lerneBaeume(L.X, L.y.dg, L.n, { baeume: BAEUME, loss: 'quantil', tau: 0.8, valX: V.X, valY: V.y.dg, valN: V.n, seed: 5 })
+    ]);
+    Z.concat('dg80').forEach((z, q) => { ziele[z] = fertig[q]; });
   } else {
     for (const z of ['dw', 'dg', 'dd']) ziele[z] = lerneLinear(L.X, L.y[z], L.n, L.lagen);
     // Oberer Wert: lineare Böenkorrektur plus das 80-%-Quantil ihrer Reste je Lage (am Prüfteil)
@@ -233,8 +240,7 @@ for (const art of ['baeume', 'linear']) {
   let tiefer = {}, fm = null, rohOhne = null;
   if (!ohneOrt) {
     // Dasselbe mit weggelassenen Stationen (wie ein Startplatz ohne eigene Station): Senken muss auch dort belegt sein
-    fm = [];
-    for (let g = 0; g < GRUPPEN; g++) fm[g] = await lerne(j => teil(j) === 'lern' && gruppe(ST[P.st[j]]) !== g, j => teil(j) === 'abbruch' && gruppe(ST[P.st[j]]) !== g, art);
+    fm = await Promise.all(Array.from({ length: GRUPPEN }, (_, g) => lerne(j => teil(j) === 'lern' && gruppe(ST[P.st[j]]) !== g, j => teil(j) === 'abbruch' && gruppe(ST[P.st[j]]) !== g, art)));
     rohOhne = proben(j => teil(j) === 'wahl', s => fm[gruppe(s)], { nachbarn: true });
     const a = tieferBelegen(roh, { stufe: STUFE }), b = tieferBelegen(rohOhne, { stufe: STUFE });
     tiefer = Object.fromEntries(Object.keys(a).map(l => [l, a[l] === true && b[l] === true]));
@@ -258,6 +264,11 @@ if (wahl) {
   const pt = proben(imTest, m, { tiefer });
   plusHeute(pt, proben(j => ['abbruch', 'wahl'].includes(teil(j)), m, { tiefer }));
   ergebnis.test = blind(pt);
+  if (hat('export')) {
+    // Alle Wahl- und Teststunden mit jeder Variante, für Versuche ausserhalb dieses Werkzeugs
+    const zeile = p => JSON.stringify([teil(p.j), p.ort, msOf(p.j), p.lageKi, p.obs.w, p.obs.g, ...['prognose', 'heute', 'ki', 'sicher', 'ki-frei'].flatMap(v => [p.v[v].w, p.v[v].g])]);
+    await fs.writeFile(path.join(KI, `proben-${MODELL}.jsonl`), [...proben(j => teil(j) === 'wahl', m, { tiefer }), ...pt].map(zeile).join('\n'));
+  }
   if (fm) { log('Blinder Test ohne eigene Station'); ergebnis.stationstest = blind(proben(imTest, s => fm[gruppe(s)], { tiefer, nachbarn: true })); }
   if (hat('rollend')) {
     // Wie im Betrieb: jeden Monat neu lernen mit allem, was bis dahin da war, dann nur diesen Monat prüfen
