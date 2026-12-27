@@ -266,8 +266,10 @@ if (wahl) {
   ergebnis.test = blind(pt);
   if (hat('export')) {
     // Alle Wahl- und Teststunden mit jeder Variante, für Versuche ausserhalb dieses Werkzeugs
+    // «ohne»: dieselbe Stunde, als hätte der Ort keine eigene Station (Modell ohne sie gelernt, 30-Tage-Lernen vom Nachbarn)
     const zeile = p => JSON.stringify([teil(p.j), p.ort, msOf(p.j), p.lageKi, p.obs.w, p.obs.g, ...['prognose', 'heute', 'ki', 'sicher', 'ki-frei'].flatMap(v => [p.v[v].w, p.v[v].g])]);
     await fs.writeFile(path.join(KI, `proben-${MODELL}.jsonl`), [...proben(j => teil(j) === 'wahl', m, { tiefer }), ...pt].map(zeile).join('\n'));
+    if (fm) await fs.writeFile(path.join(KI, `proben-ohne-${MODELL}.jsonl`), proben(j => ['wahl', 'test'].includes(teil(j)), s => fm[gruppe(s)], { tiefer, nachbarn: true }).map(zeile).join('\n'));
   }
   if (fm) { log('Blinder Test ohne eigene Station'); ergebnis.stationstest = blind(proben(imTest, s => fm[gruppe(s)], { tiefer, nachbarn: true })); }
   if (hat('rollend')) {

@@ -218,3 +218,28 @@ test('KI: Lernen auf mehreren Kernen gibt dasselbe wie nacheinander, auch bei me
   assert.ok(r[0].baeume.length);
   auftraege.forEach((o, k) => assert.deepEqual(r[k], structuredClone(lerneBaeume(X, y, n, o))));
 });
+
+test('Ähnliche Tage: findet die nächsten Tage, nur vor dem Stichtag, und braucht genug Messungen', async () => {
+  const { aehnlicheTage, medianVon, tagMerkmale, TAG_NF } = await import('../lib/ki-aehnlich.js');
+  const tage = 100, F = new Float32Array(tage * TAG_NF).fill(NaN);
+  for (let t = 0; t < tage; t++) if (t !== 50) F.fill(t, t * TAG_NF, (t + 1) * TAG_NF);
+  const x = new Array(TAG_NF).fill(49.9);
+  assert.deepEqual(aehnlicheTage(F, x, tage, 3), [49, 51, 48], 'Tag 50 fehlt');
+  assert.deepEqual(aehnlicheTage(F, x, 45, 3), [44, 43, 42], 'nie Tage ab dem Stichtag');
+  assert.equal(medianVon(Array(19).fill(10)), null);
+  assert.equal(medianVon([...Array(20).fill(10), null, NaN]), 10);
+  const m = { lug: 1020, klo: 1015, gve: 1014, lug6: 1019, klo6: 1016, gve6: 1015, klo12: 1017, jun: { w: 40, d: 180 }, gue: { w: 30, d: 170 }, g: 12 };
+  assert.equal(tagMerkmale(m, 0).length, TAG_NF);
+  assert.equal(tagMerkmale(m, 0)[0], 10, 'Föhndruck 5 hPa, doppelt gewichtet');
+  assert.equal(tagMerkmale({ ...m, klo: null }, 0), null);
+  assert.equal(tagMerkmale({ ...m, jun: { w: 40, d: null } }, 0), null);
+});
+
+test('Ähnliche Tage: Mischung senkt bei Föhn, Bise und Starkwind nie unter heute', async () => {
+  const { mischeBoeen } = await import('../lib/ki-aehnlich.js');
+  const p = { ki: 50, aehnlich: 30, heute: 48, w: 20 };
+  assert.equal(mischeBoeen(p, { anteil: 0.5, zuschlag: 2 }), 42);
+  assert.equal(mischeBoeen(p, { anteil: 0.5, zuschlag: 2, nieTiefer: true }), 48);
+  assert.equal(mischeBoeen({ ...p, aehnlich: null }, { anteil: 0.5 }), 48, 'ohne ähnliche Tage gilt heute');
+  assert.equal(mischeBoeen({ ...p, w: 60 }, { anteil: 0.5 }), 60, 'nie unter dem Mittelwind');
+});
