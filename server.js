@@ -62,6 +62,7 @@ import { fogFromObs, fogTimeline, fogStateAt } from './lib/fog.js';
 import { accuracyData, accuracyHtml } from './lib/genau.js';
 import { ecLatest, fetchEcmwf, EC_FRISCH, EC_SOURCE } from './lib/ecmwf.js';
 import { waehleRaw, mitEcmwf, gleicheStunden, vergleicheScores, laufVon, MS_FRISCH } from './lib/quelle.js';
+import { gebietVon, tagesKennung, auswerten as flugtageAuswerten, tagesart, MIN_TAGE as FLUGTAGE_MIN } from './lib/flugtage.js';
 import { stationTruth, ognTruth, pilotTruth, judge, summarize as trefferSummary, FLY_FROM, FLY_TO } from './lib/treffer.js';
 import { askMyAfc, myafcError, findSite, toolOverview, toolSite, toolRegion, toolStations, toolProfile, toolSites, MYAFC_MODEL, MYAFC_DAILY } from './lib/myafc.js';
 import { testProgress, testBreakdown } from './lib/testphase.js';
@@ -229,7 +230,15 @@ CREATE TABLE IF NOT EXISTS flight_wx (uid TEXT NOT NULL, fid TEXT NOT NULL, k TE
 CREATE TABLE IF NOT EXISTS ms_pred (scope TEXT NOT NULL, id TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL, made TEXT NOT NULL, score REAL, PRIMARY KEY(scope, id, date, kind));
 CREATE TABLE IF NOT EXISTS day_pred (scope TEXT NOT NULL, id TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL, made TEXT NOT NULL, score REAL, site TEXT, peak INTEGER, PRIMARY KEY(scope, id, date, kind));
 CREATE TABLE IF NOT EXISTS ogn_day (date TEXT NOT NULL, site_id TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, maxn INTEGER NOT NULL DEFAULT 0, climb REAL, last TEXT, PRIMARY KEY(date, site_id));
-CREATE TABLE IF NOT EXISTS treffer (area TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL, score REAL, afc TEXT, outcome TEXT, data TEXT, at TEXT, PRIMARY KEY(area, date, kind));`);
+CREATE TABLE IF NOT EXISTS treffer (area TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL, score REAL, afc TEXT, outcome TEXT, data TEXT, at TEXT, PRIMARY KEY(area, date, kind));
+CREATE TABLE IF NOT EXISTS ogn_flugtag (date TEXT NOT NULL, area TEXT NOT NULL, pilots INTEGER NOT NULL DEFAULT 0, minutes INTEGER NOT NULL DEFAULT 0, maxn INTEGER NOT NULL DEFAULT 0, last TEXT, PRIMARY KEY(date, area));
+CREATE TABLE IF NOT EXISTS ogn_gesehen (date TEXT NOT NULL, area TEXT NOT NULL, k TEXT NOT NULL, PRIMARY KEY(date, area, k)) WITHOUT ROWID;`);
+// Steigen aus GPS-Höhensprüngen (bis 117 m/s) vor 13.13.1: aus der Thermikkarte und den Flugtagen nehmen
+db.exec('CREATE TABLE IF NOT EXISTS app_kv (k TEXT PRIMARY KEY, v TEXT);');
+if (db.prepare("SELECT v FROM app_kv WHERE k='fix:ogn-steigen'").get()?.v !== '1') {
+  db.exec('DELETE FROM ogn_spot WHERE climb > 10; UPDATE ogn_day SET climb = NULL WHERE climb > 10;');
+  db.prepare("INSERT INTO app_kv(k,v) VALUES('fix:ogn-steigen','1') ON CONFLICT(k) DO UPDATE SET v='1'").run();
+}
 if (!dbAll('PRAGMA table_info(site_fc)').some(c => c.name === 'wstar')) db.exec('ALTER TABLE site_fc ADD COLUMN wstar REAL');
 // Prognose vom Morgen (Vorlauf mindestens 6 h) neben der jüngsten: zum Vergleich mit der Analyse
 if (!dbAll('PRAGMA table_info(ich_fc)').some(c => c.name === 'early_top')) db.exec('ALTER TABLE ich_fc ADD COLUMN early_top REAL');
@@ -676,7 +685,7 @@ async function collectOgnSpots(now = Date.now()) {
   const zp = zurichParts(now);
   if (zp.hour < 8 || zp.hour > 19) return;
   const d = await liveData();
-  if (d?.ok) ognDayTick(d, now);
+  if (d?.ok) { ognDayTick(d, now); try { flugtageTick(now); } catch { /* Zählen darf nichts anderes stören */ } }
   if (!d?.ok || !d.spots?.length) return;
   const up = db.prepare('INSERT INTO ogn_spot(date,hour,cell,lat,lon,climb,top,n) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(date,hour,cell) DO UPDATE SET climb=MAX(climb,excluded.climb), top=MAX(top,excluded.top), n=MAX(n,excluded.n)');
   for (const sp of d.spots) {
@@ -692,6 +701,45 @@ function ognDayTick(d, now = Date.now()) {
   const up = db.prepare(`INSERT INTO ogn_day(date,site_id,minutes,maxn,climb,last) VALUES(?,?,?,?,?,?) ON CONFLICT(date,site_id) DO UPDATE SET
     minutes=ogn_day.minutes + (CASE WHEN ogn_day.last<excluded.last AND excluded.maxn>0 THEN 1 ELSE 0 END), maxn=MAX(ogn_day.maxn, excluded.maxn), climb=MAX(coalesce(ogn_day.climb,0), coalesce(excluded.climb,0)), last=MAX(ogn_day.last, excluded.last)`);
   for (const [id, x] of Object.entries(d.sites || {})) if (x?.n > 0 || isNum(x?.climb)) up.run(zp.date, id, x.n > 0 ? 1 : 0, x.n || 0, isNum(x.climb) ? x.climb : null, minute);
+}
+/* Flugtage (lib/flugtage.js): wie viele verschiedene Piloten heute je Gebiet geflogen sind (Berner Oberland je Gebiet,
+   sonst je Wetterzone). Die Geräte werden mit einem Tagesschlüssel unkenntlich gemacht und nur bis Tagesende gehalten.
+   Reine Beobachtung, nie im Score. */
+const FLUG_STARTS = SITES.filter(s => s.type === 'start' && isNum(s.lat) && s.area);
+function flugtageTick(now = Date.now()) {
+  const zp = zurichParts(now), minute = new Date(Math.floor(now / 60000) * 60000).toISOString();
+  let salt = null;
+  try { const v = JSON.parse(kvGet('ogn:tagesschluessel') || 'null'); if (v?.date === zp.date) salt = v.salt; } catch { /* neu */ }
+  if (!salt) {
+    salt = crypto.randomBytes(16).toString('hex');
+    kvSet('ogn:tagesschluessel', JSON.stringify({ date: zp.date, salt }));
+    dbRun('DELETE FROM ogn_gesehen WHERE date<?', [zp.date]);   // gestern: nur die Zahl bleibt
+  }
+  const jetzt = new Map();
+  for (const p of liveTrack.inDerLuft(now)) {
+    const a = gebietVon(p.lat, p.lon, FLUG_STARTS);
+    if (!a) continue;
+    if (!jetzt.has(a)) jetzt.set(a, new Set());
+    jetzt.get(a).add(tagesKennung(salt, p.id));
+  }
+  const seen = db.prepare('INSERT OR IGNORE INTO ogn_gesehen(date,area,k) VALUES(?,?,?)');
+  const up = db.prepare(`INSERT INTO ogn_flugtag(date,area,pilots,minutes,maxn,last) VALUES(?,?,?,1,?,?) ON CONFLICT(date,area) DO UPDATE SET
+    pilots=excluded.pilots, minutes=ogn_flugtag.minutes + (CASE WHEN ogn_flugtag.last<excluded.last THEN 1 ELSE 0 END), maxn=MAX(ogn_flugtag.maxn, excluded.maxn), last=MAX(ogn_flugtag.last, excluded.last)`);
+  for (const [a, ks] of jetzt) {
+    for (const k of ks) seen.run(zp.date, a, k);
+    const n = dbGet('SELECT COUNT(*) n FROM ogn_gesehen WHERE date=? AND area=?', [zp.date, a]).n;
+    up.run(zp.date, a, n, ks.size, minute);
+  }
+}
+/** Flugtage für /status.json: Tage, Gebiete und je Gebiet und Tagesart der Median (mit dem, was AFC am Morgen sagte). */
+function flugtageStatus(tage = 400) {
+  const seit = new Date(Date.now() - tage * 86400000).toISOString().slice(0, 10);
+  const rows = dbAll(`SELECT f.date, f.area, f.pilots, f.minutes, f.maxn,
+      coalesce(t.score, (SELECT MAX(z.score) FROM zone_treffer z WHERE 'zone:' || z.zone = f.area AND z.date = f.date AND z.kind = 'morgen')) AS score,
+      coalesce(t.afc, (SELECT z.afc FROM zone_treffer z WHERE 'zone:' || z.zone = f.area AND z.date = f.date AND z.kind = 'morgen' ORDER BY z.score DESC LIMIT 1)) AS afc
+    FROM ogn_flugtag f LEFT JOIN treffer t ON t.area = f.area AND t.date = f.date AND t.kind = 'morgen' WHERE f.date >= ?`, [seit]);
+  const a = flugtageAuswerten(rows);
+  return { tage: new Set(rows.map(r => r.date)).size, seit: rows.length ? rows.reduce((m, r) => (r.date < m ? r.date : m), rows[0].date) : null, minTage: FLUGTAGE_MIN, bereit: a.bereit, imScore: false, gebiete: a.gebiete, heute: a.tage.filter(t => t.date === zurichParts(Date.now()).date) };
 }
 
 function iconchStatus() {
@@ -3086,7 +3134,7 @@ const server = http.createServer(async (req, res) => {
       if (limited(req, 'status', 60)) return sendJson(req, res, 429, { error: 'zu viele Anfragen' });
       const st = currentStatus();
       // für den Uptime-Wächter auf GitHub: Zustand und Stand des Vergleichs MeteoSchweiz direkt gegen Open-Meteo (nur Summen)
-      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], sms: { on: !!smsConfig(), credits: SMS_CREDITS.n, at: SMS_CREDITS.at }, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), oev: { on: OEV.on, heute: OEV.used(), letzte: OEV.last(), selbsttest: OEV.selbsttest() }, scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()), ki: (({ modell, urteil, tage, minTage, archiv }) => ({ modell: modell ? `${modell.art} ${modell.quelle} ${modell.gelernt}` : null, urteil, tage: tage ?? 0, minTage: minTage ?? null, archiv: archiv?.n ?? 0 }))(kiStatus()) });
+      if (p === '/status.json') return sendJson(req, res, 200, { ok: true, ...st, flugtage: (() => { try { const { gebiete, ...f } = flugtageStatus(); return { ...f, gebiete: gebiete.length }; } catch (e) { return { fehler: errMsg(e) }; } })(), zonen: ZONEN_ON ? ZON.status().map(({ faelle, ...z }) => z) : [], sms: { on: !!smsConfig(), credits: SMS_CREDITS.n, at: SMS_CREDITS.at }, msDirect: (({ days, minDays, verdict, ratio }) => ({ days, minDays, verdict, ratio }))(msDirectStatus()), oev: { on: OEV.on, heute: OEV.used(), letzte: OEV.last(), selbsttest: OEV.selbsttest() }, scoreVergleich: (({ quelle, days, minDays, verdict, neuGefaehrlich }) => ({ quelle, days, minDays, verdict, neuGefaehrlich: neuGefaehrlich.length }))(scoreVergleich()), ki: (({ modell, urteil, tage, minTage, archiv }) => ({ modell: modell ? `${modell.art} ${modell.quelle} ${modell.gelernt}` : null, urteil, tage: tage ?? 0, minTage: minTage ?? null, archiv: archiv?.n ?? 0 }))(kiStatus()) });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP, ...SEC });
       return res.end(Buffer.from(statusHtml(st)));
     }
@@ -4300,6 +4348,7 @@ async function maintenance() {
     dbRun('DELETE FROM luft_log WHERE at<?', [new Date(Date.now() - 400 * 86400000).toISOString()]);
     dbRun('DELETE FROM usage_ev WHERE day<?', [new Date(Date.now() - USAGE_KEEP_DAYS * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM ogn_day WHERE date<?', [new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10)]);
+    dbRun('DELETE FROM ogn_gesehen WHERE date<?', [zurichParts(Date.now()).date]);   // Flugtage: es bleibt nur die Zahl (ogn_flugtag, für immer)
     dbRun('DELETE FROM ms_pred WHERE date<?', [new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM day_pred WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);
     dbRun('DELETE FROM site_fc WHERE date<?', [new Date(Date.now() - 800 * 86400000).toISOString().slice(0, 10)]);

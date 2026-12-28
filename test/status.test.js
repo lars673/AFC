@@ -84,6 +84,8 @@ test('Server: Mitteilung an alle, /status, Status-JSON mit Vergleich, Testserver
     assert.ok(['ok', 'eingeschraenkt', 'gestoert'].includes(h.status));
     assert.equal(h.msDirect.minDays, 21);
     assert.equal(h.msDirect.verdict, 'sammelt');
+    assert.equal(h.flugtage.imScore, false, 'Flugtage sind reine Beobachtung');
+    assert.equal(h.flugtage.tage, 0); assert.equal(h.flugtage.bereit, false);
     // löschen
     assert.equal((await call('PUT', '/api/admin/statusmeldung', { text: '' }, A)).status, 200);
     assert.equal((await call('GET', '/api/plan', null, A)).json.notice, null);
