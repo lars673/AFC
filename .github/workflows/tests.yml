@@ -25,3 +25,16 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: node --version
       - run: npm test
+  klicktest:
+    # Die App in Handygrösse durchtippen (test/ui/klick.test.mjs). Playwright nur hier, die App selbst bleibt ohne npm-Pakete.
+    name: Klicktest (iPhone-Grösse)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui
