@@ -644,7 +644,7 @@ function initMap() {
   if (RUHIG() && wide()) M.map.panBy([-210, 0], { animate: false });   // links liegt die Spalte mit Panel und Liste
   M.group = L.layerGroup().addTo(M.map);
   M.sites = L.layerGroup().addTo(M.map);
-  M.map.on('zoomend', () => { if (S.plan) { drawSites(); drawStations(); } });
+  M.map.on('zoomend', () => { if (S.plan) { drawSites(); drawLandings(); drawStations(); } });
   M.map.on('dragstart', () => { if (onMap()) topCompact(true); });
   M.map.on('zoomstart', e => { if (onMap() && !M.flying) topCompact(true); });
   setBase(BASES[store.get('base')] ? store.get('base') : 'color');
@@ -676,6 +676,21 @@ function stationIcon(st, compact) {
   const html = `<div class="mk-w${cls}">${disc}${compact ? '' : `<span class="mk-wn">${wChip(w, 'mk-wm')}${g != null ? wChip(g, 'mk-wg') : ''}</span>`}</div>`;
   return L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12], html });
 }
+/** Ruhige Karte (30.12.2026): Landeplätze erst ab Zoom 11 (in der Übersicht zählen die Starts), und nie unter einem Startplatz-Punkt. */
+const LAND_ZOOM = 11;
+function drawLandings() {
+  if (!M.map || !S.plan) return;
+  if (!M.land) M.land = L.layerGroup().addTo(M.map);
+  M.land.clearLayers();
+  const i = $('#layerPanel input[value="landings"]');
+  if ((i && !i.checked) || (M.map.getZoom() < LAND_ZOOM && !RT.active)) return;
+  const z = M.map.getZoom(), sites = S.plan.sites.map(s => M.map.project([s.lat, s.lon], z));
+  for (const l of S.plan.landings || []) {
+    const p = M.map.project([l.lat, l.lon], z);
+    if (sites.some(q => q.distanceTo(p) < 22)) continue;
+    L.marker([l.lat, l.lon], { icon: L.divIcon({ className: '', iconSize: [14, 14], iconAnchor: [7, 7], html: '<div class="mk-l"></div>' }), title: 'Landeplatz ' + l.name, keyboard: true, zIndexOffset: -1000 }).on('click', () => (RT.active ? routeClick({ lat: l.lat, lng: l.lon }, l.alt) : mapSheet('landing', l.id))).addTo(M.land);
+  }
+}
 /** Zeichnet die Stationen neu (nach Daten, Zoom oder Ebenen). Stationen ohne Platz rücken als kleine Scheibe nach. */
 function drawStations() {
   if (!M.map || !S.plan) return;
@@ -693,6 +708,8 @@ function drawStations() {
     // volles Schild braucht etwa 80 x 26 Pixel rechts der Scheibe; sonst nur die Scheibe
     const full = z >= 10 && !placed.some(q => q.full && Math.abs(q.p.x - p.x) < 84 && Math.abs(q.p.y - p.y) < 28) && !sites.some(q => q.x - p.x > -14 && q.x - p.x < 74 && Math.abs(q.y - p.y) < 24);
     if (!full && placed.some(q => q.p.distanceTo(p) < 18)) continue;
+    // eine kleine Scheibe unter einem Startplatz-Punkt verdeckt beide: weglassen (Antippen des Platzes zeigt den Wind)
+    if (!full && sites.some(q => q.distanceTo(p) < 26)) continue;
     placed.push({ p, full });
     const title = `${st.name}${st.alt != null ? ` (${Math.round(st.alt)} m)` : ''}: ${Math.round(st.wind)} km/h aus ${dirLabel(st.dir)}${num(st.gust) ? `, Böen ${Math.round(st.gust)}` : ''}`;
     L.marker([st.lat, st.lon], { icon: stationIcon(st, !full), title, keyboard: true, zIndexOffset: full ? -500 : -900 })
@@ -712,9 +729,7 @@ function renderMap() {
   liveDraw();
   const showOv = k => { const i = $(`#layerPanel input[value="${k}"]`); return i ? i.checked : true; };
   drawSites();
-  if (showOv('landings')) for (const l of S.plan.landings || []) {
-    L.marker([l.lat, l.lon], { icon: L.divIcon({ className: '', iconSize: [14, 14], iconAnchor: [7, 7], html: '<div class="mk-l"></div>' }), title: 'Landeplatz ' + l.name, keyboard: true }).on('click', () => (RT.active ? routeClick({ lat: l.lat, lng: l.lon }, l.alt) : mapSheet('landing', l.id))).addTo(M.group);
-  }
+  drawLandings();
   drawStations();
   plDraw();
   if (!M.heim) { M.heim = true; if (heim() !== 'be') regGo(heim()); }   // die Karte beginnt in der eigenen Region
