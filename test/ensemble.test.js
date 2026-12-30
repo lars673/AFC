@@ -104,3 +104,22 @@ test('Startplatz-Lernen und Morgen-Richtung: nur eingeschaltet wirksam', () => {
   assert.equal(b.speed, a.speed + 3);            // 5 km/h × 0,6
   assert.equal(b.dir, a.dir + 12);               // 20° × 0,6 (Wind ab 8 km/h)
 });
+
+test('Ohne Regenwahrscheinlichkeit (MeteoSchweiz direkt) kommt sie aus den Varianten; Open-Meteo bleibt unverändert (Adelboden 27.12.2026)', async () => {
+  const { popReihe } = await import('../lib/ensemble.js');
+  const { regenAusVarianten } = await import('../lib/plan.js');
+  const t = [0, 3600000, 7200000];
+  const rows = Array.from({ length: 10 }, (_, k) => [0, k < 7 ? 0.4 : 0, null]);
+  const e = { t, m: { precipitation: rows } };
+  assert.deepEqual(popReihe(e, t), [0, 70, null]);
+  const sea = { t, precipitation: [0, 0, 0] };
+  const raw = { ref: { sea }, areas: { a1: { sea } }, sites: { s1: sea } };
+  const sites = [{ id: 's1', area: 'a1', lat: 46.68, lon: 7.86 }], areas = [{ id: 'a1', lat: 46.68, lon: 7.86 }];
+  const out = regenAusVarianten(raw, { byId: { a1: e } }, sites, areas);
+  assert.deepEqual(out.sites.s1.precipitation_probability, [0, 70, null]);
+  assert.deepEqual(out.areas.a1.sea.precipitation_probability, [0, 70, null]);
+  assert.deepEqual(out.ref.sea.precipitation_probability, [0, 70, null]);
+  assert.equal(raw.sites.s1.precipitation_probability, undefined, 'Vorlage bleibt gleich');
+  const om = { ...raw, ref: { sea: { ...sea, precipitation_probability: [0, 10, 0] } } };
+  assert.equal(regenAusVarianten(om, { byId: { a1: e } }, sites, areas), om, 'mit Open-Meteo-Wahrscheinlichkeit nichts ändern');
+});
