@@ -550,6 +550,13 @@ function fold(key, title, sum, body, o = {}) {
   const k = key + (o.lvl ? ':' + o.lvl : ''), open = FOLD.has(k) ? FOLD.get(k) : !!o.open;
   return `<details class="fold${o.lvl ? ' fold-' + o.lvl : ''}" data-fold="${k}" ${open ? 'open' : ''}><summary><span class="fold-t">${title}</span><span class="fold-s"${o.sumId ? ` id="${o.sumId}"` : ''}>${sum}</span></summary><div class="fold-b">${body}</div></details>`;
 }
+/** Eine Zeile, deren Daten gerade fehlen, verschwindet ganz statt «nicht verfügbar» zu zeigen. Der Grund bleibt in der Konsole. */
+function foldWeg(el, was, e) {
+  const d = el?.closest?.('details.fold');
+  if (d) d.hidden = true;
+  else if (el) el.innerHTML = '';
+  console.warn(`${was} fehlt:`, errTxt(e));
+}
 document.addEventListener('toggle', e => { const d = e.target; if (d.dataset?.fold) FOLD.set(d.dataset.fold, d.open); }, true);
 // weiches Aufklappen nur nach einem Tipp, nicht bei jedem Neuzeichnen
 document.addEventListener('click', e => {

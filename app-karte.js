@@ -557,7 +557,7 @@ async function fillIch(s, date, hour, hr) {
     const old = hr?.thermalTop != null ? `<p class="fine ich-cmp"><span class="ich-key ich-key-old"></span>Bisherige Rechnung: Thermik bis ${Math.round(hr.thermalTop / 50) * 50} m. Die Säule ist neu und wird jetzt an Flügen und am Wetterballon Payerne geprüft; der Score rechnet noch wie bisher.</p>` : '<p class="fine ich-cmp">Die Säule ist neu und wird jetzt an Flügen und am Wetterballon Payerne geprüft; der Score rechnet noch wie bisher.</p>';
     el.innerHTML = `${ichSvg(x, pr, alt, hr?.thermalTop, ana?.here?.top)}${ana ? `<p class="ich-ana-note"><span class="ich-key ich-key-ana"></span>${ana.html}</p>` : ''}<p class="fine ich-legend"><span class="ich-key ich-key-t"></span>Temperatur <span class="ich-key ich-key-td"></span>Taupunkt <span class="ich-key ich-key-col"></span>Thermik</p><div class="kv">${facts}</div>${old}<p class="fine" style="margin:4px 0 0">Quelle: MeteoSchweiz, Modell ICON-CH1 (1 km), Lauf ${new Date(j.run).toLocaleString('de-CH', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'numeric', timeZone: 'Europe/Zurich' })} Uhr.</p>`;
     requestAnimationFrame(() => el.querySelector('.ich-col')?.classList.add('in'));
-  } catch (e) { sum('nicht verfügbar'); el.innerHTML = `<p class="fine" style="margin:0">Thermiksäule nicht verfügbar (${esc(errTxt(e))}).</p>`; }
+  } catch (e) { foldWeg(el, 'Thermiksäule', e); }
 }
 
 /* Wie sicher: dieselbe Stunde in 11 Wettervarianten von MeteoSchweiz (ICON-CH1-EPS). Jede Variante wird mit den
@@ -611,7 +611,7 @@ async function fillEns(s, date, hour, planHours = null) {
       ${day.length > 1 ? `<p class="fine" style="margin:8px 0 2px">Über den Tag (Balken: Anteil startbar, dunkler mit Thermik):</p><div class="ens-strip">${strip}</div>` : ''}
       <p class="fine" style="margin:6px 0 0">Gleiche Stunde, 11-mal gerechnet: der Hauptlauf und 10 leicht veränderte Läufe von MeteoSchweiz (ICON-CH1-EPS, 1 km). Je einiger sie sind, desto sicherer die Prognose. Geprüft mit deinen Grenzen (${esc(LEVEL_INFO[S.level]?.[0] || 'Normal')}). Der Score rechnet noch wie bisher.</p>`;
     requestAnimationFrame(() => el.querySelector('.ens-dots')?.classList.add('in'));
-  } catch (e) { sum('nicht verfügbar'); el.innerHTML = `<p class="fine" style="margin:0">Wettervarianten nicht verfügbar (${esc(errTxt(e))}).</p>`; }
+  } catch (e) { foldWeg(el, 'Wettervarianten', e); }
 }
 
 async function fillObstNear(s) {

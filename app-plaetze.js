@@ -195,7 +195,7 @@ function plRender(j) {
 async function plFillSite(id) {
   const shv = PL.data?.bySite?.[id], el = $('#plNear');
   if (!shv || !el) return;
-  try { const j = await plDetail(shv); if ($('#plNear') === el) { el.innerHTML = `${j.platz.zu ? `<p class="volte-warn" style="margin:0 0 6px">Gesperrt laut SHV. ${esc(j.platz.offen || '')}</p>` : ''}${plAngaben(j)}<p class="fine" style="margin:6px 0 0">Quelle: SHV. Fliesst nicht in den Score ein.</p>`; $('#plSum').textContent = j.platz.zu ? 'gesperrt' : j.platz.gefahr ? 'Gefahren und Regeln' : 'Regeln und Zugang'; } } catch (e) { el.innerHTML = `<p class="fine" style="margin:0">Nicht verfügbar (${esc(errTxt(e))}).</p>`; $('#plSum').textContent = 'nicht verfügbar'; }
+  try { const j = await plDetail(shv); if ($('#plNear') === el) { el.innerHTML = `${j.platz.zu ? `<p class="volte-warn" style="margin:0 0 6px">Gesperrt laut SHV. ${esc(j.platz.offen || '')}</p>` : ''}${plAngaben(j)}<p class="fine" style="margin:6px 0 0">Quelle: SHV. Fliesst nicht in den Score ein.</p>`; $('#plSum').textContent = j.platz.zu ? 'gesperrt' : j.platz.gefahr ? 'Gefahren und Regeln' : 'Regeln und Zugang'; } } catch (e) { foldWeg(el, 'Angaben des Vereins', e); }
 }
 const plSiteFold = id => (PL.data?.bySite?.[id] ? fold('plshv', 'Angaben des Vereins', '<span id="plSum">wird geladen …</span>', '<div id="plNear"><p class="fine" style="margin:0">Wird geladen …</p></div>') : '');
 
