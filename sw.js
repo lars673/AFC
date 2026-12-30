@@ -2,7 +2,7 @@
 // - App-Dateien: sofort aus dem Zwischenspeicher, im Hintergrund aktualisiert (neue Fassung beim nächsten Öffnen).
 // - /api/ wird nie zwischengespeichert; die App hält den letzten Plan selbst vor und kennzeichnet ihn als alt.
 // - Leaflet liegt im Projekt (/vendor/leaflet) und gehört zu den App-Dateien.
-const CACHE = 'afc-13.13.1';
+const CACHE = 'afc-13.14';
 // Kartenkacheln von swisstopo (Grundkarte, Luftbild): auf dem Handy behalten, damit die Karte sofort steht.
 // swisstopo erlaubt nur 1 Stunde Zwischenspeicher, danach fragte jede Kachel neu nach und die Karte wartete aufs Netz.
 // Jetzt: sofort aus dem Speicher, nach 30 Tagen still im Hintergrund erneuert. Höchstens KARTE_MAX Kacheln (rund 45 MB).
