@@ -785,7 +785,7 @@ function renderSite(fresh = false) {
         ${SPL.ids.has(s.id) && ffCan() ? tile('splat', 'Fotoecht', '<circle cx="12" cy="6" r="2.6" fill="currentColor"/><path d="M12 9.5v6M8 21l4-5.5 4 5.5M7.5 12.5h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>', 'Fotoecht am Startplatz stehen') : ''}
         ${tile('brief', 'Briefing', '<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z" fill="currentColor"/>', 'Briefing als kurzer Film')}
         ${tile('showmap', 'Karte', '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/>', 'Auf der Karte zeigen')}
-        ${tile('report', 'Flug melden', '<path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>', 'Flug an diesem Startplatz melden')}
+        ${ME.user && S.day === 0 && isToday() ? tile('report', 'Bewerten', '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.2 12.3l2.6 2.6 5-5.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>', 'Heute hier geflogen? Mit einem Tipp bewerten') : ''}
         <span class="act-tile act-fav">${starBtn(s.id)}<span aria-hidden="true">${fav ? 'Gemerkt' : 'Merken'}</span></span>
       </div>
       ${S.day === 0 ? watchBtnHtml(s.id) : ''}
@@ -817,14 +817,15 @@ function renderSite(fresh = false) {
   const whyHtml = whyList.length ? `<ul class="why">${whyList.map(f => `<li class="why-${f.lvl}"><span class="why-i" aria-label="${f.lvl === 'ok' ? 'in Ordnung' : f.lvl === 'warn' ? 'beachten' : 'nicht fliegbar'}">${f.lvl === 'ok' ? '✓' : f.lvl === 'warn' ? '!' : '✕'}</span><b>${esc(f.k)}</b><span>${esc(f.t)}</span></li>`).join('')}</ul>` : '';
   const reasonsFold = hr ? fold('reasons', 'Warum dieser Score', hr.hard.length ? (hr.hard.length === 1 ? '1 K.-o.-Kriterium' : `${hr.hard.length} K.-o.-Kriterien`) : nWarn ? (nWarn === 1 ? '1 Punkt beachten' : `${nWarn} Punkte beachten`) : `${whyList.length || 'alle'} Punkte geprüft, alles gut`,
     `${whyHtml}${hr.hard.length ? `<ul class="ko">${hr.hard.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${hr.reasons.filter(x => !x.startsWith('Für dich: ')).length ? `<ul class="rs">${hr.reasons.filter(x => !x.startsWith('Für dich: ')).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`) : '';
-  const windFold = hr ? fold('windkv', 'Wind und Wolken', `${hr.speed ?? '–'} km/h aus ${dirLabel(hr.dir)}, Böen ${hr.gust ?? '–'}${hr.sky ? ', ' + SKY_T[hr.sky].toLowerCase() : ''}`, `<div class="kv">
+  // Wind und Wolken im Detail (Windsack, Grad, Bewölkung): oben stehen Wind, Böen, Basis und Regen schon, darum unter «Für Profis»
+  const windKv = hr ? `<div class="kv">
         <div class="kv-wind"><b>${hr.speed ?? '–'} ${arrow(hr.dir)}</b><span>Wind km/h aus ${dirLabel(hr.dir)} (${hr.dir ?? '–'}°)</span>${sockHtml(hr.speed, hr.gust)}</div>
         <div><b>${hr.gust ?? '–'}</b><span>Böen km/h</span></div>
         <div><b>${basisTxt(hr.cloudBase, hr.cloud)}</b><span>Wolkenbasis${ueberStart(hr.cloudMargin, hr.cloud) ? ', ' + ueberStart(hr.cloudMargin, hr.cloud) : ''}</span></div>
         <div><b>${hr.pop ?? '–'} %</b><span>Regenrisiko</span></div>
         ${hr.sky ? `<div class="kv-sky"><b>${skyIcon({ k: hr.sky, cloud: hr.cloud }, 30, true)}</b><span>${SKY_T[hr.sky]}${hr.cloud != null ? ', Bewölkung ' + hr.cloud + ' %' : ''}. Nur zur Info, zählt nicht zum Score</span></div>` : ''}
-      </div>`) : '';
-  const proFold = hr ? fold('pro', 'Für Profis', 'Windprofil, Thermik, Scherung, Modelle', `
+      </div>` : '';
+  const proFold = hr ? fold('pro', 'Für Profis', 'Wind im Detail, Windprofil, Thermik, Modelle', `${windKv}
       <div class="kv">
         <div><b>${hr.head ?? '–'} / ${hr.tail ?? '–'}</b><span>Gegenwind / Rückenwind${hr.wd != null ? ', ' + hr.wd + '° neben dem Hang' : ''}</span></div>
         <div><b>${hr.cape ?? '–'}</b><span>CAPE J/kg (Gewitterenergie)</span></div>
@@ -848,7 +849,6 @@ function renderSite(fresh = false) {
     ${detailHtml}
     <div class="folds">
     ${reasonsFold}
-    ${windFold}
     ${hr ? fold('ens', 'Wie sicher', 'wird geladen …', '<div id="ensNear"><p class="fine" style="margin:0">Wettervarianten werden geladen …</p></div>', { sumId: 'ensSum' }) : ''}
     ${hr ? fold('ich', 'Thermiksäule', 'wird geladen …', '<div id="ichNear"><p class="fine" style="margin:0">Thermiksäule von MeteoSchweiz wird geladen …</p></div>', { sumId: 'ichSum' }) : ''}
     ${landingHtml(s, hr)}
@@ -876,27 +876,4 @@ function persLine(d, hr) {
   if (!d?.personal || !hr) return '';
   const diff = num(hr.base) && hr.base !== hr.score;
   return `<p class="pers-line"><button type="button" class="pers-chip" data-act="persinfo">für dich angepasst</button>${diff ? `<span class="fine"> nach Stufe allein wären es ${hr.base}${d.personal.newSite ? ', hier noch nie gestartet' : ''}</span>` : `<span class="fine"> gleich wie nach Stufe allein${d.personal.newSite ? ', hier noch nie gestartet' : ''}</span>`}</p>`;
-}
-function reportForm(id) {
-  const s = siteById(id);
-  const best = s?.days[0]?.best;
-  dlg('#msgDlg', `<form class="dlg-in" id="repForm"><div class="dlg-h"><h2 id="msgDlgT">Flug melden</h2><button class="x-btn" type="button" data-act="closemsg" aria-label="Schliessen">×</button></div>
-    <p>${esc(s.name)}</p>
-    <label class="chk"><input type="checkbox" name="launched" checked><span>Ich bin gestartet</span></label>
-    <div class="fld"><span id="qL">Wie war der Flug?</span><div class="stars" role="radiogroup" aria-labelledby="qL">${[1, 2, 3, 4, 5].map(n => `<label><input type="radio" name="quality" value="${n}" ${n === 3 ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div><span class="fine">1 = schlecht, 5 = ausgezeichnet</span></div>
-    <label class="fld"><span>Notiz (optional, höchstens 280 Zeichen)</span><textarea name="note" maxlength="280" rows="3"></textarea></label>
-    <div id="repErr" class="fine" role="alert"></div>
-    <div class="btn-row"><button class="btn sec" type="button" data-act="closemsg">Abbrechen</button><button class="btn" type="submit">Melden</button></div></form>`);
-  $('#repForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    const body = { siteId: id, launchTime: new Date().toISOString(), launched: f.get('launched') === 'on', quality: Number(f.get('quality')), afcScore: best?.score ?? null, afcDecision: best?.decision?.label || '', note: f.get('note') || '' };
-    try {
-      const r = await fetch('/api/flight-report', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AFC-Client': clientId }, body: JSON.stringify(body) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || `Fehler ${r.status}`);
-      const log = store.get('log', []); log.push({ siteId: id, name: s.name, launchTime: body.launchTime, launched: body.launched, quality: body.quality, afcScore: body.afcScore, note: body.note }); store.set('log', log.slice(-200));
-      closeDlg($('#msgDlg')); toast('Danke, Flug gemeldet');
-    } catch (err) { $('#repErr').textContent = 'Nicht gemeldet: ' + errTxt(err); }
-  });
 }

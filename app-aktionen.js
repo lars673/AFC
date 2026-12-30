@@ -13,7 +13,15 @@ const FEATS = {
   landpick: 'Landeplatz gewählt', check: 'Checkliste', lbflight: 'Flug eintragen', fb: 'Flug bewertet', nofly: 'Nicht gestartet', report: 'Flugbericht',
   lbcsv: 'Flugbuch-Export', lbprint: 'Flugbuch drucken', lbgear: 'Ausrüstung', feedback: 'Rückmeldung', myafc: 'MyAFC', grplike: 'Gruppe: Like', grpshare: 'Gruppe: Beitrag',
   refshare: 'Freund eingeladen', wgnew: 'iPhone-Widget', pushon: 'Push eingeschaltet', sun: 'Sonnenmodus', photo: 'Profilbild',
-  goopen: 'AFC Go Flugkarte', godemo: 'AFC Go Demo', goupload: 'AFC Go hochladen', igcdl: 'IGC-Datei geladen'
+  goopen: 'AFC Go Flugkarte', godemo: 'AFC Go Demo', goupload: 'AFC Go hochladen', igcdl: 'IGC-Datei geladen',
+  // seit 30.12.2026: damit sich später entscheiden lässt, was Piloten an Routen, Flugtag, Klassen und 3D wirklich brauchen
+  rtdraw: 'Route: zeichnen', rtsuggest: 'Route: «Was liegt drin?»', rtcalc: 'Route: rechnen', rtschnitt: 'Route: Seitenansicht', rtsave: 'Route: speichern',
+  rtexport: 'Route: XCTrack/Export', rtshare: 'Route: teilen', rtload: 'Route: laden',
+  flugtag: 'Flugtag-Planer', ftroute: 'Flugtag: Zugverbindung', ftshare: 'Flugtag: teilen', ftics: 'Flugtag: Kalender', ftmorgen: 'Flugtag: morgen planen',
+  schbrief: 'Klasse: Briefing', schsend: 'Klasse: Briefing senden', schnew: 'Klasse: neu', schday: 'Klasse: Tag', schpreview: 'Klasse: Vorschau',
+  v3dview: '3D: Ansicht', v3dzoom: '3D: Zoom', v3drot: '3D: drehen', v3dtour: '3D: Rundflug', v3dplay: '3D: Tagesablauf', v3dlayer: '3D: Ebene', v3dspeed: '3D: Tempo',
+  v3dvpov: '3D: Blick vom Start', v3dsat: '3D: Luftbild', v3dnorth: '3D: Norden', v3dfollow: '3D: Pilot folgen', v3dcmp: '3D: Vergleich', v3dbase: '3D: Basis', v3dcalm: '3D: ruhig',
+  pview: 'Am Start (Blick)'
 };
 const USE = { ev: new Map(), tab: null, at: 0, secs: 0, hidAt: 0 };
 function useAdd(k, key, n = 1, s = 0) {
@@ -302,7 +310,7 @@ document.addEventListener('click', async e => {
       } catch (err) { toast(errTxt(err)); }
       break;
     }
-    case 'report': closeDlg($('#siteDlg')); reportForm(id); break;
+    case 'report': closeDlg($('#siteDlg')); quickRate(id); break;
     case 'showmap': closeDlg($('#siteDlg')); setTab('map'); setTimeout(() => { const s = siteById(id); if (M.map && s) { M.map.setView([s.lat, s.lon], 14); mapSheet('site', id); } }, 200); break;
     case 'obsttoggle': { const on = !obstOn(); store.set('ov', { ...store.get('ov', {}), obst: on }); syncLayerPanel(); updateObst(); if (on) { mapMsg('Kabel: rot gestrichelt, Seilbahnen violett, Masten und Krane als roter Punkt. Antippen für die Höhe.'); setTimeout(() => mapMsg(''), 6000); } else $('#mapSheet').hidden = true; break; }
     case 'obstmap': store.set('ov', { ...store.get('ov', {}), obst: true }); syncLayerPanel(); closeDlg($('#siteDlg')); setTab('map'); setTimeout(() => { const s = siteById(id); if (M.map && s) { M.map.setView([s.lat, s.lon], 14); updateObst(); } }, 200); break;

@@ -289,6 +289,8 @@ function dayCurve(scores, best, nowH) {
   return `<svg class="dcurve" data-s="${cls(best?.score)}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Tagesverlauf${best ? ', bestes Fenster ' + winText(best) : ''}"><path class="dc-a" d="${area}"/><path class="dc-l" d="${line}" pathLength="1"/>${now}</svg><span class="dc-ax" aria-hidden="true"><span>${h0}</span><span>${h0 + 5}</span><span>${h0 + 10}</span><span>${h0 + 15}</span></span>`;
 }
 
+/** Wochenblick und Vergleich: auf der Startseite und in «Eine Antwort» unter «Alle Gebiete». */
+const WEEK_CMP_BTNS = `<button type="button" class="ico-btn" data-act="week" aria-label="Wochenblick" title="Wochenblick"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button type="button" class="ico-btn" data-act="compare" aria-label="Startplätze vergleichen" title="Vergleichen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>`;
 /** Kompakte Zeile pro Gebiet: Name, bester Start mit Fenster, Score; aufklappbar für alle Startplätze. */
 function areaRow(a, top = false) {
   const d = a.days[S.day];
@@ -424,7 +426,7 @@ function renderDecide() {
     }).join('')}</div></article></div>` : ''}
     <div class="sec-row"><h2 class="sec-h">Gebiete ${isToday() ? 'heute' : dayName(S.day) === 'Morgen' ? 'morgen' : 'am ' + dayName(S.day)}</h2>
       <div class="sec-tools">${favSites.length ? '' : clipBtn}<div class="seg seg-sm" role="group" aria-label="Sortierung"><button type="button" data-act="sort" data-v="best" aria-pressed="${!near}">Beste</button><button type="button" data-act="sort" data-v="near" aria-pressed="${!!near}" ${S.locating ? 'disabled' : ''}>${S.locating ? 'Suche …' : 'Nähe'}</button></div>
-      <button type="button" class="ico-btn" data-act="week" aria-label="Wochenblick" title="Wochenblick"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button type="button" class="ico-btn" data-act="compare" aria-label="Startplätze vergleichen" title="Vergleichen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div></div>
+      ${WEEK_CMP_BTNS}</div></div>
     ${tops.length ? `<div class="tops">${tops.map(x => areaRow(x, true)).join('')}</div>` : ''}
     ${rest.length || shown.length < areas.length ? `<div class="card alist${tops.length ? ' compact' : ''}">${rest.map(x => areaRow(x)).join('')}${shown.length < areas.length ? `<button type="button" class="alist-more" data-act="allareas">Alle ${areas.length} Gebiete zeigen</button>` : ''}</div>` : ''}
     <div class="folds lage-in">${fold('lage', 'Lage der Region', 'Stunde für Stunde: Föhn, Bise, Front, Wind, Basis', '<div id="lageBox"></div>')}</div>
@@ -526,7 +528,7 @@ function awPageHtml(h, favSites, tops, rest, shown, areas, okN, clipBtn, near) {
   const more = [...p.areas].filter(a => (a.days[S.day]?.best?.score ?? -1) >= 55 && !(s && a.sites.includes(s.id) && a.days[S.day].siteId === s.id))
     .sort((a, c) => (c.days[S.day].best.score) - (a.days[S.day].best.score)).slice(0, 3).map(a => siteById(a.days[S.day].siteId)).filter(Boolean);
   const list = S.awAll ? `<div class="sec-row"><h2 class="sec-h">Gebiete ${isToday() ? 'heute' : esc(awDayWord())}</h2>
-      <div class="sec-tools">${clipBtn}<div class="seg seg-sm" role="group" aria-label="Sortierung"><button type="button" data-act="sort" data-v="best" aria-pressed="${!near}">Beste</button><button type="button" data-act="sort" data-v="near" aria-pressed="${!!near}" ${S.locating ? 'disabled' : ''}>${S.locating ? 'Suche …' : 'Nähe'}</button></div></div></div>
+      <div class="sec-tools">${clipBtn}<div class="seg seg-sm" role="group" aria-label="Sortierung"><button type="button" data-act="sort" data-v="best" aria-pressed="${!near}">Beste</button><button type="button" data-act="sort" data-v="near" aria-pressed="${!!near}" ${S.locating ? 'disabled' : ''}>${S.locating ? 'Suche …' : 'Nähe'}</button></div>${WEEK_CMP_BTNS}</div></div>
     ${favSites.length ? `<h3 class="aw-h aw-h-s">Meine Startplätze</h3><div class="aw-list">${favSites.slice().sort((a, c) => (c.days[S.day]?.best?.score ?? -1) - (a.days[S.day]?.best?.score ?? -1)).map(x => awRow(x, p.areas.find(a => a.sites.includes(x.id))?.name)).join('')}</div>` : ''}
     ${tops.length ? `<div class="tops">${tops.map(x => areaRow(x, true)).join('')}</div>` : ''}
     ${rest.length || shown.length < areas.length ? `<div class="card alist${tops.length ? ' compact' : ''}">${rest.map(x => areaRow(x)).join('')}${shown.length < areas.length ? `<button type="button" class="alist-more" data-act="allareas">Alle ${areas.length} Gebiete zeigen</button>` : ''}</div>` : ''}

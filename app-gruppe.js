@@ -384,7 +384,7 @@ async function sendNofly(form) {
   const score = s && num(h) ? s.days[S.plan.dates.indexOf(todayKey())]?.scores?.[h - S.plan.h0] : null;
   try {
     await jsonPost('/api/feedback', { kind: 'nofly', reason: fd.get('reason'), text: String(fd.get('text') || '').trim(), site, score: num(score) ? score : s?.days[S.plan.dates.indexOf(todayKey())]?.best?.score ?? null, page: S.tab, ver: APP_VER });
-    closeDlg($('#msgDlg')); toast('Danke! Das hilft AFC, solche Tage besser einzuschätzen.');
+    store.set('flownAsk', todayKey()); closeDlg($('#msgDlg')); toast('Danke! Das hilft AFC, solche Tage besser einzuschätzen.'); if (typeof rerender === 'function') rerender();
   } catch (e) { err.textContent = 'Nicht gesendet: ' + errTxt(e); }
 }
 const SURVEY = [
@@ -463,7 +463,8 @@ const surveyCard = () => (ME.survey ? `<div class="lb-ask survey-card"><div><b>U
 function dayAskHtml() {
   if (!ME.user || !S.plan?.dates.includes(todayKey())) return '';
   const h = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Zurich' }));
-  if (h < 9) return '';
+  // schon beantwortet (bewertet, nicht gestartet oder Flug eingetragen): nicht mehr fragen
+  if (h < 9 || store.get('flownAsk') === todayKey() || LB.data?.flights?.some(f => f.date === todayKey())) return '';
   return `<div class="panel day-ask"><h3>Warst du heute am Startplatz?</h3>
     <p class="fine" style="margin:0 0 8px">Jeder Tag hilft, auch einer ohne Start.</p>
     <div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" data-act="quickrate">Geflogen: kurz bewerten</button><button class="btn sec" type="button" data-act="nofly">Nicht gestartet</button><button class="btn sec" type="button" data-act="lbflight">Ganzen Flug eintragen</button></div></div>`;

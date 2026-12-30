@@ -619,16 +619,12 @@ function renderSettings() {
     <div class="panel"><h3>Benachrichtigungen</h3><div id="pushPanel">${pushHtml()}</div></div>
     ${ME.user ? `<div class="panel"><h3>iPhone-Widget</h3><div id="wgPanel">${widgetHtml()}</div></div>` : ''}
     <div class="panel"><h3>Hilfe</h3><div class="btn-row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn sec" type="button" data-act="intro">Einführung nochmals ansehen</button>${ME.user ? '<button class="btn sec" type="button" data-act="feedback">Rückmeldung an Lars</button>' : ''}</div></div>
-    <div class="panel"><h3>AFC und Updates</h3><div id="statusPanel">${statusHtml()}</div></div>
-    <details class="prof-tech" ${S.techOpen ? 'open' : ''}><summary><span class="prof-h">Technik und Daten</span><span class="fine">Verbrauch, was AFC gelernt hat, Datenquellen, Datenschutz</span></summary>
-    <div class="panel"><h3>Verbrauch und Lernen</h3><div id="techPanel">${techHtml()}</div></div>
+    ${isAdminMe() ? `<div class="panel"><h3>AFC und Updates</h3><div id="statusPanel">${statusHtml()}</div></div>` : ''}
+    <details class="prof-tech" ${S.techOpen ? 'open' : ''}><summary><span class="prof-h">Technik und Daten</span><span class="fine">${isAdminMe() ? 'Verbrauch, was AFC gelernt hat, Datenquellen, Datenschutz' : 'Datenquellen, Datenschutz, rechtliche Texte'}</span></summary>
+    ${isAdminMe() ? `<div class="panel"><h3>Verbrauch und Lernen</h3><div id="techPanel">${techHtml()}</div></div>` : ''}
     <div class="panel"><h3>Datenquellen</h3>${sourcesHtml()}</div>
-    <div class="panel"><h3>Gemeldete Flüge und AFC-Score</h3>
-      ${flightCheck(log)}
-      ${log.length ? `<div class="tw"><table class="plain"><thead><tr><th>Datum</th><th>Startplatz</th><th>Flug</th><th>Score</th><th></th></tr></thead><tbody>${log.slice().reverse().map((r, i) => `<tr><td>${new Date(r.launchTime).toLocaleDateString('de-CH')}</td><td>${esc(r.name)}</td><td>${r.launched ? '★'.repeat(r.quality) : 'nicht geflogen'}</td><td>${num(r.afcScore) ? r.afcScore : '–'}${flightMatch(r) && flightMatch(r) !== 'passt' ? ` <span class="fine" title="${flightMatch(r)}">(${flightMatch(r)})</span>` : ''}</td><td><button type="button" class="star" data-act="logdel" data-i="${log.length - 1 - i}" aria-label="Eintrag entfernen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="fine" style="margin:0">Noch keine Einträge. Nach einem Flug über die Startplatz-Ansicht melden.</p>'}
-      <p class="fine">Gemeldete Flüge werden anonym gespeichert (ohne Namen, mit zufälliger Gerätekennung).</p></div>
     <div class="panel"><h3>Datenschutz</h3>
-      <div class="btn-row" style="justify-content:flex-start"><button class="btn sec" type="button" data-act="export">Meine Daten exportieren</button><button class="btn sec" type="button" data-act="wipe">Meine Daten löschen</button><a class="btn sec" href="/privacy">Datenschutzerklärung</a><a class="btn sec" href="/nutzung">Nutzungsbedingungen</a><a class="btn sec" href="/impressum">Impressum</a></div></div>
+      <div class="btn-row" style="justify-content:flex-start">${ME.user ? '' : '<button class="btn sec" type="button" data-act="export">Meine Daten exportieren</button><button class="btn sec" type="button" data-act="wipe">Meine Daten löschen</button>'}<a class="btn sec" href="/privacy">Datenschutzerklärung</a><a class="btn sec" href="/nutzung">Nutzungsbedingungen</a><a class="btn sec" href="/impressum">Impressum</a></div></div>
     </details>
     <p class="fine">AFC ${esc(S.plan?.version || APP_VER)} · ${S.plan?.siteCount ?? ''} Startplätze (DHV-Geländedatenbank) · Prognose: MeteoSchweiz, DWD, ECMWF über Open-Meteo · Messwerte: MeteoSchweiz · Karte: swisstopo. Keine Gewähr. Der Startentscheid liegt immer bei der Pilotin oder beim Piloten. <a href="/genau" target="_blank" rel="noopener">So genau war AFC</a> · <a href="/quellen" target="_blank" rel="noopener">Alle Datenquellen</a></p>`;
   el.querySelector('.prof-tech')?.addEventListener('toggle', e => { S.techOpen = e.target.open; });
@@ -955,7 +951,7 @@ function renderBook() {
       ${fold('lbsave', 'Sichern und exportieren', d.backup?.cloudError ? 'Kopie in iCloud hat nicht geklappt' : d.backup?.at ? `letzte Sicherung ${dayKey(d.backup.at) === todayKey() ? 'heute' : 'am ' + ddmm(dayKey(d.backup.at))} ${timeOf(d.backup.at)} Uhr` : 'Tabelle, PDF, Sicherungsdatei', `
       ${lbBackupHtml(d.backup)}
       <div class="btn-row lb-exp">
-        <button class="btn" type="button" data-act="lbbackup">Jetzt sichern</button>
+        ${isAdminMe() ? '<button class="btn" type="button" data-act="lbbackup">Jetzt sichern</button>' : ''}
         <button class="btn sec" type="button" data-act="lbcsv">Tabelle (Excel)</button>
         <button class="btn sec" type="button" data-act="lbprint">Drucken / PDF</button>
         <button class="btn sec" type="button" data-act="lbjson">Sicherungsdatei</button>
@@ -1465,19 +1461,3 @@ function persHtml() {
     <details class="pers-safe"><summary>Was nie angepasst wird</summary><p class="fine">Front, Gewitter, Föhn, Bise, Regen, Nebel, Wolke am Start und Rückenwind bleiben für alle gleich. Lockerer wird es nur nach vielen guten Flügen an mehreren Tagen, nie über «Erfahren» hinaus, nie für Schüler und nicht, wenn du länger als 6 Wochen nicht geflogen bist. An Startplätzen, wo du noch nie warst, zählt Gelockertes nur halb. «Gut» zeigt AFC nur, wenn es auch nach deiner Stufe allein «Gut» wäre: Persönliches hebt sonst höchstens bis 79 («Prüfen»), weil Prognosen den Wind manchmal unterschätzen. Deine eigenen Grenzen im Profil sind harte Grenzen. Gelernt wird aus dem Wetter, das AFC zur Startzeit gerechnet hat, für ältere Flüge aus dem Prognose-Archiv.</p></details>`;
 }
 
-/** Vergleich AFC-Score mit der eigenen Bewertung: lag AFC richtig? */
-function flightMatch(r) {
-  if (!num(r.afcScore)) return null;
-  const mine = !r.launched || r.quality <= 2 ? 'bad' : r.quality >= 4 ? 'good' : 'mid';
-  const afc = r.afcScore >= 80 ? 'good' : r.afcScore < 55 ? 'bad' : 'mid';
-  if (afc === 'good' && mine === 'bad') return 'zu optimistisch';
-  if (afc === 'bad' && mine === 'good') return 'zu streng';
-  return 'passt';
-}
-function flightCheck(log) {
-  const rated = log.filter(r => flightMatch(r));
-  if (rated.length < 3) return rated.length ? '<p class="fine" style="margin:0 0 8px">Ab drei gemeldeten Flügen zeigt AFC hier, wie gut der Score zu deinen Bewertungen passt.</p>' : '';
-  const ok = rated.filter(r => flightMatch(r) === 'passt').length;
-  const opt = rated.filter(r => flightMatch(r) === 'zu optimistisch').length, str = rated.filter(r => flightMatch(r) === 'zu streng').length;
-  return `<div class="kv" style="margin-bottom:10px"><div><b>${ok} / ${rated.length}</b><span>Score passte zu deiner Bewertung</span></div><div><b>${opt}</b><span>AFC zu optimistisch (80+, Flug schlecht)</span></div><div><b>${str}</b><span>AFC zu streng (unter 55, Flug gut)</span></div></div>`;
-}
