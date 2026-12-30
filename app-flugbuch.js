@@ -1081,7 +1081,18 @@ function applyDeepLink(url) {
   const tab = q.get('tab') === 'day' ? 'go' : q.get('tab'), site = q.get('site'), flight = q.get('flight'), brief = q.get('brief');
   if (/^\d{1,12}$/.test(brief || '')) { setTab('group'); schoolBrief(brief); }
   if (/^\d{1,9}$/.test(q.get('grp') || '')) grpGo(q.get('grp'));
-  if (q.get('quick')) { const go = (n = 0) => (S.plan && LB.data ? quickRate() : n < 30 && setTimeout(() => go(n + 1), 400)); go(); }
+  // Aus der Abendmeldung: ?quick=1&qs=<Startplatz> öffnet die Bewertung mit diesem Platz; mit &v=<Urteil> (Knopf in der
+  // Meldung, wo das Gerät Knöpfe zeigt) ist sie mit diesem einen Tipp schon gespeichert.
+  if (q.get('quick')) {
+    const qs = /^[a-z0-9-]{1,60}$/.test(q.get('qs') || '') ? q.get('qs') : null, v = q.get('v');
+    try { if (q.get('v')) history.replaceState(null, '', location.pathname); } catch { /* egal */ }
+    const go = (n = 0) => {
+      if (!(S.plan && LB.data)) return n < 30 && setTimeout(() => go(n + 1), 400);
+      if (qs && siteById(qs) && LG()?.VERDICTS?.[v] && !LB.data.flights.some(f => f.date === todayKey() && f.siteId === qs && f.afcVerdict === v)) quickSave(qs, v).catch(err => toast('Nicht gespeichert: ' + errTxt(err)));
+      else if (!(qs && LG()?.VERDICTS?.[v])) quickRate(qs && siteById(qs) ? qs : undefined);
+    };
+    go();
+  }
   if (tab && $('#v-' + tab)) setTab(tab);
   if (flight) lbLoad().then(d => { if (d.flights.some(x => x.id === flight)) flightForm(flight); }).catch(() => {});
   if (site) {

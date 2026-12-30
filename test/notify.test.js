@@ -68,7 +68,9 @@ test('Abends «Bist du heute geflogen?»: nur ohne Flug heute, nur an fliegbaren
   const day = sc => ({ id: 'a', name: 'Amisbühl', days: [{ best: { score: sc, from: 11, to: 15 } }] });
   const p = sc => ({ dates: [today], sites: [day(sc)], region: { days: [{ hours: hours(() => 'ok') }] } });
   const n = askFlownNotice(p(72), [], today, cleanPrefs({}), 40);
-  assert.equal(n.key, 'flown:' + today); assert.equal(n.url, '/?quick=1'); assert.match(n.body, /noch 40/);
+  assert.equal(n.key, 'flown:' + today); assert.equal(n.url, '/?quick=1&qs=a'); assert.match(n.body, /noch 40/);
+  assert.match(n.body, /^Geflogen ab Amisbühl\?/, 'nennt den wahrscheinlichsten Startplatz');
+  assert.deepEqual(n.actions.map(x => x.action), ['richtig', 'streng'], 'ein Tipp direkt in der Meldung');
   assert.equal(askFlownNotice(p(50), [], today, cleanPrefs({})), null, 'schlechter Tag: nicht fragen');
   assert.equal(askFlownNotice(p(72), [{ date: today, id: 'x', afcVerdict: 'richtig' }], today, cleanPrefs({})), null, 'Flug schon da');
   const all = buildNotices({ phase: 'evening', plan: p(72), prefs: cleanPrefs({ good: false, foehn: false }), today });

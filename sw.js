@@ -86,11 +86,15 @@ async function karteTile(url, e) {
 self.addEventListener('push', e => {
   let m = {};
   try { m = e.data ? e.data.json() : {}; } catch { m = { body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(m.title || 'AFC', { body: m.body || '', tag: m.tag || undefined, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: m.url || '/' } }));
+  // Knöpfe (z. B. «Lag richtig» / «Zu streng» in der Abendmeldung): zeigt nur, wer sie kann (Android, Mac); das iPhone zeigt die Meldung ohne
+  const actions = Array.isArray(m.actions) ? m.actions.filter(x => x && /^[a-z]{1,20}$/.test(x.action) && x.title).slice(0, 2) : [];
+  e.waitUntil(self.registration.showNotification(m.title || 'AFC', { body: m.body || '', tag: m.tag || undefined, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: m.url || '/' }, ...(actions.length ? { actions } : {}) }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
+  const u = new URL(e.notification.data?.url || '/', self.location.origin);
+  if (e.action && /^[a-z]{1,20}$/.test(e.action)) u.searchParams.set('v', e.action);   // Knopf in der Meldung: Urteil gleich mitgeben
+  const url = u.href;
   e.waitUntil((async () => {
     for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
       if ('focus' in c) { c.postMessage({ type: 'open', url }); return c.focus(); }

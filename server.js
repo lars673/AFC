@@ -3767,7 +3767,7 @@ function langOf(uid) {
 async function pushTo(row, msg) {
   if (STAGING && row.uid !== adminUid()) return { ok: false, skipped: 'staging' };   // Testserver: nur der Admin bekommt Mitteilungen
   const lang = langOf(row.uid);
-  if (lang !== 'de') { const t = await serverT(lang, path.join(ROOT, 'i18n')), tt = v => (typeof v === 'string' ? v.split('\n').map(t).join('\n') : v); msg = { ...msg, title: tt(msg.title), body: tt(msg.body) }; }
+  if (lang !== 'de') { const t = await serverT(lang, path.join(ROOT, 'i18n')), tt = v => (typeof v === 'string' ? v.split('\n').map(t).join('\n') : v); msg = { ...msg, title: tt(msg.title), body: tt(msg.body), ...(msg.actions ? { actions: msg.actions.map(x => ({ ...x, title: tt(x.title) })) } : {}) }; }
   const r = await sendPush({ endpoint: row.endpoint, keys: JSON.parse(row.keys) }, msg, vapid(), pushFetch ? { fetchImpl: pushFetch } : {});
   if (r.gone) { dbRun('DELETE FROM push_subs WHERE endpoint=?', [row.endpoint]); dbRun('DELETE FROM push_sent WHERE endpoint=?', [row.endpoint]); }
   else dbRun('UPDATE push_subs SET last_ok=COALESCE(?,last_ok), last_error=? WHERE endpoint=?', [r.ok ? nowIso() : null, r.ok ? null : `${nowIso()} ${r.status || r.error}`, row.endpoint]);
