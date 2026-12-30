@@ -635,3 +635,10 @@ test('Fehlende Wind- oder Böendaten: höchstens 79, mit Begründung (keine Wind
   assert.ok(ohneBoeen.score <= 79, 'ohne Böen ' + ohneBoeen.score);
   assert.ok(ohneBoeen.reasons.some(r => r.startsWith('Keine Böendaten')));
 });
+
+test('Winter-Inversion: trockene Luft auf Starthöhe (unter 70 %) und Hochnebel darunter ergeben kein K.-o. «Wolke am Start» (Rückblick Dezember 2026)', () => {
+  const inv = assessHour(site, good({ cloudBase: 900, cloudCover: 70, cloudCoverLow: 70, launchAir: airAt(lv(55, 70), 1500) }));
+  assert.ok(!inv.hard.some(x => /Wolke/.test(x)), 'Start über dem Hochnebel: ' + inv.hard.join(', '));
+  const nass = assessHour(site, good({ cloudBase: 900, cloudCover: 70, cloudCoverLow: 70, launchAir: airAt(lv(97, 70), 1500) }));
+  assert.ok(nass.hard.some(x => /Wolke/.test(x)), 'gesättigt bleibt in der Wolke');
+});
