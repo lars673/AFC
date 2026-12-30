@@ -126,7 +126,10 @@ async function loadPlan(manual) {
   showCachedPlan();
   const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
   try {
-    const r = await fetch(`/api/plan?level=${S.level}`, { cache: 'no-cache', signal: ctl.signal }).catch(e => { throw e.name === 'AbortError' ? new Error('keine Antwort nach 15 s, schlechter Empfang?') : e; });
+    // beim ersten Laden: die Anfrage aus vorab.js, die schon unterwegs ist (gleiche Stufe, höchstens 30 s alt)
+    const V = !manual && window.AFC_VORAB?.level === S.level && Date.now() - window.AFC_VORAB.at < 30000 ? window.AFC_VORAB.p : null;
+    window.AFC_VORAB = null;
+    const r = await (V ? V.catch(() => fetch(`/api/plan?level=${S.level}`, { cache: 'no-cache', signal: ctl.signal })) : fetch(`/api/plan?level=${S.level}`, { cache: 'no-cache', signal: ctl.signal })).catch(e => { throw e.name === 'AbortError' ? new Error('keine Antwort nach 15 s, schlechter Empfang?') : e; });
     if (r.status === 202) {
       S.warming = true;
       loadTimer = setTimeout(() => loadPlan(), 4000);
