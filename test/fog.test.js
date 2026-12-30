@@ -45,6 +45,22 @@ test('Wie lange: so lange die Prognose den Nebel hat plus eine Stunde, sonst 1½
   assert.equal(fogStateAt(blind, H(5)), null);
 });
 
+test('Behält die Prognose den Nebel bis zum Abend, gilt die Messung nur 3 Stunden als K.-o., danach «unsicher» (26.12.2026)', () => {
+  const f = { at: time, top: 1050 }, H = h => at + h * 3600000;
+  const fc = {}; for (let h = -1; h <= 14; h++) fc[H(h)] = 1000;
+  const tl = fogTimeline(f, fc);
+  assert.equal(tl.seen, true);
+  assert.equal(tl.lift, null);
+  assert.equal(fogStateAt(tl, H(2)), 'measured');
+  assert.equal(fogStateAt(tl, H(3)), 'measured');
+  assert.equal(fogStateAt(tl, H(4)), 'unsure');
+  assert.equal(fogStateAt(tl, H(9)), 'unsure');
+  // Prognose löst ihn erst nach 6 Stunden auf: 3 Stunden K.-o., dann unsicher bis zur Auflösung plus 1 Stunde
+  const late = fogTimeline(f, { ...fc, [H(6)]: null });
+  assert.equal(fogStateAt(late, H(5)), 'unsure');
+  assert.equal(fogStateAt(late, H(8)), null);
+});
+
 test('Landeplatz im Nebel ist K.-o. mit Begründung, unsicherer Nebel nur Vorsicht', () => {
   const site = { id: 't', alt: 1930, lat: 46.71, lon: 7.77, aspects: [180], terrain: {} };
   const w = { ms: at, speed: 8, gust: 12, dir: 180, cloudBase: 3200, cloudCover: 10, cloudCoverLow: 0, pop: 0, precip: 0, cape: 0, sun: 300, valley: { speed: 4, gust: 6 } };

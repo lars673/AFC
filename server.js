@@ -240,6 +240,8 @@ if (db.prepare("SELECT v FROM app_kv WHERE k='fix:ogn-steigen'").get()?.v !== '1
   db.prepare("INSERT INTO app_kv(k,v) VALUES('fix:ogn-steigen','1') ON CONFLICT(k) DO UPDATE SET v='1'").run();
 }
 if (!dbAll('PRAGMA table_info(site_fc)').some(c => c.name === 'wstar')) db.exec('ALTER TABLE site_fc ADD COLUMN wstar REAL');
+// Hauptgrund der besten Stunde (K.-o. oder erster Abzug), damit sich zu strenge oder zu milde Tage später erklären lassen
+if (!dbAll('PRAGMA table_info(day_pred)').some(c => c.name === 'why')) db.exec('ALTER TABLE day_pred ADD COLUMN why TEXT');
 // Prognose vom Morgen (Vorlauf mindestens 6 h) neben der jüngsten: zum Vergleich mit der Analyse
 if (!dbAll('PRAGMA table_info(ich_fc)').some(c => c.name === 'early_top')) db.exec('ALTER TABLE ich_fc ADD COLUMN early_top REAL');
 db.exec(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pw TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'pilot', created TEXT, last_seen TEXT, profile TEXT NOT NULL DEFAULT '{}', prefs TEXT NOT NULL DEFAULT '{}', photo_at TEXT);
@@ -4071,10 +4073,17 @@ function snapshotDayPred(now = Date.now()) {
   const plan = model.planPayload(DEFAULT_LEVEL), di = plan.dates?.indexOf(date);
   if (!(di >= 0)) return 0;
   const made = new Date(now).toISOString();
-  const ins = db.prepare('INSERT OR IGNORE INTO day_pred(scope,id,date,kind,made,score,site,peak) VALUES(?,?,?,?,?,?,?,?)');
+  const ins = db.prepare('INSERT OR IGNORE INTO day_pred(scope,id,date,kind,made,score,site,peak,why) VALUES(?,?,?,?,?,?,?,?,?)');
+  const whyOf = (siteId, peak) => {
+    try {
+      const d = model.siteDetail(siteId, DEFAULT_LEVEL)?.days?.find(x => x.date === date);
+      const hr = d?.hours?.find(x => x.h === peak) || d?.hours?.[0];
+      return hr ? String(hr.hard?.[0] || hr.reasons?.[0] || '').slice(0, 160) || null : null;
+    } catch { return null; }
+  };
   let n = 0;
-  for (const a of plan.areas || []) { const b = a.days?.[di]; if (b?.best && isNum(b.best.score)) { ins.run('area', a.id, date, kind, made, b.best.score, b.siteId, b.best.peak ?? null); n++; } }
-  for (const x of plan.sites || []) { const b = x.days?.[di]?.best; if (b && isNum(b.score)) ins.run('site', x.id, date, kind, made, b.score, x.id, b.peak ?? null); }
+  for (const a of plan.areas || []) { const b = a.days?.[di]; if (b?.best && isNum(b.best.score)) { ins.run('area', a.id, date, kind, made, b.best.score, b.siteId, b.best.peak ?? null, whyOf(b.siteId, b.best.peak)); n++; } }
+  for (const x of plan.sites || []) { const b = x.days?.[di]?.best; if (b && isNum(b.score)) ins.run('site', x.id, date, kind, made, b.score, x.id, b.peak ?? null, null); }
   if (QUELLE === 'om' && !state.raw.backup) schattenPred(date, kind, made, now);
   return n;
 }
@@ -4136,7 +4145,7 @@ function checkTreffer(now = Date.now()) {
       for (const p of mine) {
         const j = judge({ score: p.score, station, ogn, pilots });
         if (!j) continue;
-        up.run(a.id, date, p.kind, p.score, j.afc, j.outcome, JSON.stringify({ src: j.src, why: station?.why || [], truth: station?.truth || null, ogn, pilots, site: p.site, made: p.made }), nowIso());
+        up.run(a.id, date, p.kind, p.score, j.afc, j.outcome, JSON.stringify({ src: j.src, why: station?.why || [], truth: station?.truth || null, ogn, pilots, site: p.site, made: p.made, afcWhy: p.why || null }), nowIso());
         n++;
       }
     }
