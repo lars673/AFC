@@ -223,7 +223,7 @@ async function schoolSend(form) {
 const SCH_FACT = r => [
   num(r?.speed) ? ['Wind', `${r.speed} km/h${num(r.dir) ? ' aus ' + dirTxt(r.dir) : ''}`] : null,
   num(r?.gust) ? ['Böen', `${r.gust} km/h`] : null,
-  num(r?.cloudMargin) ? ['Wolkenbasis', `${Math.round(r.cloudMargin / 50) * 50} m über Start`] : null,
+  num(r?.cloudBase) || num(r?.cloudMargin) ? ['Wolkenbasis', [num(r.cloudBase) ? basisTxt(r.cloudBase, r.cloud) : '', ueberStart(r.cloudMargin, r.cloud)].filter(Boolean).join(', ')] : null,
   num(r?.thermalTop) && (r.sun ?? 100) >= 80 ? ['Thermik bis', `ca. ${Math.round(r.thermalTop / 100) * 100} m`] : null,
   r?.valley && num(r.valley[0]) ? ['Talwind Landeplatz', `${r.valley[0]} km/h, Böen ${r.valley[1] ?? r.valley[0]}`] : null
 ].filter(Boolean);

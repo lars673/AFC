@@ -746,7 +746,7 @@ function pvHudHtml(s, w) {
   const score = num(hr?.score) ? hr.score : s.days?.[S.day]?.scores?.[i] ?? null;
   const R = W ? pvRel(s, W) : null;
   const wind = W ? `<div class="pv-w ${R.tone}"><i class="pv-ar" id="pvAr" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 20.5V4.5M5.8 10.4 12 4.2l6.2 6.2" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></i><b>${R.t}</b><span>${Math.round(W.kmh)} km/h aus ${dirLabel(W.from)}${W.gust >= W.kmh + 4 ? `, Böen ${Math.round(W.gust)}` : ''}</span></div>` : '<div class="pv-w"><b>Wind wird geladen …</b></div>';
-  const base = num(hr?.cloudBase) ? `<span class="sky-n">Basis <b>${Math.round(hr.cloudBase / 50) * 50}</b> m${num(hr.cloudMargin) ? ` <small>${hr.cloudMargin >= 0 ? '+' : ''}${hr.cloudMargin} über Start</small>` : ''}</span>` : '';
+  const base = num(hr?.cloudBase) ? (num(hr.cloud) && hr.cloud <= 10 || hr.cloudBase > 4500 ? `<span class="sky-n">${hr.cloudBase > 4500 && !(hr.cloud <= 10) ? 'Basis über 4500 m' : 'keine Wolken'}</span>` : `<span class="sky-n">Basis <b>${Math.round(hr.cloudBase / 50) * 50}</b> m${ueberStart(hr.cloudMargin, hr.cloud) ? ` <small>${ueberStart(hr.cloudMargin, hr.cloud)}</small>` : ''}</span>`) : '';
   const th = num(hr?.thermalTop) && hr.thermalTop > s.alt + 100 ? `<span class="sky-n">Thermik bis <b>${Math.round(hr.thermalTop / 50) * 50}</b> m</span>` : '';
   return `${wind}<div class="pv-nums">${score != null ? `<span class="sky-sc s-${cls(score)}">${score}</span>` : ''}${base}${th}</div>${W ? `<p class="pv-src">${esc(W.src)}${R.tail ? '. Mit Rückenwind wird nicht gestartet.' : ''}</p>` : ''}`;
 }

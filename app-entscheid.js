@@ -570,7 +570,7 @@ function panelWx(h, sky) {
   const st = typeof sky === 'string' ? null : sky?.t;
   if (st) out.push(`<span class="wx-i">${skyIcon(sky, 18, true)}${esc(st)}</span>`);
   if (rh?.up800 && num(rh.up800[0])) out.push(`<span class="wx-i"><i class="wx-ar" style="--d:${(rh.up800[1] ?? 0) + 180}deg" aria-hidden="true"></i>${Math.round(rh.up800[0])} km/h ${dirLabel(rh.up800[1])}<small>2000 m</small></span>`);
-  if (num(rh?.cb)) out.push(`<span class="wx-i">Basis ${Math.round(rh.cb / 50) * 50} m</span>`);
+  if (num(rh?.cb)) out.push(`<span class="wx-i">Basis ${basisTxt(rh.cb)}</span>`);
   return out.length ? `<p class="wx" aria-label="Wetter um ${peak} Uhr">${out.join('')}</p>` : '';
 }
 function homePanelHtml(h, conf, sky) {
@@ -768,7 +768,7 @@ function duelShow(j) {
     ar.hidden = !(hr && num(hr.dir));
     if (hr && num(hr.dir)) { const to = hr.dir, cur = c._rot ?? to; c._rot = cur + ((to - cur) % 360 + 540) % 360 - 180; ar.firstElementChild.style.transform = `rotate(${Math.round(c._rot)}deg)`; }
     set('gust', hr && num(hr.gust) ? hr.gust + ' km/h' : hr ? '–' : '…');
-    set('base', hr && num(hr.cloudBase) ? hr.cloudBase + ' m' : hr ? '–' : '…');
+    set('base', hr ? basisTxt(hr.cloudBase, hr.cloud) : '…');
     set('top', hr && num(hr.thermalTop) ? hr.thermalTop + ' m' : hr ? '–' : '…');
   });
   const x = duelX(i, hours);
@@ -908,7 +908,7 @@ function lcBind() {
     shownH = h.h; LC.h = h.h; svg.setAttribute('aria-valuenow', h.h);
     q('.lc-rh').textContent = h.h + ' Uhr';
     const rv = q('.lc-rv'); rv.textContent = h.v; rv.dataset.s = cls(h.v);
-    q('.lc-rb').textContent = num(h.cb) ? (h.cb / 1000).toFixed(1) + ' km' : '–';
+    q('.lc-rb').textContent = basisTxt(h.cb);
     q('.lc-rt').textContent = num(h.top) ? (h.top / 1000).toFixed(1) + ' km' : (h.therm >= 60 ? 'gut' : h.therm >= 30 ? 'mittel' : h.therm > 8 ? 'schwach' : 'kaum');
   };
   let target = idx(LC.h), f = box.closest('.view.live') && !noMotion() ? 0 : LC.x ?? target;
@@ -960,7 +960,7 @@ function renderLage() {
     [phone ? 'Bise hPa' : 'Bisedruck hPa', h => (num(h.bdp) ? `<div class="bc ${h.bdp >= 4 ? 'danger' : h.bdp >= 2 ? 'warn' : 'mut'}" aria-label="Druck Zürich minus Genf ${h.bdp} hPa">${h.bdp > 0 ? '+' : ''}${h.bdp.toFixed(1)}</div>` : '<div class="bc mut">–</div>'), h => h.bdp >= 2],
     [phone ? 'Wind 2000' : 'Wind 2000 m', h => wc(h.up800, 40), h => h.up800?.[0] >= 40],
     [phone ? 'Wind 3000' : 'Wind 3000 m', h => wc(h.up700, 60), h => h.up700?.[0] >= 60],
-    [phone ? 'Basis km' : 'Basis in km', h => (num(h.cb) ? `<div class="bc mut" aria-label="Basis ${h.cb} m">${(h.cb / 1000).toFixed(1)}</div>` : '<div class="bc mut">–</div>'), null, true],
+    [phone ? 'Basis m' : 'Basis in m', h => (num(h.cb) ? `<div class="bc mut" aria-label="Basis ${basisTxt(h.cb)}">${basisTxt(h.cb, null, true)}</div>` : '<div class="bc mut">–</div>'), null, true],
     [phone ? 'Thermik km' : 'Thermik bis km', h => (num(h.top) ? `<div class="bc mut" aria-label="Thermik bis ${h.top} m${h.inv ? ', Inversion ab ' + h.inv + ' m' : ''}">${(h.top / 1000).toFixed(1)}</div>` : '<div class="bc mut">–</div>'), null, true],
     ['Thermik', h => `<div class="bc mut" aria-label="Thermikindex ${h.therm}">${h.therm >= 60 ? '●●●' : h.therm >= 30 ? '●●○' : h.therm > 8 ? '●○○' : '○○○'}</div>`, null, true]
   ];

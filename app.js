@@ -7,6 +7,11 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => typeof v === 'number' && Number.isFinite(v);
+/** Wolkenbasis überall gleich: Meter über Meer, auf 50 m gerundet. Bei (fast) wolkenlosem Himmel gibt es keine Basis zu sehen. */
+// Über 4500 m ist die gerechnete Basis bei trockener Luft keine Wolke, die ein Pilot sieht: dann nur «über 4500 m».
+const basisTxt = (cb, cloud, kurz = false) => (num(cloud) && cloud <= 10 ? (kurz ? 'blau' : 'keine Wolken') : !num(cb) ? '–' : cb > 4500 ? (kurz ? '>4500' : 'über 4500 m') : `${Math.round(cb / 50) * 50}${kurz ? '' : ' m'}`);
+/** Abstand der Basis zum Start, nur wo Wolken da sind: «800 m über Start». */
+const ueberStart = (margin, cloud) => (num(margin) && margin <= 3000 && !(num(cloud) && cloud <= 10) ? `${Math.abs(Math.round(margin / 50) * 50)} m ${margin >= 0 ? 'über' : 'unter'} Start` : '');
 // Persönliche Einstellungen, die mit dem Konto auf dem Mac gespeichert werden (gleich auf jedem Gerät)
 const SYNC_KEYS = new Set(['fav', 'level', 'levelManual', 'pilot', 'lang']);
 // Übersetzen (lib/i18n.js, als /i18n.js vor der App geladen): tl('deutscher Text') gibt den Text in der gewählten Sprache.

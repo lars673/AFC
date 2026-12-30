@@ -807,7 +807,7 @@ function renderSite(fresh = false) {
       <div class="kv-mini">
         <span><b><span data-cu="k:speed">${hr.speed ?? '–'}</span> ${arrow(hr.dir)}</b><small>Wind ${dirLabel(hr.dir)}</small></span>
         <span><b data-cu="k:gust">${hr.gust ?? '–'}</b><small>Böen</small></span>
-        <span><b>${hr.cloudMargin != null ? (hr.cloudMargin >= 0 ? '+' : '') + hr.cloudMargin : '–'}</b><small>Basis m</small></span>
+        <span><b>${basisTxt(hr.cloudBase, hr.cloud, true)}</b><small>${num(hr.cloud) && hr.cloud <= 10 ? "Basis" : "Basis m"}</small></span>
         <span><b>${hr.pop ?? '–'}%</b><small>Regen</small></span>
       </div>
       ${S.day === 0 ? liveSiteHtml(s.id) : ''}
@@ -820,7 +820,7 @@ function renderSite(fresh = false) {
   const windFold = hr ? fold('windkv', 'Wind und Wolken', `${hr.speed ?? '–'} km/h aus ${dirLabel(hr.dir)}, Böen ${hr.gust ?? '–'}${hr.sky ? ', ' + SKY_T[hr.sky].toLowerCase() : ''}`, `<div class="kv">
         <div class="kv-wind"><b>${hr.speed ?? '–'} ${arrow(hr.dir)}</b><span>Wind km/h aus ${dirLabel(hr.dir)} (${hr.dir ?? '–'}°)</span>${sockHtml(hr.speed, hr.gust)}</div>
         <div><b>${hr.gust ?? '–'}</b><span>Böen km/h</span></div>
-        <div><b>${hr.cloudMargin ?? '–'} m</b><span>Wolkenbasis über Start${hr.cloudBase ? ' (Basis ' + hr.cloudBase + ' m)' : ''}</span></div>
+        <div><b>${basisTxt(hr.cloudBase, hr.cloud)}</b><span>Wolkenbasis${ueberStart(hr.cloudMargin, hr.cloud) ? ', ' + ueberStart(hr.cloudMargin, hr.cloud) : ''}</span></div>
         <div><b>${hr.pop ?? '–'} %</b><span>Regenrisiko</span></div>
         ${hr.sky ? `<div class="kv-sky"><b>${skyIcon({ k: hr.sky, cloud: hr.cloud }, 30, true)}</b><span>${SKY_T[hr.sky]}${hr.cloud != null ? ', Bewölkung ' + hr.cloud + ' %' : ''}. Nur zur Info, zählt nicht zum Score</span></div>` : ''}
       </div>`) : '';
@@ -837,7 +837,7 @@ function renderSite(fresh = false) {
       </div>
       <h3 style="font:700 18px var(--f-num);margin:10px 0 4px">Wind über dem Startplatz</h3>
       ${profileHtml(hr.prof)}`, { open: !!store.get('proOpen') }) : '';
-  const table = hrs.length ? `<div class="hours-tbl"><table><thead><tr><th>Uhr</th><th><span class="sr">Wetter</span></th><th>Score</th><th>Wind</th><th>Böen</th><th>Dir.</th><th>Basis</th><th>Regen</th></tr></thead><tbody>${hrs.map(h => `<tr class="${h.h === hr?.h ? 'sel' : ''}" data-act="hour" data-h="${h.h}" tabindex="0"><td>${h.h}</td><td>${skyIcon(h.sky ? { k: h.sky, cloud: h.cloud } : null, 22)}</td><td><b class="mini-pill s-${cls(h.score)}" style="display:inline-block">${h.score}</b></td><td>${h.speed ?? '–'}</td><td>${h.gust ?? '–'}</td><td>${arrow(h.dir)} ${dirLabel(h.dir)}</td><td>${h.cloudBase ?? '–'}</td><td>${h.pop ?? '–'} %</td></tr>`).join('')}</tbody></table></div>` : '';
+  const table = hrs.length ? `<div class="hours-tbl"><table><thead><tr><th>Uhr</th><th><span class="sr">Wetter</span></th><th>Score</th><th>Wind</th><th>Böen</th><th>Dir.</th><th>Basis</th><th>Regen</th></tr></thead><tbody>${hrs.map(h => `<tr class="${h.h === hr?.h ? 'sel' : ''}" data-act="hour" data-h="${h.h}" tabindex="0"><td>${h.h}</td><td>${skyIcon(h.sky ? { k: h.sky, cloud: h.cloud } : null, 22)}</td><td><b class="mini-pill s-${cls(h.score)}" style="display:inline-block">${h.score}</b></td><td>${h.speed ?? '–'}</td><td>${h.gust ?? '–'}</td><td>${arrow(h.dir)} ${dirLabel(h.dir)}</td><td>${basisTxt(h.cloudBase, h.cloud, true)}</td><td>${h.pop ?? '–'} %</td></tr>`).join('')}</tbody></table></div>` : '';
   dlg('#siteDlg', `<div class="dlg-in">
     <div class="dlg-h"><div><h2 id="siteDlgT">${esc(nm(s))}</h2><p class="fine" style="margin:2px 0 0">${siteArea(s) && siteArea(s).name !== nm(s) ? esc(siteArea(s).name) + ' · ' : ''}${s.alt} m · Ausrichtung ${esc(aspectText(s))}${s.status ? ' · ' + esc(s.status) : ''}</p></div><button class="x-btn" type="button" data-act="closesite" aria-label="Schliessen">×</button></div>
     ${bahnNoteHtml(s.id)}
