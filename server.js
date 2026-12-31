@@ -360,9 +360,16 @@ function storeObservations(current) {
   }
   return n;
 }
+/**
+ * Letzte Messung je Station. gust1h: stärkste Böe der letzten Stunde bis zu dieser Messung (mindestens 4 Werte), so wie die
+ * Prognose ihre Böe meint und wie Lernen und Rückblick vergleichen (boeDerStunde). Der Morgen-Abgleich (lib/nowcast.js) nahm
+ * bis 13.14 nur die Böe der letzten 10 Minuten und hob die Böen darum zu wenig an.
+ */
 function latestObs() {
   const o = {};
   for (const r of dbAll('SELECT o.* FROM observations o JOIN (SELECT code, MAX(time) t FROM observations GROUP BY code) m ON o.code=m.code AND o.time=m.t')) o[r.code] = r;
+  for (const r of dbAll(`SELECT x.code, CASE WHEN count(x.gust)>=4 THEN max(x.gust) END g FROM observations x JOIN (SELECT code, MAX(time) t FROM observations GROUP BY code) m
+    ON x.code=m.code AND x.time>strftime('%Y-%m-%dT%H:%M:%fZ', m.t, '-1 hour') AND x.time<=m.t GROUP BY x.code`)) if (o[r.code] && r.g != null) o[r.code].gust1h = r.g;
   return o;
 }
 function foehnTrend() {
@@ -903,7 +910,7 @@ function storeNowcastChecks(now = Date.now()) {
 function nowcastStatus() {
   if (state.ncSum && Date.now() - state.ncSumAt < 10 * 60000) return state.ncSum;
   const since = new Date(Date.now() - 30 * 86400000).toISOString();
-  const rows = dbAll(`SELECT c.code, c.target, c.lead, c.fw, c.fg, c.fd, c.ow AS ow_, c.og AS og_, c.od AS od_, c.nw, c.ng, c.nd, o.wind mw, o.gust mg, o.dir md
+  const rows = dbAll(`SELECT c.code, c.target, c.lead, c.fw, c.fg, c.fd, c.ow AS ow_, c.og AS og_, c.od AS od_, c.nw, c.ng, c.nd, o.wind mw, ${boeDerStunde('c.code', 'c.target')} mg, o.dir md
     FROM nc_cmp c JOIN observations o ON o.code=c.code AND o.time=c.target WHERE c.target>=? AND o.wind IS NOT NULL`, [since])
     .map(r => ({ ...r, ow: r.ow_, og: r.og_, od: r.od_ }));
   state.ncSum = { on: NC_BLEND, ...nowcastSummary(rows, { dayOf: t => zurichDay(Date.parse(t)) }) };

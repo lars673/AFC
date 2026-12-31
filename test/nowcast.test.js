@@ -26,6 +26,17 @@ test('Kandidaten: weit weg und zu alte Messungen zählen nicht', () => {
   assert.deepEqual(candidates(p, c).map(x => x.code), ['BBB']);
 });
 
+test('Böe: die stärkste der letzten Stunde zählt, nicht nur die letzten 10 Minuten', () => {
+  const c = ctx(), p = { lat: 46.71, lon: 7.82, alt: 1950 };
+  const a = () => candidates(p, c).find(x => x.code === 'AAA');
+  assert.equal(a().gustBias, 10);                 // ohne Stundenwert: 30 gemessen, 20 prognostiziert
+  c.obs.AAA.gust1h = 42;
+  assert.equal(a().gustBias, 20);                 // 42 - 20, gekappt bei 20
+  assert.equal(a().obsGust, 42);
+  c.obs.AAA.gust1h = 25;                          // Stundenwert tiefer als die letzte Messung (sollte nicht sein): die höhere zählt
+  assert.equal(a().gustBias, 10);
+});
+
 test('Bisher eine Station, neu gewichtet aus mehreren samt Richtung', () => {
   const c = ctx(), p = { lat: 46.71, lon: 7.82, alt: 1950 };
   const a = singleNowcast(p, c), b = blendNowcast(p, c);
