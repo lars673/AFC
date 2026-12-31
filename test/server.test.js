@@ -277,6 +277,8 @@ test('Startplätze der ganzen Schweiz: Liste, ein Platz mit Angaben, nie ein Sco
     assert.equal(p.bewertung, null); assert.equal(p.region, 'ti'); assert.equal(p.platz.gefahr, 'Starker Talwind'); assert.equal(p.wetter, null);
     assert.equal(p.landungen[0].id, 'l1'); assert.equal(p.flaechen[0].y, 'launcharea');
     assert.equal((await fetch(s.base + '/api/platz?id=../x')).status, 404);
+    const lf = await (await fetch(s.base + '/api/plaetze/landefelder')).json();
+    assert.deepEqual(lf.felder.map(x => x.y).sort(), ['landingarea', 'landingpattern']); assert.equal(lf.quelle, 'SHV/FSVL');
   } finally { await s.stop(); }
 });
 

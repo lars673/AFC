@@ -73,7 +73,12 @@ export const MOCK_SHV_PLAETZE = { type: 'FeatureCollection', features: [
   shvPlatz('s2', 'launch', [9.8, 46.8], { OpeningStatus: 'closed', OpeningInfo: 'Wildruhe', ClubLink: 'javascript:alert(1)' }),
   shvPlatz('l1', 'landing', [8.81, 46.19], { Elevation: 220 }),
   shvPlatz('d1', 'launch', [8.9, 46.3], { Paraglider: false }),
-  { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[8.8, 46.2], [8.801, 46.2], [8.801, 46.201], [8.8, 46.2]]] }, properties: { SiteId: 's1', Type: 'launcharea', FeatureIndex: 1 } }
+  { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[8.8, 46.2], [8.801, 46.2], [8.801, 46.201], [8.8, 46.2]]] }, properties: { SiteId: 's1', Type: 'launcharea', FeatureIndex: 1 } },
+  // Landeplatz l1: Fläche und Volte wie beim SHV (Gegenanflug nach Osten, Queranflug nach Süden, Endanflug nach Westen, Pfeilspitze)
+  { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[8.8095, 46.1895], [8.8105, 46.1895], [8.8105, 46.1905], [8.8095, 46.1905], [8.8095, 46.1895]]] }, properties: { SiteId: 'l1', Type: 'landingarea', Description: 'Landeplatz' } },
+  { type: 'Feature', geometry: { type: 'LineString', coordinates: [[8.806, 46.191], [8.812, 46.191], [8.812, 46.19], [8.81, 46.19], [8.8103, 46.1902], [8.81, 46.19], [8.8103, 46.1898]] }, properties: { SiteId: 'l1', Type: 'landingpattern', Description: 'Talwindvolte' } },
+  { type: 'Feature', geometry: { type: 'LineString', coordinates: [[8.81, 46.192], [8.81, 46.19], [8.8102, 46.1903], [8.81, 46.19], [8.8098, 46.1903]] }, properties: { SiteId: 'l1', Type: 'landingpattern', FeatureIndex: 2, Description: 'Volte Delta' } },
+  { type: 'Feature', geometry: { type: 'Point', coordinates: [8.81, 46.2] }, properties: { SiteId: 's1', Type: 'parking' } }
 ] };
 // Erfundene Lufträume im Aufbau der SHV-Schnittstelle (api/v2/geojson)
 const viereck = (la, lo, d = 0.05) => ({ type: 'Polygon', coordinates: [[[lo - d, la - d], [lo + d, la - d], [lo + d, la + d], [lo - d, la + d], [lo - d, la - d]]] });

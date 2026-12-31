@@ -653,7 +653,7 @@ function initMap() {
   if (ov.radar) setRadar(true);
   if (ov.sat) setSat(true);
   syncLayerPanel();
-  M.map.on('moveend', () => { regMap(); if (obstOn()) updateObst(); });
+  M.map.on('moveend', () => { regMap(); if (obstOn()) updateObst(); if (M.map.getZoom() >= LF_ZOOM) lfDraw(); });
   if (ov.obst) updateObst();
   M.map.on('click', e => { if (RT.active) routeClick(e.latlng); else if (T.modes.size && T.data) mapSheet('thermal', e.latlng); else if (airHere(e.latlng.lat, e.latlng.lng)) mapSheet('air', e.latlng); else $('#mapSheet').hidden = true; });
   updateAir();
@@ -683,12 +683,158 @@ function drawLandings() {
   if (!M.land) M.land = L.layerGroup().addTo(M.map);
   M.land.clearLayers();
   const i = $('#layerPanel input[value="landings"]');
-  if ((i && !i.checked) || (M.map.getZoom() < LAND_ZOOM && !RT.active)) return;
+  if ((i && !i.checked) || (M.map.getZoom() < LAND_ZOOM && !RT.active)) return lfDraw();
   const z = M.map.getZoom(), sites = S.plan.sites.map(s => M.map.project([s.lat, s.lon], z));
   for (const l of S.plan.landings || []) {
     const p = M.map.project([l.lat, l.lon], z);
     if (sites.some(q => q.distanceTo(p) < 22)) continue;
     L.marker([l.lat, l.lon], { icon: L.divIcon({ className: '', iconSize: [14, 14], iconAnchor: [7, 7], html: '<div class="mk-l"></div>' }), title: 'Landeplatz ' + l.name, keyboard: true, zIndexOffset: -1000 }).on('click', () => (RT.active ? routeClick({ lat: l.lat, lng: l.lon }, l.alt) : mapSheet('landing', l.id))).addTo(M.land);
+  }
+  lfDraw();
+}
+/* ---- Landefelder wie bei Burnair (13.15): ab Zoom 14 Landefläche, Volten und Sperrflächen am Landeplatz.
+   Volten und Flächen kommen unverändert vom SHV. Welche Volte gilt, wählt AFC nach dem Wind am Landeplatz zur gewählten Stunde:
+   Endanflug gegen den Wind. Gemessen, wenn jetzt gewählt ist, sonst Bodenwind der Prognose. Der Windsack vor Ort entscheidet.
+   Auf der Karte stehen nur offizielle Volten. Den eigenen Vorschlag (ohne Volte beim SHV) nennt nur das Blatt, klar als Vorschlag. */
+const LF = { data: null, req: null, bySid: new Map(), wreq: new Set() };
+const LF_ZOOM = 14;
+async function lfLoad() {
+  if (LF.data) return LF.data;
+  LF.req ??= (async () => {
+    try {
+      const r = await fetch('/api/plaetze/landefelder', { cache: 'no-cache' });
+      if (r.status !== 200) return null;
+      const j = await r.json();
+      if (Array.isArray(j.felder)) {
+        LF.data = j; LF.bySid.clear();
+        for (const f of j.felder) { if (!LF.bySid.has(f.sid)) LF.bySid.set(f.sid, []); LF.bySid.get(f.sid).push(f); }
+      }
+    } catch { /* ohne Empfang später nochmals */ } finally { LF.req = null; }
+    return LF.data;
+  })();
+  return LF.req;
+}
+const lfVolten = sid => (LF.bySid.get(sid) || []).filter(f => f.y === 'landingpattern' && f.g[0]?.length > 1);
+/** SHV-Landeplatz zu einem Landeplatz von AFC (bis 300 m) und umgekehrt. */
+const lfShvZu = l => PL.data?.landungen.find(x => haversineKm(l.lat, l.lon, x.lat, x.lon) < 0.3) || null;
+const lfPlanZu = x => (S.plan?.landings || []).find(l => num(l.lat) && haversineKm(l.lat, l.lon, x.lat, x.lon) < 0.3) || null;
+const lfJetzt = () => nowMode() || (S.day === 0 && isToday() && W.hour === nowHourToday());
+/** Bodenwind der Prognose zur gewählten Stunde (gleiche Daten wie die Windkarte), einmal je Stunde geladen. */
+function lfWindDaten() {
+  const rg = windReg(), key = rg + '|10m|' + windTimeIso(), d = W.cache.get(key);
+  if (d || LF.wreq.has(key)) return d || null;
+  LF.wreq.add(key);
+  fetch(`/api/wind?level=10m&t=${encodeURIComponent(windTimeIso())}` + regQ(rg)).then(r => (r.status === 200 ? r.json() : null)).then(j => {
+    if (!j) return;
+    W.cache.set(key, j); if (W.cache.size > 60) W.cache.delete(W.cache.keys().next().value);
+    lfDraw();
+    if (LF.offen && !$('#mapSheet').hidden) mapSheet(...LF.offen);   // offenes Blatt nennt jetzt die gültige Volte
+  }).catch(() => {}).finally(() => setTimeout(() => LF.wreq.delete(key), 60000));
+  return null;
+}
+/** Wind am Landeplatz: { dir (woher), kmh, src } oder null. */
+function lfWind(lat, lon, alt) {
+  if (lfJetzt()) {
+    let st = null;
+    for (const x of S.plan?.stations || []) {
+      if (!num(x.lat) || !num(x.wind) || !num(x.dir) || stOld(x)) continue;
+      const d = haversineKm(lat, lon, x.lat, x.lon);
+      if (d <= 12 && (!num(alt) || Math.abs((x.alt ?? 0) - alt) <= 400) && (!st || d < st.d)) st = { x, d };
+    }
+    if (st && st.x.wind >= 4) return { dir: st.x.dir, kmh: Math.round(st.x.wind), src: `gemessen ${st.x.name}, ${st.d.toFixed(0)} km` };
+  }
+  const d = lfWindDaten();
+  if (!d) return null;
+  const w = windSample(d, lat, lon);   // gleiche Daten wie die Windkarte: ICON-CH1 (rund 1 km), sonst das grobe Raster
+  if (!w) return null;
+  return { dir: Math.round((Math.atan2(-w[0], -w[1]) / D2R + 360) % 360), kmh: Math.round(Math.hypot(w[0], w[1])), src: `Prognose ${W.hour} Uhr` };
+}
+const lfDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+/** Welche Volte gilt: die mit dem Endanflug am besten gegen den Wind. Bei schwachem Wind oder Wind quer keine Wahl. */
+function lfWahl(volten, w) {
+  const mit = volten.filter(v => num(v.h));
+  if (!mit.length) return { v: null, grund: 'ohne' };
+  if (!w) return { v: null, grund: 'ohne' };
+  if (w.kmh < 5) return { v: null, grund: 'schwach' };
+  const best = mit.sort((a, b) => lfDiff(w.dir, a.h) - lfDiff(w.dir, b.h))[0], d = lfDiff(w.dir, best.h);
+  return d <= 70 ? { v: best, grund: 'wind' } : { v: null, grund: d > 110 ? 'ruecken' : 'quer' };
+}
+/** Satz für Blatt und Hinweis: welche Volte gilt und warum. */
+function lfText(volten, w, wahl) {
+  const wt = w ? `Wind aus ${dirLabel(w.dir)}, ${w.kmh} km/h (${esc(w.src)})` : '';
+  const liste = volten.map(v => `${esc(v.d || 'Volte')}${num(v.h) ? `: Endanflug nach ${dirLabel(v.h)}` : ''}`).join(' · ');
+  const satz = wahl.v ? `<b>Es gilt: ${esc(wahl.v.d || 'Volte')}</b>, Endanflug nach ${dirLabel(wahl.v.h)}. ${wt}.`
+    : wahl.grund === 'schwach' ? `${wt}: schwacher Wind, die Volte nach dem Windsack wählen.`
+    : wahl.grund === 'quer' ? `${wt}: quer zu ${volten.length > 1 ? 'allen Volten' : 'der Volte'}, nach dem Windsack einteilen.`
+    : wahl.grund === 'ruecken' ? `<span class="volte-warn" style="display:inline">${wt}: Rückenwind auf dem Endanflug. Vor Ort klären, nicht einfach anfliegen.</span>`
+    : 'Welche Volte gilt, hängt vom Wind ab: Windsack ansehen.';
+  return `<p style="margin:6px 0 0">${satz}</p><p class="fine" style="margin:4px 0 0">${liste}. Volten und Flächen: SHV. Der Windsack und die Tafel vor Ort gehen vor.</p>`;
+}
+/** Block im Kartenblatt eines Landeplatzes. */
+function lfSheetHtml(x, offen) {
+  LF.offen = offen;
+  if (!LF.data && !LF.req && PL.data?.landungen?.length) lfLoad().then(d => { if (d && LF.offen === offen && !$('#mapSheet').hidden) mapSheet(...offen); });
+  const sh = x.shv || null, volten = sh ? lfVolten(sh.id) : [], fl = sh ? LF.bySid.get(sh.id) || [] : [];
+  const hin = fl.filter(f => (f.y === 'restrictedarea' || f.y === 'attention' || f.y === 'obstacle') && f.d).map(f => f.d);
+  let h = '';
+  if (volten.length) { const w = lfWind(x.lat, x.lon, x.alt); h += lfText(volten, w, lfWahl(volten, w)); }
+  else if (x.plan) {
+    const w = lfWind(x.lat, x.lon, x.alt), v = volteFor(x.plan, w);
+    h += v.h != null ? `<p style="margin:6px 0 0">Vorschlag AFC: Volte ${v.side === 'R' ? 'rechts' : 'links'}, Endanflug nach ${dirLabel(v.h)}${v.mine ? ' (deine Angabe)' : w ? ` (${esc(w.src)})` : ''}.</p><p class="fine" style="margin:4px 0 0">Der SHV hat für diesen Platz keine Volte. Platzregeln vor Ort an der Tafel prüfen.</p>${v.mine ? '' : volteCabText(v)}` : '';
+  }
+  if (hin.length) h += `<p class="volte-warn" style="margin:6px 0 0">${hin.map(esc).join(' · ')}</p>`;
+  if (!h && !fl.length && LF.data) h = '<p class="fine" style="margin:6px 0 0">Keine Landefläche und keine Volte beim SHV eingetragen.</p>';
+  return h;
+}
+const lfZoomBtn = (lat, lon) => (M.map && M.map.getZoom() < LF_ZOOM ? `<button class="btn" type="button" data-act="lfzoom" data-lat="${lat}" data-lon="${lon}">Landefeld zeigen</button>` : '');
+function lfZoom(lat, lon) {
+  $('#mapSheet').hidden = true;
+  if ($('#siteDlg')?.open) { closeDlg($('#siteDlg')); setTab('map'); }
+  if (!initMap()) return;
+  M.map.setView([lat, lon], 16);
+}
+/** Antippen eines Landefelds öffnet das Blatt des Landeplatzes (AFC-Platz, sonst SHV-Platz). */
+function lfTap(e, sh, plan) {
+  L.DomEvent.stopPropagation(e);
+  if (RT.active) return routeClick(e.latlng);
+  if (plan) mapSheet('landing', plan.id); else if (sh) mapSheet('platzland', sh.id);
+}
+function lfDraw() {
+  if (!M.map || !S.plan) return;
+  if (!M.lf) M.lf = L.layerGroup().addTo(M.map);
+  M.lf.clearLayers();
+  const i = $('#layerPanel input[value="landings"]'), z = M.map.getZoom();
+  if ((i && !i.checked) || z < LF_ZOOM) return;
+  if (!LF.data) { if (!LF.req && PL.data?.landungen?.length) lfLoad().then(d => { if (d) lfDraw(); }); }
+  const box = M.map.getBounds().pad(0.3), tip = t => { const s = document.createElement('span'); s.textContent = t; return s; };
+  const add = (lay, t, sh, plan) => { if (t) lay.bindTooltip(tip(t), { sticky: true }); lay.on('click', e => lfTap(e, sh, plan)).addTo(M.lf); };
+  const shvSicht = (PL.data?.landungen || []).filter(x => box.contains([x.lat, x.lon]));
+  for (const sh of shvSicht) {
+    const fl = LF.bySid.get(sh.id) || [], plan = lfPlanZu(sh);
+    // Flächen zuerst, Volten darüber
+    for (const f of fl) {
+      if (f.y === 'landingpattern') continue;
+      const cl = { landingarea: 'lf-feld', restrictedarea: 'lf-sperr', attention: 'lf-acht', obstacle: 'lf-hind' }[f.y];
+      const name = { landingarea: 'Landefläche', restrictedarea: 'Sperrfläche', attention: 'Achtung', obstacle: 'Hindernis' }[f.y];
+      const t = f.d && f.d !== name && !/^landeplatz$/i.test(f.d) ? `${name}: ${f.d}` : `${name} ${sh.n}`;
+      const lay = f.g[0].length === 1 ? L.circleMarker(f.g[0][0], { className: cl, radius: 5, weight: 2 }) : f.f ? L.polygon(f.g, { className: cl, weight: 1.5 }) : L.polyline(f.g, { className: cl, weight: 3 });
+      add(lay, t, sh, plan);
+    }
+    const volten = lfVolten(sh.id);
+    if (!volten.length) continue;
+    const w = lfWind(sh.lat, sh.lon, sh.alt), wahl = lfWahl(volten, w);
+    for (const v of [...volten].sort((a, b) => (a === wahl.v) - (b === wahl.v))) {
+      const akt = v === wahl.v, offen = !wahl.v;
+      const t = `${v.d || 'Volte'}${akt ? ` gilt ${lfJetzt() ? 'jetzt' : `um ${W.hour} Uhr`} (Wind aus ${dirLabel(w.dir)})` : offen ? ': nach Wind wählen' : ` bei Wind aus ${dirLabel(v.h)}`}`;
+      L.polyline(v.g, { className: 'lf-halo' + (akt ? '' : ' leise'), interactive: false }).addTo(M.lf);
+      const lay = L.polyline(v.g, { className: akt ? 'lf-volte akt' : offen ? 'lf-volte' : 'lf-volte alt', weight: akt ? 3.5 : 2.5 });
+      add(lay, t, sh, plan);
+      if (akt && z >= 15) {
+        const k = v.g[0].findIndex((p, j) => j > 2 && p[0] === v.g[0][0][0] && p[1] === v.g[0][0][1]), ring = k > 0 ? v.g[0].slice(0, k) : [v.g[0][0]];
+        const c = [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
+        L.marker(c, { icon: L.divIcon({ className: '', iconSize: null, html: `<span class="lf-tag">${esc(v.d || 'Volte')}</span>` }), interactive: false, keyboard: false }).addTo(M.lf);
+      }
+    }
   }
 }
 /** Zeichnet die Stationen neu (nach Daten, Zoom oder Ebenen). Stationen ohne Platz rücken als kleine Scheibe nach. */
@@ -1725,7 +1871,7 @@ function mapSheet(kind, id) {
       <div class="sheet-act"><button class="btn sec" type="button" data-act="groupzoom">Hineinzoomen</button><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   } else if (kind === 'landing') {
     const l = S.plan.landings.find(x => x.id === id);
-    h = `<div class="sheet-top"><div><h3>Landeplatz ${esc(l.name)}</h3><p class="fine" style="margin:0">${l.alt ?? '–'} m${l.status ? ' · ' + esc(l.status) : ''}</p></div></div><div class="sheet-act"><button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
+    h = `<div class="sheet-top"><div><h3>Landeplatz ${esc(l.name)}</h3><p class="fine" style="margin:0">${l.alt ?? '–'} m${l.status ? ' · ' + esc(l.status) : ''}</p>${lfSheetHtml({ lat: l.lat, lon: l.lon, alt: l.alt, shv: lfShvZu(l), plan: l }, ['landing', id])}</div></div><div class="sheet-act">${lfZoomBtn(l.lat, l.lon)}<button class="btn sec" type="button" data-act="closesheet">Schliessen</button></div>`;
   } else if (kind === 'route') {
     h = routeSheetHtml();
   } else if (kind === 'air') {

@@ -474,7 +474,8 @@ function landingHtml(s, hr) {
       ${S.day === 0 ? `<div class="land-c stc-${sl}"><small>Gemessen jetzt</small><b>${sx ? Math.round(sx.wind) + ' / ' + (num(sx.gust) ? Math.round(sx.gust) : '–') : '–'}</b><small>${sx ? `${esc(sx.name)}, ${st.d.toFixed(0)} km · ${ageTxt(ageMin(sx.time, sx.age))}${num(sx.dir) ? ' · aus ' + dirLabel(sx.dir) : ''}` : 'keine Station in der Nähe'}</small></div>` : ''}
     </div>
     <p class="fine" style="margin:8px 0 0">Ab etwa ${warn} km/h (Böen zu drei Vierteln gezählt) wird die Landung anspruchsvoll, ab ${bad} km/h stark. Windsack am Landeplatz vor dem Start ansehen, wenn möglich.</p>
-    ${l ? volteHtml(l, landWind(l, hr)) : ''}</div>`, { lvl: worst, open: !!worst }) + (l ? volteLater(l, hr) : '');
+    ${l ? volteHtml(l, landWind(l, hr)) : ''}
+    ${l && num(l.lat) ? `<button class="linkbtn" type="button" data-act="lfzoom" data-lat="${l.lat}" data-lon="${l.lon}">Landefeld und Volten auf der Karte</button>` : ''}</div>`, { lvl: worst, open: !!worst }) + (l ? volteLater(l, hr) : '');
 }
 /** Kabeldaten kommen kurz nach dem Öffnen: dann die Volte im offenen Fenster neu zeichnen. */
 function volteLater(l, hr) {

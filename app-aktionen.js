@@ -236,6 +236,7 @@ document.addEventListener('click', async e => {
     case 'mynew': myNew(); break;
     case 'closemy': closeDlg($('#myDlg')); break;
     case 'closesheet': $('#mapSheet').hidden = true; break;
+    case 'lfzoom': lfZoom(Number(b.dataset.lat), Number(b.dataset.lon)); break;
     case 'fav': {
       S.fav.has(id) ? S.fav.delete(id) : S.fav.add(id); store.set('fav', [...S.fav]); pushSync();
       b.setAttribute('aria-pressed', String(S.fav.has(id)));
@@ -324,7 +325,7 @@ document.addEventListener('click', async e => {
     case 'reggo': $('#mapSheet').hidden = true; regGo(id); break;
     case 'regheim': store.set('heim', id); $('#mapSheet').hidden = true; regGo(id); toast(`${regName(id)} ist jetzt deine Region`); break;
     case 'wind': W.level = b.dataset.lvl; store.set('wind', W.level); updateWind(); if (W.level !== 'off') setTimeout(filmPreload, 1500); break;
-    case 'windnow': W.now = !nowMode(); store.set('windNow', W.now); if (W.now && FILM.playing) filmStop(); if (W.now && W.level === 'off') { W.level = '10m'; store.set('wind', W.level); } if (!W.now) { W.meas = null; W.measAt = null; drawStationsNow(); } updateWind(); updateThermal(); break;
+    case 'windnow': W.now = !nowMode(); store.set('windNow', W.now); if (W.now && FILM.playing) filmStop(); if (W.now && W.level === 'off') { W.level = '10m'; store.set('wind', W.level); } if (!W.now) { W.meas = null; W.measAt = null; drawStationsNow(); } updateWind(); updateThermal(); lfDraw(); break;
     case 'brief': briefOpen([id]); break;
     case 'briefall': briefOpen([...S.fav]); break;
     case 'dayclip': dayClipOpen(); break;
@@ -578,6 +579,7 @@ document.addEventListener('input', e => {
     if (FILM.playing || FILM.busy || FILM.starting) { FILM.t = v; filmStop(); }
     const was = W.hour; W.hour = Math.round(v); W.ft = v;
     // stufenlos: ist der Tag geladen, gleiten Wind, Sonne und Ebenen zwischen den Stunden; sonst springt es auf die volle Stunde
+    if (W.hour !== was) { clearTimeout(W.lf); W.lf = setTimeout(lfDraw, 200); }   // Volte am Landeplatz nach dem Wind der neuen Stunde
     if (mapBetween()) { FILM.t = v; filmDraw(); if (W.hour !== was && RT.res) { clearTimeout(W.t); W.t = setTimeout(computeRoute, 250); } return; }
     filmPreload();
     $('#windHourT').textContent = `${W.hour} Uhr`; clearTimeout(W.t); W.t = setTimeout(() => { updateWind(); updateThermal(); if (RT.res) computeRoute(); }, 150);

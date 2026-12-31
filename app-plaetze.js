@@ -95,7 +95,7 @@ function plSheetHtml(kind, id) {
   const zu = '<button class="btn sec" type="button" data-act="closesheet">Schliessen</button>';
   if (kind === 'platzland') {
     const l = PL.data.landungen.find(x => x.id === id);
-    return `<div class="sheet-top"><div><h3>Landeplatz ${esc(l.n)}</h3><p class="fine" style="margin:0">${l.alt ?? '–'} m${l.zu ? ' · gesperrt laut SHV' : ''} · Quelle SHV</p></div></div><div class="sheet-act"><button class="btn" type="button" data-act="platz" data-id="${esc(id)}">Details</button>${zu}</div>`;
+    return `<div class="sheet-top"><div><h3>Landeplatz ${esc(l.n)}</h3><p class="fine" style="margin:0">${l.alt ?? '–'} m${l.zu ? ' · gesperrt laut SHV' : ''} · Quelle SHV</p>${lfSheetHtml({ lat: l.lat, lon: l.lon, alt: l.alt, shv: l, plan: null }, ['platzland', id])}</div></div><div class="sheet-act">${lfZoomBtn(l.lat, l.lon)}<button class="btn${lfZoomBtn(l.lat, l.lon) ? ' sec' : ''}" type="button" data-act="platz" data-id="${esc(id)}">Details</button>${zu}</div>`;
   }
   const x = plStart(id);
   return `<div class="sheet-top"><div><h3>${esc(x.n)}</h3><p class="fine" style="margin:0">${x.alt ?? '–'} m · ${esc(plAsp(x))} · ${esc(regName(x.r))}</p></div>${plTag(x)}</div><div class="sheet-act"><button class="btn" type="button" data-act="platz" data-id="${esc(id)}">Details</button>${zu}</div>`;

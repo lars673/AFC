@@ -47,7 +47,7 @@ import { chooseLearnMode, thermalLearn, stationLearn, simplifyLearned, pressureL
 import { fetchRegionalHistory, eventDays } from './lib/backfill.js';
 import { cleanPost, siteDay, POST_KINDS } from './lib/community.js';
 import { parseShv } from './lib/shvluft.js';
-import { parsePlaetze, zuordnen, platzListe, lageKey, windLage } from './lib/shvplaetze.js';
+import { parsePlaetze, zuordnen, platzListe, lageKey, windLage, landefelder } from './lib/shvplaetze.js';
 import { gelaendeVon } from './lib/gelaende.js';
 import { luftZustand, giltZwischen, pruefeEintraege, ablehnung, unterschied, regionen } from './lib/luftstatus.js';
 import { zipHas, zipName, grundNr, parseObstacleAixm, parseObstacleKmz, indexObstacles, obstaclesInBox, obstaclesNear } from './lib/obstacles.js';
@@ -3379,6 +3379,12 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && p === '/api/plaetze') {
         if (!darfPlaetze(req)) return sendJson(req, res, 200, { ok: true, starts: [], landungen: [], bySite: {} });
         return LUFT.plaetze ? sendPacked(req, res, plaetzePayload()) : sendJson(req, res, 202, { warming: true, error: ingest.plaetze?.error || null });
+      }
+      if (req.method === 'GET' && p === '/api/plaetze/landefelder') {
+        if (!darfPlaetze(req)) return sendJson(req, res, 200, { ok: true, felder: [] });
+        if (!LUFT.plaetze) return sendJson(req, res, 202, { warming: true });
+        if (PLATZ.lfSrc !== LUFT.plaetze) { PLATZ.lf = packJson({ ok: true, at: LUFT.plaetze.at, quelle: 'SHV/FSVL', felder: landefelder(LUFT.plaetze.items) }); PLATZ.lfSrc = LUFT.plaetze; }
+        return sendPacked(req, res, PLATZ.lf);
       }
       if (req.method === 'GET' && p === '/api/plaetze/score') {
         const level = validLevel(u);

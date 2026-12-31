@@ -2721,3 +2721,15 @@ html.antwort .dabs { padding: 12px 14px; } html.antwort .dabs h3, html.antwort .
 }
 .film-btn:not(.busy)::before { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
 .fld select, .push-form select, .volte-f select { min-height: 44px; }
+
+/* Landefelder wie bei Burnair (13.15): Fläche grün, gültige Volte kräftig in der Akzentfarbe, andere Volten leise gestrichelt */
+path.lf-feld { stroke: #2e7d32; fill: #43a047; fill-opacity: .32; stroke-opacity: .95; }
+path.lf-sperr { stroke: #c62828; fill: #e53935; fill-opacity: .24; stroke-dasharray: 4 4; }
+path.lf-acht { stroke: #ef6c00; fill: #fb8c00; fill-opacity: .16; }
+path.lf-hind { stroke: #c62828; fill: #c62828; fill-opacity: .2; }
+path.lf-halo { stroke: #fff; stroke-width: 7px; stroke-opacity: .85; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+path.lf-halo.leise { stroke-width: 5px; stroke-opacity: .55; }
+path.lf-volte { stroke: var(--accent); fill: none; stroke-linecap: round; stroke-linejoin: round; }
+path.lf-volte.akt { stroke-width: 3.5px; }
+path.lf-volte.alt { stroke: #5d6977; stroke-opacity: .75; stroke-dasharray: 5 6; }
+.lf-tag { display: inline-block; transform: translate(-50%, -50%); white-space: nowrap; font: 600 12px/1 var(--f-body); color: var(--accent-ink); background: var(--accent); padding: 4px 7px; border-radius: 999px; box-shadow: 0 1px 3px rgba(0,0,0,.35); pointer-events: none; }

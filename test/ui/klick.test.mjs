@@ -96,6 +96,13 @@ test('Klicktest in Handygrösse: Entscheid, Startplatz, Karte, Flugbuch, Lernen,
       await p.waitForSelector(sel, { timeout: 15000, state: 'visible' });
     };
     await reiter('Karte', '#map .leaflet-tile, #map .leaflet-marker-icon');
+    // Landefeld wie bei Burnair: nah am Landeplatz Fläche und Volte, Antippen erklärt, welche Volte gilt
+    await p.evaluate(() => M.map.setView([46.19, 8.81], 16, { animate: false }));
+    await p.waitForSelector('#map path.lf-feld', { timeout: 15000 });
+    await p.waitForSelector('#map path.lf-volte', { timeout: 15000 });
+    await p.evaluate(() => mapSheet('platzland', 'l1'));
+    assert.match(await p.textContent('#mapSheet'), /Talwindvolte/);
+    assert.doesNotMatch(await p.textContent('#mapSheet'), /Delta/, 'Volten nur für Delta fehlen');
     await reiter('Flugbuch', '#v-book');
     await reiter('Lernen', '#v-learn');
     await reiter('Einstellungen', '#v-settings');
