@@ -2,18 +2,36 @@
 // - App-Dateien: sofort aus dem Zwischenspeicher, im Hintergrund aktualisiert (neue Fassung beim nächsten Öffnen).
 // - /api/ wird nie zwischengespeichert; die App hält den letzten Plan selbst vor und kennzeichnet ihn als alt.
 // - Leaflet liegt im Projekt (/vendor/leaflet) und gehört zu den App-Dateien.
-const CACHE = 'afc-13.14';
+const CACHE = 'afc-13.15';
 // Kartenkacheln von swisstopo (Grundkarte, Luftbild): auf dem Handy behalten, damit die Karte sofort steht.
 // swisstopo erlaubt nur 1 Stunde Zwischenspeicher, danach fragte jede Kachel neu nach und die Karte wartete aufs Netz.
 // Jetzt: sofort aus dem Speicher, nach 30 Tagen still im Hintergrund erneuert. Höchstens KARTE_MAX Kacheln (rund 45 MB).
 const KARTE = 'afc-karte-1', KARTE_MAX = 1500, KARTE_ALT = 30 * 864e5;
 const KARTE_RX = /^\/1\.0\.0\/ch\.swisstopo\.(pixelkarte-farbe|pixelkarte-grau|swissimage)\/default\/current\/3857\/\d+\/\d+\/\d+\.jpeg$/;
-const CORE = ['/', '/vorab.js', '/app.js', '/app-entscheid.js', '/app-flugbuch.js', '/app-dialoge.js', '/app-karte.js', '/app-routen.js', '/app-schnitt.js', '/app-flugtag.js', '/app-plaetze.js', '/app-aktionen.js', '/app-konto.js', '/app-3d.js', '/app-filme.js', '/app-gruppe.js', '/app-start.js', '/welt.js', '/view3d.js', '/motion.js', '/i18n.js', '/pilot.js', '/route.js', '/schnitt.js', '/task.js', '/go.js', '/go.css', '/go-lib.js', '/gewitter-lib.js', '/go-upload.js', '/go-demo.js', '/go-offline.js', '/go-task.js', '/notfall.js', '/pano.js', '/airspace.js', '/luftstatus.js', '/logbook.js', '/igc.js', '/lernen.js', '/lernen-ui.js', '/lernen-3d.js', '/lernen-3d-szenen.js', '/app.css', '/manifest.json', '/pano.json', '/icon-192.png', '/icon-512.png', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css', '/vendor/fonts/fonts.css', '/vendor/fonts/instrument-sans-latin.woff2', '/vendor/fonts/barlow-400-latin.woff2', '/vendor/fonts/barlow-500-latin.woff2', '/vendor/fonts/barlow-600-latin.woff2', '/vendor/fonts/barlow-700-latin.woff2', '/vendor/fonts/barlow-condensed-600-latin.woff2', '/vendor/fonts/barlow-condensed-700-latin.woff2'];
+const CORE = ['/', '/vorab.js', '/app.js', '/app-entscheid.js', '/app-flugbuch.js', '/app-dialoge.js', '/app-karte.js', '/app-routen.js', '/app-schnitt.js', '/app-flugtag.js', '/app-plaetze.js', '/app-aktionen.js', '/app-konto.js', '/app-3d.js', '/app-filme.js', '/app-gruppe.js', '/app-start.js', '/welt.js', '/view3d.js', '/motion.js', '/i18n.js', '/pilot.js', '/route.js', '/schnitt.js', '/task.js', '/go.js', '/go.css', '/go-lib.js', '/gewitter-lib.js', '/go-upload.js', '/go-demo.js', '/go-offline.js', '/go-task.js', '/notfall.js', '/pano.js', '/airspace.js', '/luftstatus.js', '/logbook.js', '/igc.js', '/lernen.js', '/lernen-ui.js', '/app.css', '/manifest.json', '/pano.json', '/icon-192.png', '/icon-512.png', '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css', '/vendor/fonts/fonts.css', '/vendor/fonts/instrument-sans-latin.woff2', '/vendor/fonts/barlow-400-latin.woff2', '/vendor/fonts/barlow-500-latin.woff2', '/vendor/fonts/barlow-600-latin.woff2', '/vendor/fonts/barlow-700-latin.woff2', '/vendor/fonts/barlow-condensed-600-latin.woff2', '/vendor/fonts/barlow-condensed-700-latin.woff2'];
 
+// Neue Version: nur Dateien holen, die sich wirklich geändert haben. Für jede Datei fragt das Handy mit dem Kennzeichen (ETag)
+// der bisherigen Fassung; antwortet der Server «unverändert» (304), wird die bisherige Fassung übernommen. Bis 13.14 lud jedes
+// Update alle Dateien neu (rund 940 KB), auch wenn sich nur eine Zeile geändert hatte.
+// Die alte Lernen-3D-Technik (lernen-3d*.js, nur für Geräte ohne WebGL 2) wird nicht mehr vorab geladen, sondern erst bei Bedarf.
+async function bisherige(u) {
+  for (const k of (await caches.keys()).filter(k => /^afc-\d/.test(k) && k !== CACHE).reverse()) {
+    const r = await (await caches.open(k)).match(u);
+    if (r) return r;
+  }
+  return null;
+}
+async function holen(c, u) {
+  const alt = await bisherige(u), tag = alt?.headers.get('ETag');
+  const res = await fetch(new Request(u, { cache: 'no-store', headers: tag ? { 'If-None-Match': tag } : {} }));
+  if (res.status === 304 && alt) return c.put(u, alt);
+  if (!res.ok) throw new Error(u + ' ' + res.status);
+  return c.put(u, res);
+}
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE);
   // einzeln, damit eine fehlende Datei die Installation nicht verhindert
-  await Promise.allSettled(CORE.map(u => c.add(new Request(u, { cache: 'reload' }))));
+  await Promise.allSettled(CORE.map(u => holen(c, u).catch(() => c.add(new Request(u, { cache: 'reload' })))));
   await self.skipWaiting();
 })()));
 

@@ -71,7 +71,8 @@ test('Lernen 3D: jede Szene gehört zu einer Seite, Abläufe fest, Vorwärtsstar
   const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   const ui = fs.readFileSync(new URL('../lernen-ui.js', import.meta.url), 'utf8');
-  assert.match(sw, /'\/lernen-3d\.js'/); assert.match(sw, /'\/lernen-3d-szenen\.js'/);
+  // Ersatztechnik für Geräte ohne WebGL 2: nicht vorab im Speicher, sondern erst bei Bedarf (danach offline wie alles andere)
+  assert.doesNotMatch(sw, /'\/lernen-3d\.js'/); assert.doesNotMatch(sw, /'\/lernen-3d-szenen\.js'/);
   assert.match(server, /\['\/lernen-3d\.js', \['lernen-3d\.js'/); assert.match(server, /\['\/lernen-3d-szenen\.js', \['lernen-3d-szenen\.js'/);
   assert.match(ui, /lernen-3d-szenen\.js/);
 });

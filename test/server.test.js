@@ -32,6 +32,13 @@ test('Server liefert Plan, Detail, Health – guter Tag', async () => {
   try {
     assert.equal((await fetch(s.base + '/healthz')).status, 200);
     const g = await fetch(s.base + '/genau'); assert.equal(g.status, 200); assert.match(await g.text(), /So genau war AFC/);
+    // App-Dateien: Brotli, sobald im Hintergrund gepackt (vorher gzip); gleicher Inhalt, 304 bei gleichem ETag
+    const raw = (u, ae, extra = {}) => new Promise((ok, no) => http.get(s.base + u, { headers: { 'Accept-Encoding': ae, ...extra } }, res => { const c = []; res.on('data', d => c.push(d)); res.on('end', () => ok({ st: res.statusCode, h: res.headers, b: Buffer.concat(c) })); }).on('error', no));
+    await raw('/app.js', 'gzip'); await new Promise(r => setTimeout(r, 1500));
+    const [plain, br] = [await raw('/app.js', 'identity'), await raw('/app.js', 'gzip, deflate, br')];
+    assert.equal(br.h['content-encoding'], 'br'); assert.ok(br.b.length < plain.b.length / 2, `${br.b.length} von ${plain.b.length}`);
+    assert.equal((await import('node:zlib')).brotliDecompressSync(br.b).toString(), plain.b.toString());
+    assert.equal((await raw('/app.js', 'br', { 'If-None-Match': br.h.etag })).st, 304);
     const r = await fetch(s.base + '/api/plan?level=normal');
     assert.equal(r.status, 200, s.log());
     const p = await r.json();
